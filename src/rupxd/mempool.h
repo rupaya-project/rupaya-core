@@ -34,6 +34,8 @@ void rupx_mempool_free(rupx_mempool *mp);
 /* Validate against the tip + pool and add. Returns RUPX_OK or the rejection reason. */
 int rupx_mempool_accept(rupx_mempool *mp, const uint8_t *raw, size_t len, uint8_t txid_out[32]);
 rupx_mp_entry *rupx_mempool_find(const rupx_mempool *mp, const uint8_t txid[32]);
+/* A coin from the chain UTXO set or an unconfirmed pooled parent (1 = found). */
+int rupx_mempool_get_coin(rupx_mempool *mp, const uint8_t txid[32], uint32_t index, rupx_coin *out);
 /* Remove transactions included in, or conflicting with, a newly connected block. */
 void rupx_mempool_block_connected(rupx_mempool *mp, const rupx_block *b);
 

@@ -50,6 +50,8 @@ typedef struct rupx_chainstate {
     rupx_vm_workspace *ws;
     uint8_t *undo;
     size_t undo_cap;
+    uint8_t *tweaks;               /* scratch for one block's tweak records */
+    size_t tweaks_cap;
     uint64_t (*now)(void);          /* wall clock; replaceable in tests */
     void (*on_connect)(void *ctx, const rupx_block *b);
     void (*on_disconnect)(void *ctx, const rupx_block *b);
@@ -79,5 +81,8 @@ int rupx_cs_read_block(rupx_chainstate *cs, const rupx_node_entry *e, uint8_t *b
 /* UTXO lookup outside block connection (fresh read transaction). */
 int rupx_cs_get_coin(rupx_chainstate *cs, const uint8_t txid[32], uint32_t index, rupx_coin *out);
 uint64_t rupx_cs_coin_count(rupx_chainstate *cs);
+/* Silent-payment tweaks of a connected block: records of txid[32] || tweak[33] (SPEC.md §9.4).
+ * Returns RUPX_OK and a malloc'd buffer (free it), or an error if the block is not connected. */
+int rupx_cs_get_tweaks(rupx_chainstate *cs, const rupx_node_entry *e, uint8_t **out, size_t *len);
 
 #endif

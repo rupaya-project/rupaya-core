@@ -571,6 +571,44 @@ def envelope_vectors():
     return lines
 
 
+def silentpay_vectors():
+    lines = ["# silentpay: name | varint(n_in) {sk[32] txid[32] u32 index}×n_in b_scan[32] b_spend[32] u8 n_out"
+             " | tweak[33] || {x-only output[32] || spend key d[32]}×n_out (SPEC.md §9)"]
+
+    def secret(n):
+        return (int.from_bytes(h(4000 + n), "big") % (R.SECP_N - 1) + 1).to_bytes(32, "big")
+
+    def odd_y(sk):
+        return R._point_mul(R.SECP_G, int.from_bytes(sk, "big"))[1] & 1
+
+    # Find secrets with known y parity so both branches of §9.3's negation are covered.
+    evens = [secret(i) for i in range(40) if not odd_y(secret(i))][:4]
+    odds = [secret(i) for i in range(40) if odd_y(secret(i))][:4]
+    b_scan, b_spend = secret(100), secret(101)
+    B_scan = R._point_mul(R.SECP_G, int.from_bytes(b_scan, "big"))
+    B_spend = R._point_mul(R.SECP_G, int.from_bytes(b_spend, "big"))
+
+    def vec(name, sks, outpoints, n_out):
+        outs, tweak = R.sp_send(sks, outpoints, B_scan, B_spend, n_out)
+        found = R.sp_receive(b_scan, b_spend, tweak, B_spend, [x for x, _ in outs])
+        assert [x for _, x, _ in found] == [x for x, _ in outs], name
+        for (_, x, d), _ in zip(found, outs):  # the spend key really controls the output
+            assert R.xonly_pubkey(d) == x, name
+        inp = R.varint_encode(len(sks)) + b"".join(sk + op for sk, op in zip(sks, outpoints)) + b_scan + b_spend + bytes([n_out])
+        exp = R.ser33(tweak) + b"".join(x + d for _, x, d in found)
+        lines.append(f"{name} | {inp.hex()} | {exp.hex()}")
+
+    op = lambda n, i: h(4500 + n) + i.to_bytes(4, "little")
+    vec("one_even_input_one_output", evens[:1], [op(1, 0)], 1)
+    vec("one_odd_input_one_output", odds[:1], [op(2, 3)], 1)
+    vec("mixed_parity_three_inputs", [evens[1], odds[1], evens[2]], [op(3, 1), op(4, 0), op(5, 9)], 1)
+    vec("two_outputs_same_recipient", [odds[2]], [op(6, 0)], 2)
+    vec("four_outputs_four_inputs", evens[:2] + odds[:2], [op(7, i) for i in range(4)], 4)
+    # Same keys, different smallest outpoint -> entirely different outputs (unlinkability).
+    vec("same_keys_other_outpoint", evens[:1], [op(8, 0)], 1)
+    return lines
+
+
 def write(directory, name, lines):
     with open(os.path.join(directory, name), "w") as f:
         f.write(HEADER + "\n".join(lines) + "\n")
@@ -588,6 +626,7 @@ def main(directory):
     write(directory, "compact.hex", compact_vectors())
     write(directory, "lwma.hex", lwma_vectors())
     write(directory, "envelope.hex", envelope_vectors())
+    write(directory, "silentpay.hex", silentpay_vectors())
     for group, lines in script_vectors().items():
         write(directory, f"script_{group}.hex", lines)
 

@@ -17,6 +17,7 @@
 #include "miner.h"
 #include "node.h"
 #include "rupx/error.h"
+#include "rupx/silentpay.h"
 
 #define MAX_REQUEST (2 * RUPX_MAX_BLOCK_SIZE + 4096) /* submitblock carries a hex block */
 #define MAX_ARGS 8
@@ -228,6 +229,60 @@ static void m_submitblock(rupx_node *n, sbuf *b, const char *arg) {
     sb_printf(b, "\"}}");
 }
 
+static void tweak_json(sbuf *b, int first, const uint8_t txid[32], const uint8_t tweak[33]) {
+    sb_printf(b, "%s{\"txid\":\"", first ? "" : ",");
+    sb_hex(b, txid, 32);
+    sb_printf(b, "\",\"tweak\":\"");
+    sb_hex(b, tweak, 33);
+    sb_printf(b, "\"}");
+}
+
+static void m_gettweaks(rupx_node *n, sbuf *b, const char *arg) {
+    char *end;
+    unsigned long h = strtoul(arg, &end, 10);
+    rupx_node_entry *e = *end ? NULL : rupx_cs_at(&n->cs, (uint32_t)h);
+    uint8_t *recs;
+    size_t len, i;
+    if (!e || rupx_cs_get_tweaks(&n->cs, e, &recs, &len) != RUPX_OK) {
+        if (e && e->ce.height == 0) { sb_printf(b, "{\"result\":[]}"); return; } /* genesis: none */
+        reply_error(b, RUPX_ERR_RANGE);
+        return;
+    }
+    sb_printf(b, "{\"result\":[");
+    for (i = 0; i + 65 <= len; i += 65) tweak_json(b, i == 0, recs + i, recs + i + 32);
+    sb_printf(b, "]}");
+    free(recs);
+}
+
+static void m_getmempooltweaks(rupx_node *n, sbuf *b) {
+    static rupx_txin in[RUPX_MAX_TX_IO];
+    static rupx_txout out[RUPX_MAX_TX_IO];
+    static uint8_t ops[RUPX_MAX_TX_IO][36], keys[64][32];
+    rupx_mp_entry *e;
+    int first = 1;
+    sb_printf(b, "{\"result\":[");
+    for (e = n->mp.head; e; e = e->next) {
+        rupx_tx tx;
+        size_t i, nk = 0;
+        uint8_t ih[32], tweak[33];
+        if (rupx_tx_parse(&tx, e->raw, e->len, in, RUPX_MAX_TX_IO, out, RUPX_MAX_TX_IO)) continue;
+        for (i = 0; i < tx.n_in; i++) {
+            rupx_coin c;
+            memcpy(ops[i], tx.in[i].prev_txid, 32);
+            ops[i][32] = (uint8_t)tx.in[i].prev_index; ops[i][33] = (uint8_t)(tx.in[i].prev_index >> 8);
+            ops[i][34] = (uint8_t)(tx.in[i].prev_index >> 16); ops[i][35] = (uint8_t)(tx.in[i].prev_index >> 24);
+            if (rupx_mempool_get_coin(&n->mp, tx.in[i].prev_txid, tx.in[i].prev_index, &c) && c.type == RUPX_PAY_KEY &&
+                nk < 64)
+                memcpy(keys[nk++], c.payload, 32);
+        }
+        if (rupx_sp_tweak((const uint8_t(*)[36])ops, tx.n_in, (const uint8_t(*)[32])keys, nk, ih, tweak) != RUPX_OK)
+            continue;
+        tweak_json(b, first, e->txid, tweak);
+        first = 0;
+    }
+    sb_printf(b, "]}");
+}
+
 static void m_getpeerinfo(rupx_node *n, sbuf *b) {
     size_t i;
     sb_printf(b, "{\"result\":[");
@@ -255,6 +310,8 @@ static void dispatch(rupx_node *n, int argc, char **argv, sbuf *b) {
     else if (strcmp(m, "getblocktemplate") == 0) { NEED(1); m_getblocktemplate(n, b, argv[1]); }
     else if (strcmp(m, "submitblock") == 0) { NEED(1); m_submitblock(n, b, argv[1]); }
     else if (strcmp(m, "getpeerinfo") == 0) { NEED(0); m_getpeerinfo(n, b); }
+    else if (strcmp(m, "gettweaks") == 0) { NEED(1); m_gettweaks(n, b, argv[1]); }
+    else if (strcmp(m, "getmempooltweaks") == 0) { NEED(0); m_getmempooltweaks(n, b); }
     else if (strcmp(m, "addnode") == 0) {
         NEED(1);
         if (rupx_node_connect(n, argv[1]) == RUPX_OK) sb_printf(b, "{\"result\":\"connecting\"}");

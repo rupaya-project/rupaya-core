@@ -131,16 +131,16 @@ change (constitution, Development Workflow & Quality Gates).
 ### Tests for User Story 1 ⚠️ (write first, must fail)
 
 - [ ] T060 [P] [US1] Write `tests/unit/test_mnemonic.c` using official BIP39 vectors
-- [ ] T061 [P] [US1] Write silent-payment vectors `tests/vectors/silentpay.hex` and `tests/unit/test_silentpay.c` (send derivation, scan, multiple inputs, label-less v1)
+- [X] T061 [P] [US1] Write silent-payment vectors `tests/vectors/silentpay.hex` and `tests/unit/test_silentpay.c` (send derivation, scan, multiple inputs, label-less v1)
 - [ ] T062 [P] [US1] Write integration test `tests/integration/test_payment.sh` (two wallets, two sends to one address, distinct output keys, `SEEN_BY_NETWORK` → `CONFIRMED(1)`)
 - [ ] T063 [P] [US1] Write integration test `tests/integration/test_doublespend.sh` (spend same coin twice → second rejected)
 
 ### Implementation for User Story 1
 
-- [ ] T064 [US1] Implement silent payments `lib/rupx-crypto/silentpay.c` (ECDH via libsecp256k1, RUPX tagged hashes, research.md R-5)
+- [X] T064 [US1] Implement silent payments `lib/rupx-crypto/silentpay.c` (ECDH via libsecp256k1, RUPX tagged hashes, research.md R-5)
 - [ ] T065 [US1] Implement BIP39 mnemonic and scan/spend key derivation `src/rupx-cli/keys.c` (R-13)
 - [ ] T066 [US1] Implement passphrase-encrypted wallet store `src/rupx-cli/walletdb.c`
-- [ ] T067 [US1] Implement silent-payment tweak index (33 B per eligible tx) and `gettweaks` RPC in `src/rupxd/tweakidx.c`
+- [X] T067 [US1] Implement silent-payment tweak index (33 B per eligible tx) and `gettweaks` RPC in `src/rupxd/tweakidx.c`
 - [ ] T068 [US1] Implement coin selection, tx build and signing `src/rupx-cli/send.c`
 - [ ] T069 [US1] Implement wallet scanning `src/rupx-cli/scan.c`
 - [ ] T070 [US1] Implement payment state machine `src/rupx-cli/paystate.c` (`SIGNED_OFFLINE` → `SEEN_BY_NETWORK` → `CONFIRMED(n)` / `FAILED`, per data-model.md)

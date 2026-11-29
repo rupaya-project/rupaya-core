@@ -484,3 +484,45 @@ _To be written in T101._ Format for passing transactions between co-signers over
 ## §8 Upgrades
 
 _To be written in T125._ Version-bits soft-fork deployment.
+
+## §9 Silent payments (wallet protocol, not consensus)
+
+Adapted from BIP352 with RUPX tags and output types. Nodes never need this to validate blocks;
+wallets need it to interoperate. A recipient publishes one address; every payment to it lands on
+a fresh, unlinkable `PAY_KEY` output.
+
+### §9.1 Keys and address
+
+- Scan key pair `(b_scan, B_scan)` and spend key pair `(b_spend, B_spend)`; public keys are
+  33-byte compressed points.
+- Address = bech32m(hrp, `0x00 || B_scan || B_spend`) with hrp `rupx` (mainnet), `trupx`
+  (testnet), `rrupx` (regtest). Version `0x00` is the only version in v1. No labels in v1.
+
+### §9.2 Eligible inputs and the input hash
+
+- A transaction is **eligible** if at least one input spends a `PAY_KEY` output. Each such input
+  contributes `P_i = lift_x(payload)` (the BIP340 point with even y). `PAY_SCRIPT` inputs
+  contribute nothing.
+- `A = Σ P_i`. If `A` is the point at infinity the transaction is not eligible.
+- `outpoint_L` = the lexicographically smallest `prev_txid || u32 LE prev_index` over **all** the
+  transaction's inputs.
+- `input_hash = int(H_"RUPX/sp-inputs"(outpoint_L || ser33(A))) mod n`; if it is 0 the
+  transaction is not eligible.
+
+### §9.3 Sending
+
+- `a = Σ a_i` over the eligible inputs, where `a_i` is negated if `a_i·G` has odd y.
+- For each recipient address (grouped by `B_scan`): `S = (input_hash · a) · B_scan`.
+- For that recipient's k-th output (k = 0, 1, …, in output order):
+  `t_k = int(H_"RUPX/sp-shared"(ser33(S) || u32 BE k))` (must be < n),
+  `P_k = B_spend + t_k·G`, and the output is `PAY_KEY` with payload `x(P_k)`.
+
+### §9.4 Receiving
+
+- The **tweak** of an eligible transaction is `T = input_hash · A` (33 bytes). Nodes may index it
+  per block and serve it to light wallets (`gettweaks` RPC).
+- The recipient computes `S = b_scan · T`, then for k = 0, 1, … derives `P_k` as in §9.3 and checks
+  whether some `PAY_KEY` output equals `x(P_k)`; it stops at the first k with no match.
+- The spending key of a found output is `d = b_spend + t_k mod n` (BIP340 signing handles odd y).
+
+Vectors: `tests/vectors/silentpay.hex`

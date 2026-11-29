@@ -11,7 +11,7 @@
 
 typedef struct {
     MDB_env *env;
-    MDB_dbi utxo, index, undo, meta;
+    MDB_dbi utxo, index, undo, meta, tweaks; /* tweaks: block hash -> {txid, tweak[33]}* (SPEC §9.4) */
 } rupx_db;
 
 int rupx_db_open(rupx_db *db, const char *dir);

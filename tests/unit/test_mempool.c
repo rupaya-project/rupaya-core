@@ -4,6 +4,7 @@
 #include "miner.h"
 #include "rupx/error.h"
 #include "rupx/schnorr.h"
+#include "rupx/silentpay.h"
 #include "rupx_test.h"
 
 #include <stdlib.h>
@@ -124,6 +125,24 @@ RUPX_TEST(test_policy) {
         lens[0] = lr;
         RUPX_CHECK_EQ_INT(mine(txs, lens, 1, 50000), RUPX_OK);
         RUPX_CHECK_EQ_INT(mp.count, 0);
+    }
+    /* T067: the block's tweak index holds the rich tx's tweak, recomputed independently here. */
+    {
+        uint8_t *recs, op[1][36], key[1][32], ih[32], want[33], rich_id[32];
+        size_t rlen;
+        rupx_tx tx;
+        rupx_txin tin;
+        rupx_txout tout;
+        rupx_tx_parse(&tx, rich, lr, &tin, 1, &tout, 1);
+        rupx_txid(&tx, rich_id);
+        memcpy(op[0], cb3, 32);
+        memset(op[0] + 32, 0, 4);
+        memcpy(key[0], pk, 32);
+        RUPX_CHECK_EQ_INT(rupx_sp_tweak((const uint8_t(*)[36])op, 1, (const uint8_t(*)[32])key, 1, ih, want), RUPX_OK);
+        RUPX_CHECK_EQ_INT(rupx_cs_get_tweaks(&cs, rupx_cs_tip(&cs), &recs, &rlen), RUPX_OK);
+        RUPX_CHECK_EQ_INT(rlen, 65);
+        RUPX_CHECK(rlen == 65 && memcmp(recs, rich_id, 32) == 0 && memcmp(recs + 32, want, 33) == 0);
+        free(recs);
     }
     /* A transaction conflicting with the chain is removed when the chain spends its coin. */
     lp = spend(cb1, 0, reward, 5000, parent);

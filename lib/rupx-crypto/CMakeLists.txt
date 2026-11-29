@@ -28,6 +28,8 @@ target_include_directories(rupx-crypto PUBLIC include)
 target_link_libraries(rupx-crypto PUBLIC secp256k1 PRIVATE rupx_warnings)
 if(RUPX_MCU)
   target_compile_definitions(rupx-crypto PUBLIC RUPX_MCU_BUILD)
+else()
+  target_sources(rupx-crypto PRIVATE silentpay.c) # wallet protocol: host only
 endif()
 
 # RandomX proof of work: host/node only (needs >= 256 MiB and C++), never in RUPX_MCU builds.

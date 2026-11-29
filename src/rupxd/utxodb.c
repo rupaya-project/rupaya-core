@@ -14,12 +14,13 @@ int rupx_db_open(rupx_db *db, const char *dir) {
     size_t map = sizeof(void *) == 8 ? (size_t)64 << 30 : (size_t)1 << 30;
     memset(db, 0, sizeof *db);
     mkdir(dir, 0700);
-    if (mdb_env_create(&db->env) || mdb_env_set_maxdbs(db->env, 4) || mdb_env_set_mapsize(db->env, map) ||
+    if (mdb_env_create(&db->env) || mdb_env_set_maxdbs(db->env, 5) || mdb_env_set_mapsize(db->env, map) ||
         mdb_env_open(db->env, dir, 0, 0600))
         return RUPX_ERR_IO;
     if (mdb_txn_begin(db->env, NULL, 0, &txn)) return RUPX_ERR_IO;
     if (mdb_dbi_open(txn, "utxo", MDB_CREATE, &db->utxo) || mdb_dbi_open(txn, "index", MDB_CREATE, &db->index) ||
-        mdb_dbi_open(txn, "undo", MDB_CREATE, &db->undo) || mdb_dbi_open(txn, "meta", MDB_CREATE, &db->meta)) {
+        mdb_dbi_open(txn, "undo", MDB_CREATE, &db->undo) || mdb_dbi_open(txn, "meta", MDB_CREATE, &db->meta) ||
+        mdb_dbi_open(txn, "tweaks", MDB_CREATE, &db->tweaks)) {
         mdb_txn_abort(txn);
         return RUPX_ERR_IO;
     }

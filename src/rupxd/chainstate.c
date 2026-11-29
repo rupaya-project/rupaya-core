@@ -12,6 +12,7 @@
 #include "rupx/error.h"
 #include "rupx/hash.h"
 #include "rupx/pow.h"
+#include "rupx/silentpay.h"
 
 #define POOL_TXS 25000   /* a 1 MB block holds fewer: the smallest transaction is > 40 bytes */
 #define POOL_IO 30000    /* inputs/outputs are >= 34 bytes each */
@@ -285,6 +286,60 @@ static int put_outputs(rupx_chainstate *cs, MDB_txn *txn, const rupx_tx *tx, uin
     return RUPX_OK;
 }
 
+/* Append txid || tweak for an eligible transaction (SPEC.md §9.2); ineligible ones are skipped. */
+static int tweak_append(rupx_chainstate *cs, size_t *used, const rupx_tx *tx, const rupx_coin *coins) {
+    uint8_t (*ops)[36], (*keys)[32], ih[32], tweak[33];
+    size_t i, nk = 0;
+    int err = RUPX_OK;
+    ops = malloc(tx->n_in * sizeof *ops);
+    keys = malloc(tx->n_in * sizeof *keys);
+    if (!ops || !keys) { err = RUPX_ERR_IO; goto done; }
+    for (i = 0; i < tx->n_in; i++) {
+        memcpy(ops[i], tx->in[i].prev_txid, 32);
+        ops[i][32] = (uint8_t)tx->in[i].prev_index; ops[i][33] = (uint8_t)(tx->in[i].prev_index >> 8);
+        ops[i][34] = (uint8_t)(tx->in[i].prev_index >> 16); ops[i][35] = (uint8_t)(tx->in[i].prev_index >> 24);
+        if (coins[i].type == RUPX_PAY_KEY) memcpy(keys[nk++], coins[i].payload, 32);
+    }
+    if (nk > 64 || rupx_sp_tweak((const uint8_t(*)[36])ops, tx->n_in, (const uint8_t(*)[32])keys, nk, ih, tweak) != RUPX_OK)
+        goto done; /* not eligible (or too many keys for the index): nothing to record */
+    if (*used + 65 > cs->tweaks_cap) {
+        size_t cap = cs->tweaks_cap * 2 + 65;
+        uint8_t *nt = realloc(cs->tweaks, cap);
+        if (!nt) { err = RUPX_ERR_IO; goto done; }
+        cs->tweaks = nt;
+        cs->tweaks_cap = cap;
+    }
+    rupx_txid(tx, cs->tweaks + *used);
+    memcpy(cs->tweaks + *used + 32, tweak, 33);
+    *used += 65;
+done:
+    free(ops);
+    free(keys);
+    return err;
+}
+
+int rupx_cs_get_tweaks(rupx_chainstate *cs, const rupx_node_entry *e, uint8_t **out, size_t *len) {
+    MDB_txn *txn;
+    const void *v;
+    size_t l;
+    int err = RUPX_ERR_MISSING_INPUT;
+    *out = NULL;
+    *len = 0;
+    if (rupx_cs_at(cs, e->ce.height) != e) return RUPX_ERR_MISSING_INPUT;
+    if (rupx_db_begin(&cs->db, 0, &txn)) return RUPX_ERR_IO;
+    if (rupx_db_get(&cs->db, txn, cs->db.tweaks, e->ce.hash, &v, &l)) {
+        if ((*out = malloc(l ? l : 1))) {
+            memcpy(*out, v, l);
+            *len = l;
+            err = RUPX_OK;
+        } else {
+            err = RUPX_ERR_IO;
+        }
+    }
+    rupx_db_abort(txn);
+    return err;
+}
+
 /* §4.4 steps 4–6 for the block whose parent is the current tip. */
 static int connect_block(rupx_chainstate *cs, rupx_node_entry *e) {
     rupx_block b;
@@ -292,7 +347,7 @@ static int connect_block(rupx_chainstate *cs, rupx_node_entry *e) {
     view_ctx vc;
     rupx_utxo_view view;
     uint64_t fees = 0, cb_total = 0;
-    size_t i, k, undo_used = 0;
+    size_t i, k, undo_used = 0, tweaks_used = 0;
     uint32_t height = e->ce.height;
     int err;
 
@@ -313,6 +368,7 @@ static int connect_block(rupx_chainstate *cs, rupx_node_entry *e) {
         if ((err = rupx_tx_validate(tx, &view, height, cs->coins, cs->spent, cs->ws, &fee))) goto fail;
         fees += fee;
         if (fees > RUPX_MAX_SUPPLY) { err = RUPX_ERR_AMOUNT_RANGE; goto fail; }
+        if ((err = tweak_append(cs, &tweaks_used, tx, cs->coins))) goto fail;
         for (k = 0; k < tx->n_in; k++) {
             if ((err = undo_append(cs, &undo_used, tx->in[k].prev_txid, tx->in[k].prev_index, &cs->coins[k])) ||
                 (err = rupx_db_del_coin(&cs->db, txn, tx->in[k].prev_txid, tx->in[k].prev_index)))
@@ -327,6 +383,7 @@ static int connect_block(rupx_chainstate *cs, rupx_node_entry *e) {
     if (cb_total > rupx_subsidy(height) + fees) { err = RUPX_ERR_BAD_COINBASE_AMOUNT; goto fail; }
 
     if (rupx_db_put(&cs->db, txn, cs->db.undo, e->ce.hash, cs->undo, undo_used) ||
+        rupx_db_put(&cs->db, txn, cs->db.tweaks, e->ce.hash, cs->tweaks, tweaks_used) ||
         rupx_db_put(&cs->db, txn, cs->db.meta, TIP_KEY, e->ce.hash, 32)) {
         err = RUPX_ERR_IO;
         goto fail;
@@ -370,6 +427,7 @@ static int disconnect_tip(rupx_chainstate *cs) {
         }
         pos += 37 + rec[36];
     }
+    rupx_db_del(&cs->db, txn, cs->db.tweaks, e->ce.hash); /* may be absent on old data dirs */
     if (rupx_db_del(&cs->db, txn, cs->db.undo, e->ce.hash) ||
         rupx_db_put(&cs->db, txn, cs->db.meta, TIP_KEY, PREV(e)->ce.hash, 32)) {
         rupx_db_abort(txn);
@@ -606,8 +664,10 @@ int rupx_cs_open(rupx_chainstate *cs, rupx_net net, const char *datadir) {
     cs->ws = malloc(sizeof *cs->ws);
     cs->undo_cap = 65536;
     cs->undo = malloc(cs->undo_cap);
+    cs->tweaks_cap = 65 * 64;
+    cs->tweaks = malloc(cs->tweaks_cap);
     if (!cs->buckets || !cs->blockbuf || !cs->txs || !cs->ins || !cs->outs || !cs->coins || !cs->spent || !cs->ws ||
-        !cs->undo)
+        !cs->undo || !cs->tweaks)
         return RUPX_ERR_IO;
 
     mkdir(datadir, 0700);
@@ -684,6 +744,7 @@ void rupx_cs_close(rupx_chainstate *cs) {
     free(cs->spent);
     free(cs->ws);
     free(cs->undo);
+    free(cs->tweaks);
     rupx_db_close(&cs->db);
     rupx_blockstore_close(&cs->bs);
     memset(cs, 0, sizeof *cs);

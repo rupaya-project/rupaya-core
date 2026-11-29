@@ -85,6 +85,32 @@ static int view_get_coin(void *p, const uint8_t txid[32], uint32_t index, rupx_c
     return rupx_cs_get_coin(v->mp->cs, txid, index, out);
 }
 
+int rupx_mempool_get_coin(rupx_mempool *mp, const uint8_t txid[32], uint32_t index, rupx_coin *out) {
+    view_ctx v;
+    v.mp = mp;
+    v.conflict = 0;
+    /* Unlike validation, already-spent-in-pool coins are still reported (they exist). */
+    if (rupx_mempool_find(mp, txid) || rupx_cs_get_coin(mp->cs, txid, index, out)) {
+        if (rupx_cs_get_coin(mp->cs, txid, index, out)) return 1;
+        {
+            static rupx_txin in[RUPX_MAX_TX_IO];
+            static rupx_txout outs[RUPX_MAX_TX_IO];
+            rupx_tx tx;
+            parse_entry(rupx_mempool_find(mp, txid), &tx, in, outs);
+            if (index >= tx.n_out || tx.out[index].type == RUPX_NULL_DATA) return 0;
+            out->amount = tx.out[index].amount;
+            out->type = tx.out[index].type;
+            memcpy(out->payload, tx.out[index].payload, 32);
+            out->payload_len = 32;
+            out->height = rupx_cs_tip(mp->cs)->ce.height + 1;
+            out->is_coinbase = 0;
+            return 1;
+        }
+    }
+    (void)v;
+    return 0;
+}
+
 static uint64_t view_mtp(void *p, uint32_t height) {
     view_ctx *v = p;
     rupx_node_entry *e = rupx_cs_at(v->mp->cs, height);

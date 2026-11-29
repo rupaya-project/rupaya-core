@@ -839,3 +839,64 @@ def env_decode(net, buf):
     if buf[pos + n:pos + n + 4] != sha256(payload)[:4]:
         raise Invalid("BAD_CHECKSUM")
     return typ, payload, pos + n + 4
+
+
+# §9 Silent payments (wallet protocol)
+def ser33(P):
+    return bytes([2 + (P[1] & 1)]) + _b32(P[0])
+
+
+def parse33(b):
+    x = int.from_bytes(b[1:], "big")
+    P = _lift_x(x)
+    if P is None or b[0] not in (2, 3):
+        raise ValueError("bad point")
+    return P if (P[1] & 1) == (b[0] & 1) else (P[0], SECP_P - P[1])
+
+
+def sp_input_hash(outpoints, input_xonly):
+    """outpoints: list of 36-byte txid||u32LE; input_xonly: x-only keys of eligible inputs."""
+    A = None
+    for x in input_xonly:
+        A = _point_add(A, _lift_x(int.from_bytes(x, "big")))
+    if A is None:
+        return None, None
+    h = int.from_bytes(tagged_hash("RUPX/sp-inputs", min(outpoints) + ser33(A)), "big") % SECP_N
+    return (h if h else None), A
+
+
+def sp_sender_secret(secrets):
+    a = 0
+    for sk in secrets:
+        d = int.from_bytes(sk, "big")
+        if _point_mul(SECP_G, d)[1] & 1:
+            d = SECP_N - d
+        a = (a + d) % SECP_N
+    return a
+
+
+def sp_output(S, k, B_spend):
+    t = int.from_bytes(tagged_hash("RUPX/sp-shared", ser33(S) + k.to_bytes(4, "big")), "big")
+    assert t < SECP_N
+    P = _point_add(B_spend, _point_mul(SECP_G, t))
+    return _b32(P[0]), t
+
+
+def sp_send(secrets, outpoints, B_scan, B_spend, n_out):
+    xonly = [xonly_pubkey(sk) for sk in secrets]
+    ih, A = sp_input_hash(outpoints, xonly)
+    a = sp_sender_secret(secrets)
+    S = _point_mul(B_scan, ih * a % SECP_N)
+    return [sp_output(S, k, B_spend) for k in range(n_out)], _point_mul(A, ih)
+
+
+def sp_receive(b_scan, b_spend, tweak, B_spend, output_keys):
+    """Returns [(k, xonly, d)] for outputs found among output_keys."""
+    S = _point_mul(tweak, int.from_bytes(b_scan, "big"))
+    found, k = [], 0
+    while True:
+        x, t = sp_output(S, k, B_spend)
+        if x not in output_keys:
+            return found
+        found.append((k, x, _b32((int.from_bytes(b_spend, "big") + t) % SECP_N)))
+        k += 1
