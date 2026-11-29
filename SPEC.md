@@ -148,7 +148,8 @@ valid for inclusion in a block at `height` if, checked in this order:
 
 1. No output is spent twice by its inputs (`DUPLICATE_INPUT`).
 2. Every input's output exists in the UTXO set (`MISSING_INPUT`). Unspendable `NULL_DATA`
-   outputs never enter the UTXO set; one presented as spent is `OUTPUT_TYPE`.
+   outputs never enter the UTXO set; one presented as spent is `OUTPUT_TYPE`. A coinbase
+   output created at height 0 (genesis) is never spendable (`MISSING_INPUT`), even if presented.
 3. A coinbase output is spent only at `height ≥ h_spent + 180` (`IMMATURE`).
 4. Σ spent amounts ≤ 10¹⁶ and Σ output amounts ≤ 10¹⁶, computed without overflow
    (`AMOUNT_RANGE`); Σ outputs ≤ Σ spent (`OUTPUTS_EXCEED_INPUTS`). Fee = the difference.

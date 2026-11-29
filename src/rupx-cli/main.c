@@ -1,6 +1,6 @@
 /* rupx-cli: talk to a local rupxd over its RPC socket.
  *   rupx-cli [-regtest|-testnet] [-datadir=DIR] [-rpc=SOCKET] <method> [args...]
- *   rupx-cli ... generate <n> <payout x-only pubkey hex>   (mines n blocks; regtest/testnet)
+ *   rupx-cli ... generate <n> <payout x-only pubkey hex> [threads] [--fast]   (CPU mining)
  *   rupx-cli ... wallet create|restore "<24 words>" [birth]|address|mineaddress|sync|balance|history|coins
  *   rupx-cli ... send <address> <amount RUPX> [fee_rate] [--offline]
  * The wallet file is <datadir>/wallet.dat; its passphrase comes from RUPX_WALLET_PASSPHRASE or a prompt.
@@ -100,11 +100,17 @@ int main(int argc, char **argv) {
                                  : rupx_cli_send(n, wpath, argc - i - 1, argv + i + 1);
     }
     if (strcmp(argv[i], "generate") == 0) {
-        if (argc - i != 3) {
-            fprintf(stderr, "usage: rupx-cli generate <n> <payout pubkey hex>\n");
+        unsigned threads = 1;
+        int k, fast = 0;
+        if (argc - i < 3) {
+            fprintf(stderr, "usage: rupx-cli generate <n> <payout pubkey hex> [threads] [--fast]\n");
             return 2;
         }
-        return rupx_cli_generate(atoi(argv[i + 1]), argv[i + 2]);
+        for (k = i + 3; k < argc; k++) {
+            if (strcmp(argv[k], "--fast") == 0) fast = 1;
+            else threads = (unsigned)strtoul(argv[k], NULL, 10);
+        }
+        return rupx_cli_generate_mt(atoi(argv[i + 1]), argv[i + 2], threads, fast);
     }
     {
         char *reply = rupx_cli_call(argc - i, (const char *const *)argv + i);

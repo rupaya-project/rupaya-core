@@ -346,13 +346,13 @@ static int connect_block(rupx_chainstate *cs, rupx_node_entry *e) {
     MDB_txn *txn;
     view_ctx vc;
     rupx_utxo_view view;
-    uint64_t fees = 0, cb_total = 0;
+    uint64_t fees = 0;
     size_t i, k, undo_used = 0, tweaks_used = 0;
     uint32_t height = e->ce.height;
     int err;
 
     if ((err = load_block(cs, e, &b))) return err;
-    if (b.txs[0].in[0].prev_index != height) return RUPX_ERR_BAD_COINBASE;
+    if ((err = rupx_block_check_coinbase_height(&b, height))) return err;
     if ((err = rupx_db_begin(&cs->db, 1, &txn))) return err;
     vc.cs = cs;
     vc.txn = txn;
@@ -376,11 +376,7 @@ static int connect_block(rupx_chainstate *cs, rupx_node_entry *e) {
         }
         if ((err = put_outputs(cs, txn, tx, height))) goto fail;
     }
-    for (k = 0; k < b.txs[0].n_out; k++) {
-        cb_total += b.txs[0].out[k].amount;
-        if (cb_total > RUPX_MAX_SUPPLY) { err = RUPX_ERR_BAD_COINBASE_AMOUNT; goto fail; }
-    }
-    if (cb_total > rupx_subsidy(height) + fees) { err = RUPX_ERR_BAD_COINBASE_AMOUNT; goto fail; }
+    if ((err = rupx_block_check_coinbase_amount(&b, height, fees))) goto fail;
 
     if (rupx_db_put(&cs->db, txn, cs->db.undo, e->ce.hash, cs->undo, undo_used) ||
         rupx_db_put(&cs->db, txn, cs->db.tweaks, e->ce.hash, cs->tweaks, tweaks_used) ||

@@ -23,13 +23,10 @@ jobs:
         run: cmake --build --preset ${{ matrix.preset }}
       - name: Unit tests and spec vectors
         run: ctest --preset ${{ matrix.preset }}
-      - name: Supply-cap test (required once it exists)
+      - name: Supply-cap test (required; constitution Principle III)
         run: |
-          if ctest --preset ${{ matrix.preset }} -N -R '^supply_cap$' | grep -q 'Total Tests: 1'; then
-            ctest --preset ${{ matrix.preset }} -R '^supply_cap$'
-          else
-            echo "supply_cap not added yet (task T072)"
-          fi
+          ctest --preset ${{ matrix.preset }} -N -R '^supply_cap$' | grep -q 'Total Tests: 1' || { echo "supply_cap test missing"; exit 1; }
+          ctest --preset ${{ matrix.preset }} -R '^supply_cap$' --output-on-failure
 
   fuzz-smoke:
     runs-on: ubuntu-24.04

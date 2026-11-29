@@ -4,6 +4,8 @@
 char *rupx_cli_call(int argc, const char *const *argv);
 /* Mine n blocks via getblocktemplate / submitblock. Returns 0 on success. */
 int rupx_cli_generate(int n, const char *payout_hex);
+/* threads 0 = all cores; fast = RandomX fast mode (2 GiB dataset) when memory allows. */
+int rupx_cli_generate_mt(int n, const char *payout_hex, unsigned threads, int fast);
 /* wallet_cmd.c */
 #include "rupx/envelope.h"
 int rupx_cli_wallet(rupx_net net, const char *path, int argc, char **argv);

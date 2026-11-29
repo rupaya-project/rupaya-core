@@ -605,7 +605,7 @@ def validate_tx(tx, coins, height, mtp):
             raise Invalid("DUPLICATE_INPUT")
         seen.add((prev, idx))
     for c in coins:
-        if c is None:
+        if c is None or (c[4] and c[3] == 0):  # §2.8: genesis coinbase outputs never spendable
             raise Invalid("MISSING_INPUT")
         if c[1] == NULL_DATA:
             raise Invalid("OUTPUT_TYPE")

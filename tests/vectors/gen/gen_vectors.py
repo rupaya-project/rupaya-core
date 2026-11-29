@@ -408,6 +408,8 @@ def tx_validate_vectors():
     two = [(h(40), 0, 0), (h(42), 3, 0)]
     vec("two_inputs_mixed_ok", build(two, [coin_a, coin_s], [(1_400_000, R.PAY_KEY, h(41))], signers=[sk_a, sk_b]),
         [coin_a, coin_s], 200, "OK")
+    genesis_coin = (1_000_000, R.PAY_KEY, pk_a, 0, 1)
+    vec("spend_genesis_coinbase", build(inp1, [genesis_coin], out, signers=[sk_a]), [genesis_coin], 10**6, "ERR:MISSING_INPUT")
     vec("coinbase_rejected", dict(base_tx(), inputs=[(R.ZERO32, 5, 0)], witnesses=[[]]), [None], 200, "ERR:COINBASE_FORM")
     return lines
 

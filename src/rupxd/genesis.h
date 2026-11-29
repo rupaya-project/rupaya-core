@@ -11,5 +11,8 @@
 
 uint32_t rupx_net_pow_limit(rupx_net net);
 int rupx_genesis_build(rupx_net net, uint8_t *buf, size_t cap, size_t *len);
+/* A genesis block whose only spendable-looking output is a NULL_DATA commitment (≤ 80 bytes). */
+int rupx_genesis_build_custom(const uint8_t *commitment, size_t commitment_len, uint64_t timestamp, uint32_t pow_limit,
+                              uint8_t *buf, size_t cap, size_t *len);
 
 #endif

@@ -48,7 +48,8 @@ int rupx_tx_validate(const rupx_tx *tx, const rupx_utxo_view *view, uint32_t hei
 
     /* 2. Every spent output exists and is spendable. */
     for (i = 0; i < tx->n_in; i++) {
-        if (!view->get_coin(view->ctx, tx->in[i].prev_txid, tx->in[i].prev_index, &coins[i]))
+        if (!view->get_coin(view->ctx, tx->in[i].prev_txid, tx->in[i].prev_index, &coins[i]) ||
+            (coins[i].is_coinbase && coins[i].height == 0)) /* genesis outputs are never spendable */
             return RUPX_ERR_MISSING_INPUT;
         if (coins[i].type != RUPX_PAY_KEY && coins[i].type != RUPX_PAY_SCRIPT) return RUPX_ERR_OUTPUT_TYPE;
     }

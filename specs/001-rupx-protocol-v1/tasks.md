@@ -158,16 +158,16 @@ change (constitution, Development Workflow & Quality Gates).
 
 ### Tests for User Story 2 ⚠️
 
-- [ ] T072 [P] [US2] Write `tests/unit/supply_cap.c` (Σ subsidy over heights 0…600,000 = 10,000,000,000,000,000 paisa; height 525,601 → 0) and register it as a required CI check
-- [ ] T073 [P] [US2] Write `tests/unit/test_coinbase_limits.c` (reward +1 paisa rejected; any subsidy after 525,600 rejected; genesis output spend rejected)
+- [X] T072 [P] [US2] Write `tests/unit/supply_cap.c` (Σ subsidy over heights 0…600,000 = 10,000,000,000,000,000 paisa; height 525,601 → 0) and register it as a required CI check
+- [X] T073 [P] [US2] Write `tests/unit/test_coinbase_limits.c` (reward +1 paisa rejected; any subsidy after 525,600 rejected; genesis output spend rejected)
 
 ### Implementation for User Story 2
 
-- [ ] T074 [US2] Implement genesis builder `contrib/genesis/make_genesis.c` (coinbase `NULL_DATA` commits to SHA-256 of a launch-day public headline; zero spendable outputs)
-- [ ] T075 [US2] Enforce coinbase ≤ subsidy(height) + Σfees and genesis unspendability in `lib/rupx-core/block.c` and `lib/rupx-core/tx_validate.c`
-- [ ] T076 [US2] Implement multi-thread RandomX fast-mode CPU miner in `src/rupx-cli/mine.c` and `getblocktemplate`/`submitblock` RPC in `src/rupxd/rpc.c`
-- [ ] T077 [US2] Add simulator scenario `tests/sim/scenarios/full-schedule.c` mining all 525,600 + 1,000 blocks at trivial difficulty and auditing total issuance (SC-001)
-- [ ] T078 [P] [US2] Write `docs/mining.md` (solo CPU mining, no pre-mine, how to verify genesis commitment)
+- [X] T074 [US2] Implement genesis builder `contrib/genesis/make_genesis.c` (coinbase `NULL_DATA` commits to SHA-256 of a launch-day public headline; zero spendable outputs)
+- [X] T075 [US2] Enforce coinbase ≤ subsidy(height) + Σfees and genesis unspendability in `lib/rupx-core/block.c` and `lib/rupx-core/tx_validate.c`
+- [X] T076 [US2] Implement multi-thread RandomX fast-mode CPU miner in `src/rupx-cli/mine.c` and `getblocktemplate`/`submitblock` RPC in `src/rupxd/rpc.c`
+- [X] T077 [US2] Add simulator scenario `tests/sim/scenarios/full-schedule.c` mining all 525,600 + 1,000 blocks at trivial difficulty and auditing total issuance (SC-001)
+- [X] T078 [P] [US2] Write `docs/mining.md` (solo CPU mining, no pre-mine, how to verify genesis commitment)
 
 **Checkpoint**: US2 passes quickstart §1 independently.
 
