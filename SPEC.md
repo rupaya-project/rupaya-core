@@ -143,17 +143,21 @@ verify the fee without the chain.
 
 ### §2.8 Validation in context
 
-Given the outputs each input spends (from the UTXO set), the block height and MTPs:
+A non-coinbase transaction (a coinbase here is `COINBASE_FORM`; coinbases are checked in §4) is
+valid for inclusion in a block at `height` if, checked in this order:
 
-- Every input spends an existing unspent output (`MISSING_INPUT`), no output twice in one
-  transaction (`DUPLICATE_INPUT`).
-- A coinbase output is spendable only at `height ≥ h_spent + 180` (`IMMATURE`).
-- Σ spent amounts and Σ output amounts are computed with overflow checks; each MUST be
-  ≤ 10¹⁶ (`AMOUNT_RANGE`); Σ outputs ≤ Σ spent (`OUTPUTS_EXCEED_INPUTS`). Fee = the difference.
-- §2.4 and §2.5 locks are satisfied (`LOCKED`).
-- Every input satisfies §2.7.
+1. No output is spent twice by its inputs (`DUPLICATE_INPUT`).
+2. Every input's output exists in the UTXO set (`MISSING_INPUT`). Unspendable `NULL_DATA`
+   outputs never enter the UTXO set; one presented as spent is `OUTPUT_TYPE`.
+3. A coinbase output is spent only at `height ≥ h_spent + 180` (`IMMATURE`).
+4. Σ spent amounts ≤ 10¹⁶ and Σ output amounts ≤ 10¹⁶, computed without overflow
+   (`AMOUNT_RANGE`); Σ outputs ≤ Σ spent (`OUTPUTS_EXCEED_INPUTS`). Fee = the difference.
+5. The §2.5 absolute lock is satisfied (`LOCKED`).
+6. For each input in order: its §2.4 relative lock is satisfied (`LOCKED`), then its §2.7
+   spending rule holds (`INVALID_SIG`, `SCRIPT_HASH`, or a §3 error).
 
-Vectors: `tests/vectors/tx.hex` (parse, txid, wtxid), `tests/vectors/sighash.hex`
+Vectors: `tests/vectors/tx.hex` (parse, txid, wtxid), `tests/vectors/sighash.hex`,
+`tests/vectors/tx_validate.hex` (§2.4, §2.5, §2.7, §2.8)
 
 ## §3 Script VM
 

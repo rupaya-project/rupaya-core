@@ -316,6 +316,102 @@ def script_vectors():
     return groups
 
 
+def mtp_formula(height):
+    """MTP used by tx_validate vectors: 1,700,000,000 + 120·h (the C test uses the same formula)."""
+    return 1_700_000_000 + 120 * max(height, 0)
+
+
+def tx_validate_vectors():
+    lines = ["# tx_validate: name | varint(len) tx || per input: u8 present [txout varint(height) u8 coinbase] || varint(height)"
+             " | fee u64 LE or ERR (SPEC.md §2.8; MTP(h) = 1,700,000,000 + 120·h)"]
+    sk_a, pk_a = keypair(30)
+    sk_b, pk_b = keypair(31)
+    script = R.assemble(pk_b, "CHECKSIG")
+    sh_script = R.script_hash(script)
+
+    def build(inputs, coins, outputs, locktime=0, signers=None, witnesses=None):
+        tx = {"version": 1, "inputs": inputs, "outputs": outputs, "locktime": locktime,
+              "witnesses": [[bytes(64)] for _ in inputs]}
+        if witnesses is not None:
+            tx["witnesses"] = witnesses
+        spent = [(c[0], c[1], c[2]) if c else (0, 0, bytes(32)) for c in coins]
+        for i, sk in enumerate(signers or []):
+            if sk is None:
+                continue
+            sig = R.schnorr_sign(R.sighash(tx, spent, i), sk, bytes(32))
+            if coins[i][1] == R.PAY_KEY:
+                tx["witnesses"][i] = [sig]
+            else:
+                tx["witnesses"][i] = [sig, script]
+        return tx
+
+    def vec(name, tx, coins, height, expect=None):
+        raw = R.ser_full(tx)
+        R.parse_tx(raw)
+        inp = R.varint_encode(len(raw)) + raw
+        for c in coins:
+            if c is None:
+                inp += b"\x00"
+            else:
+                inp += b"\x01" + R.ser_output(c[:3]) + R.varint_encode(c[3]) + bytes([c[4]])
+        inp += R.varint_encode(height)
+        try:
+            result = R.validate_tx(tx, coins, height, mtp_formula).to_bytes(8, "little").hex()
+        except R.Invalid as e:
+            result = "ERR:" + e.code
+        if expect is not None:
+            assert result == expect or (expect == "OK" and not result.startswith("ERR")), f"{name}: {result} != {expect}"
+        lines.append(f"{name} | {inp.hex()} | {result}")
+
+    inp1 = [(h(40), 0, 0)]
+    coin_a = (1_000_000, R.PAY_KEY, pk_a, 100, 0)
+    out = [(990_000, R.PAY_KEY, h(41))]
+    vec("pay_key_ok", build(inp1, [coin_a], out, signers=[sk_a]), [coin_a], 200, "OK")
+    vec("zero_fee_ok", build(inp1, [coin_a], [(1_000_000, R.PAY_KEY, h(41))], signers=[sk_a]), [coin_a], 200, "OK")
+    vec("wrong_signer", build(inp1, [coin_a], out, signers=[sk_b]), [coin_a], 200, "ERR:INVALID_SIG")
+    vec("unsigned", build(inp1, [coin_a], out), [coin_a], 200, "ERR:INVALID_SIG")
+    vec("two_witness_items_pay_key", build(inp1, [coin_a], out, witnesses=[[bytes(64), b""]]), [coin_a], 200, "ERR:INVALID_SIG")
+    vec("missing_input", build(inp1, [coin_a], out, signers=[sk_a]), [None], 200, "ERR:MISSING_INPUT")
+    vec("duplicate_input", build([(h(40), 0, 0), (h(40), 0, 0)], [coin_a, coin_a], out, signers=[sk_a, sk_a]),
+        [coin_a, coin_a], 200, "ERR:DUPLICATE_INPUT")
+    vec("outputs_exceed_inputs", build(inp1, [coin_a], [(1_000_001, R.PAY_KEY, h(41))], signers=[sk_a]),
+        [coin_a], 200, "ERR:OUTPUTS_EXCEED_INPUTS")
+    big = (R.MAX_SUPPLY, R.PAY_KEY, pk_a, 100, 0)
+    vec("input_sum_over_supply", build([(h(40), 0, 0), (h(40), 1, 0)], [big, big], out, signers=[sk_a, sk_a]),
+        [big, big], 200, "ERR:AMOUNT_RANGE")
+    vec("output_sum_over_supply", build([(h(40), 0, 0)], [big], [(R.MAX_SUPPLY, R.PAY_KEY, h(1)), (1, R.PAY_KEY, h(2))],
+        signers=[sk_a]), [big], 200, "ERR:AMOUNT_RANGE")
+    cb = (1_000_000, R.PAY_KEY, pk_a, 100, 1)
+    vec("coinbase_immature", build(inp1, [cb], out, signers=[sk_a]), [cb], 279, "ERR:IMMATURE")
+    vec("coinbase_mature", build(inp1, [cb], out, signers=[sk_a]), [cb], 280, "OK")
+    nd = (0, R.NULL_DATA, b"x", 100, 0)
+    vec("spend_null_data", build(inp1, [nd], out), [nd], 200, "ERR:OUTPUT_TYPE")
+    vec("locktime_height_ok", build(inp1, [coin_a], out, locktime=200, signers=[sk_a]), [coin_a], 200, "OK")
+    vec("locktime_height_early", build(inp1, [coin_a], out, locktime=201, signers=[sk_a]), [coin_a], 200, "ERR:LOCKED")
+    t = mtp_formula(199)
+    vec("locktime_time_ok", build(inp1, [coin_a], out, locktime=t, signers=[sk_a]), [coin_a], 200, "OK")
+    vec("locktime_time_early", build(inp1, [coin_a], out, locktime=t + 1, signers=[sk_a]), [coin_a], 200, "ERR:LOCKED")
+    vec("relative_blocks_ok", build([(h(40), 0, 50)], [coin_a], out, signers=[sk_a]), [coin_a], 150, "OK")
+    vec("relative_blocks_early", build([(h(40), 0, 51)], [coin_a], out, signers=[sk_a]), [coin_a], 150, "ERR:LOCKED")
+    seq_t = (1 << 22) | 10  # 5,120 s = 42.7 blocks of MTP at 120 s
+    vec("relative_time_ok", build([(h(40), 0, seq_t)], [coin_a], out, signers=[sk_a]), [coin_a], 143, "OK")
+    vec("relative_time_early", build([(h(40), 0, seq_t)], [coin_a], out, signers=[sk_a]), [coin_a], 142, "ERR:LOCKED")
+    vec("relative_disabled", build([(h(40), 0, (1 << 31) | 0xFFFF)], [coin_a], out, signers=[sk_a]), [coin_a], 101, "OK")
+    coin_s = (500_000, R.PAY_SCRIPT, sh_script, 100, 0)
+    vec("pay_script_ok", build(inp1, [coin_s], [(400_000, R.PAY_KEY, h(41))], signers=[sk_b]), [coin_s], 200, "OK")
+    out_s = [(400_000, R.PAY_KEY, h(41))]
+    vec("pay_script_wrong_script", build(inp1, [coin_s], out_s, witnesses=[[bytes(64), R.assemble("1")]]),
+        [coin_s], 200, "ERR:SCRIPT_HASH")
+    vec("pay_script_vm_failure", build(inp1, [coin_s], [(400_000, R.PAY_KEY, h(41))], signers=[sk_a]),
+        [coin_s], 200, "ERR:INVALID_SIG")
+    vec("pay_script_empty_witness", build(inp1, [coin_s], out_s, witnesses=[[]]), [coin_s], 200, "ERR:SCRIPT_HASH")
+    two = [(h(40), 0, 0), (h(42), 3, 0)]
+    vec("two_inputs_mixed_ok", build(two, [coin_a, coin_s], [(1_400_000, R.PAY_KEY, h(41))], signers=[sk_a, sk_b]),
+        [coin_a, coin_s], 200, "OK")
+    vec("coinbase_rejected", dict(base_tx(), inputs=[(R.ZERO32, 5, 0)], witnesses=[[]]), [None], 200, "ERR:COINBASE_FORM")
+    return lines
+
+
 def write(directory, name, lines):
     with open(os.path.join(directory, name), "w") as f:
         f.write(HEADER + "\n".join(lines) + "\n")
@@ -326,6 +422,7 @@ def main(directory):
     write(directory, "hash.hex", hash_vectors())
     write(directory, "tx.hex", tx_vectors())
     write(directory, "sighash.hex", sighash_vectors())
+    write(directory, "tx_validate.hex", tx_validate_vectors())
     for group, lines in script_vectors().items():
         write(directory, f"script_{group}.hex", lines)
 

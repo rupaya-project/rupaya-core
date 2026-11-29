@@ -88,8 +88,8 @@ change (constitution, Development Workflow & Quality Gates).
 - [X] T031 Implement `lib/rupx-core/tx.c` parse/serialize/txid/wtxid; output types `0x00 PAY_KEY` (32 B), `0x01 PAY_SCRIPT` (32 B), `0x02 NULL_DATA` (≤ 80 B, amount must be 0)
 - [X] T032 [P] Write failing tests `tests/unit/test_sighash.c` against `tests/vectors/sighash.hex`
 - [X] T033 Implement `lib/rupx-core/sighash.c`
-- [ ] T034 [P] Write failing tests `tests/unit/test_tx_validate.c` (duplicate inputs, Σinputs ≥ Σoutputs, amount range 0…10¹⁶ with overflow checks, coinbase maturity 180 blocks, locktime/sequence rules)
-- [ ] T035 Implement `lib/rupx-core/tx_validate.c` with a caller-supplied UTXO lookup interface `lib/rupx-core/include/rupx/utxo_view.h` (no I/O in core)
+- [X] T034 [P] Write failing tests `tests/unit/test_tx_validate.c` (duplicate inputs, Σinputs ≥ Σoutputs, amount range 0…10¹⁶ with overflow checks, coinbase maturity 180 blocks, locktime/sequence rules)
+- [X] T035 Implement `lib/rupx-core/tx_validate.c` with a caller-supplied UTXO lookup interface `lib/rupx-core/include/rupx/utxo_view.h` (no I/O in core)
 - [ ] T036 [P] Write failing tests `tests/unit/test_block.c` (header encoding, Merkle root, wtxid commitment in coinbase `NULL_DATA`, block ≤ 1,000,000 bytes, coinbase height)
 - [ ] T037 Implement `lib/rupx-core/merkle.c` and `lib/rupx-core/block.c`
 - [ ] T038 [P] Write failing tests `tests/unit/test_subsidy.c` (19,025,875,190 paisa for heights 1–525,600; +136,000 at 525,600; 0 at height 0 and > 525,600)

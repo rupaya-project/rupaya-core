@@ -567,3 +567,69 @@ def assemble(*parts):
 
 def ser_witness(items):
     return varint_encode(len(items)) + b"".join(varint_encode(len(x)) + x for x in items)
+
+
+# §2.4, §2.5, §2.7, §2.8 contextual validation
+COINBASE_MATURITY = 180
+
+
+def is_coinbase(tx):
+    return tx["inputs"][0][0] == ZERO32
+
+
+def check_relative_lock(sequence, height, coin_height, mtp):
+    if sequence & (1 << 31):
+        return True
+    v = sequence & 0xFFFF
+    if sequence & (1 << 22):
+        return mtp(height - 1) - mtp(coin_height - 1) >= v * 512
+    return height - coin_height >= v
+
+
+def check_absolute_lock(locktime, height, mtp):
+    if locktime == 0:
+        return True
+    if locktime < LOCKTIME_THRESHOLD:
+        return height >= locktime
+    return mtp(height - 1) >= locktime
+
+
+def validate_tx(tx, coins, height, mtp):
+    """coins[i] = None (missing) or (amount, type, payload, coin_height, coin_is_coinbase).
+    Returns the fee or raises Invalid."""
+    if is_coinbase(tx):
+        raise Invalid("COINBASE_FORM")
+    seen = set()
+    for prev, idx, _ in tx["inputs"]:
+        if (prev, idx) in seen:
+            raise Invalid("DUPLICATE_INPUT")
+        seen.add((prev, idx))
+    for c in coins:
+        if c is None:
+            raise Invalid("MISSING_INPUT")
+        if c[1] == NULL_DATA:
+            raise Invalid("OUTPUT_TYPE")
+    for c in coins:
+        if c[4] and height < c[3] + COINBASE_MATURITY:
+            raise Invalid("IMMATURE")
+    total_in = sum(c[0] for c in coins)
+    total_out = sum(o[0] for o in tx["outputs"])
+    if total_in > MAX_SUPPLY or total_out > MAX_SUPPLY:
+        raise Invalid("AMOUNT_RANGE")
+    if total_out > total_in:
+        raise Invalid("OUTPUTS_EXCEED_INPUTS")
+    if not check_absolute_lock(tx["locktime"], height, mtp):
+        raise Invalid("LOCKED")
+    spent = [(c[0], c[1], c[2]) for c in coins]
+    for i, ((_, _, seq), c, items) in enumerate(zip(tx["inputs"], coins, tx["witnesses"])):
+        if not check_relative_lock(seq, height, c[3], mtp):
+            raise Invalid("LOCKED")
+        sh = sighash(tx, spent, i)
+        if c[1] == PAY_KEY:
+            if len(items) != 1 or len(items[0]) != 64 or not schnorr_verify(sh, c[2], items[0]):
+                raise Invalid("INVALID_SIG")
+        else:
+            if not items or script_hash(items[-1]) != c[2]:
+                raise Invalid("SCRIPT_HASH")
+            vm_run(sh, tx["locktime"], seq, items, len(ser_witness(items)))
+    return total_in - total_out
