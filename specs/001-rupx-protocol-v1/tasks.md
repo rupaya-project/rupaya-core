@@ -32,20 +32,20 @@ independently.
 
 **Purpose**: Repository layout, build, vendored dependencies, test harness
 
-- [ ] T001 Create directory layout per plan.md: `lib/{rupx-crypto,rupx-vm,rupx-core,rupx-transport}`, `src/{rupxd,rupx-cli}`, `tests/{unit,vectors,fuzz,sim,mcu,integration}`, `vendor/`, `contrib/{guix,seeds}`, `cmake/`, `docs/`
-- [ ] T002 Create top-level `CMakeLists.txt`: C99, `-Wall -Wextra -Werror -pedantic`, option `RUPX_MCU` (builds only crypto/VM/core without RandomX or I/O)
+- [X] T001 Create directory layout per plan.md: `lib/{rupx-crypto,rupx-vm,rupx-core,rupx-transport}`, `src/{rupxd,rupx-cli}`, `tests/{unit,vectors,fuzz,sim,mcu,integration}`, `vendor/`, `contrib/{guix,seeds}`, `cmake/`, `docs/`
+- [X] T002 Create top-level `CMakeLists.txt`: C99, `-Wall -Wextra -Werror -pedantic`, option `RUPX_MCU` (builds only crypto/VM/core without RandomX or I/O)
 - [ ] T003 [P] Vendor pinned libsecp256k1 (schnorrsig + extrakeys + ECDH modules) and a pinned, audited standalone SHA-256 (Bitcoin Core `crypto/sha256.cpp`-derived C or equivalent audited source) into `vendor/secp256k1/` and `vendor/sha256/`, recording commit hashes in `vendor/VENDOR.md`
 - [ ] T004 [P] Vendor pinned RandomX into `vendor/randomx/` and record the commit hash in `vendor/VENDOR.md`
 - [ ] T005 [P] Vendor pinned LMDB into `vendor/lmdb/` and record the commit hash in `vendor/VENDOR.md`
 - [ ] T006 [P] Vendor pinned libqrencode into `vendor/qrencode/` and record the commit hash in `vendor/VENDOR.md`
-- [ ] T007 [P] Write minimal C test runner `tests/unit/rupx_test.h` and CTest registration in `tests/CMakeLists.txt`
-- [ ] T008 [P] Write hex test-vector loader `tests/vectors/vectors.c` (line format: `name | input_hex | expected_hex_or_error`)
-- [ ] T009 [P] Add build presets `CMakePresets.json` for `asan`, `ubsan`, `fuzz` (libFuzzer) and `mcu`
-- [ ] T010 [P] Add cross toolchain `cmake/arm-none-eabi.cmake` for Cortex-M4 and Cortex-M0+
-- [ ] T011 [P] Add CI workflow `.github/workflows/ci.yml` running unit tests, vectors, ASan/UBSan, fuzz smoke runs, MCU cross-compile and the supply-cap test
-- [ ] T012 [P] Add `.clang-format` and `CONTRIBUTING.md` restating constitution quality gates (spec + vectors + Shariah rationale updated in the same change; second-developer review)
-- [ ] T013 Create `SPEC.md` skeleton with sections §1 Encoding, §2 Transactions, §3 Script VM, §4 Blocks, §5 Consensus, §6 Envelope, §7 Partially-signed transactions, §8 Upgrades
-- [ ] T014 Create `docs/shariah-rationale.md` skeleton with one section per principle (no riba, no maysir, no gharar, mining-only issuance) and an empty rule → principle table, so every later consensus task can update it in the same change
+- [X] T007 [P] Write minimal C test runner `tests/unit/rupx_test.h` and CTest registration in `tests/CMakeLists.txt`
+- [X] T008 [P] Write hex test-vector loader `tests/vectors/vectors.c` (line format: `name | input_hex | expected_hex_or_error`)
+- [X] T009 [P] Add build presets `CMakePresets.json` for `asan`, `ubsan`, `fuzz` (libFuzzer) and `mcu`
+- [X] T010 [P] Add cross toolchain `cmake/arm-none-eabi.cmake` for Cortex-M4 and Cortex-M0+
+- [X] T011 [P] Add CI workflow `.github/workflows/ci.yml` running unit tests, vectors, ASan/UBSan, fuzz smoke runs, MCU cross-compile and the supply-cap test
+- [X] T012 [P] Add `.clang-format` and `CONTRIBUTING.md` restating constitution quality gates (spec + vectors + Shariah rationale updated in the same change; second-developer review)
+- [X] T013 Create `SPEC.md` skeleton with sections §1 Encoding, §2 Transactions, §3 Script VM, §4 Blocks, §5 Consensus, §6 Envelope, §7 Partially-signed transactions, §8 Upgrades
+- [X] T014 Create `docs/shariah-rationale.md` skeleton with one section per principle (no riba, no maysir, no gharar, mining-only issuance) and an empty rule → principle table, so every later consensus task can update it in the same change
 
 ---
 

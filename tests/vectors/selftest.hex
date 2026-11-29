@@ -1,0 +1,4 @@
+# Self-test vectors for the loader itself. Format: name | input_hex | expected
+empty_input   |          | 00
+simple        | 0aFF     | 0aff
+error_case    | 01       | ERR:NONMINIMAL_VARINT

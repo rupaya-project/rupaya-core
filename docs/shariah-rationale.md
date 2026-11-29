@@ -1,0 +1,44 @@
+# Shariah Rationale
+
+This document explains how the Rupaya protocol follows Islamic principles. It is not a fatwa
+and Rupaya has no Shariah board. It is a public, checkable account of what the rules do, so
+scholars and the community can judge for themselves.
+
+Every consensus rule in [SPEC.md](../SPEC.md) MUST appear in the table at the end, in the same
+change that adds or alters it (constitution, Principle II).
+
+## 1. No riba (interest)
+
+**Principle:** No return may be paid simply for lending or holding money.
+
+**How the protocol enforces it:** _Filled in as rules are specified._ No opcode, rule or reward
+pays yield on held or locked coins. Block rewards pay for mining work, not for holding coins.
+
+## 2. No maysir (gambling)
+
+**Principle:** No gain that depends on chance at another's expense.
+
+**How the protocol enforces it:** _Filled in as rules are specified._ The VM has no randomness,
+no oracles and no external data, so no contract can pay out based on chance or outside events.
+
+## 3. No gharar (excessive uncertainty)
+
+**Principle:** The terms of an exchange must be clear and knowable.
+
+**How the protocol enforces it:** _Filled in as rules are specified._ Every rule, byte format
+and the full supply are public and specified, and anyone can check them. Amounts are visible
+on the ledger so the total supply can be audited.
+
+## 4. Coins created only by work
+
+**Principle:** New money comes into existence only through real effort, never by decree or
+allocation.
+
+**How the protocol enforces it:** _Filled in as rules are specified._ Coins are created only
+as block rewards in the fair-mint window (blocks 1–525,600). There is no pre-mine, founder
+allocation or sale.
+
+## Rule → principle table
+
+| SPEC.md rule | Principles served | Enforced by (code) | Tested by (vectors / tests) |
+|---|---|---|---|

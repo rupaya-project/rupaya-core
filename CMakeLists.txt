@@ -1,0 +1,36 @@
+cmake_minimum_required(VERSION 3.16)
+project(rupaya VERSION 0.1.0 LANGUAGES C)
+
+set(CMAKE_C_STANDARD 99)
+set(CMAKE_C_STANDARD_REQUIRED ON)
+set(CMAKE_C_EXTENSIONS OFF)
+
+# RUPX_MCU: build only rupx-crypto, rupx-vm and rupx-core, freestanding (no RandomX, no I/O).
+option(RUPX_MCU "Microcontroller build: crypto/VM/core only" OFF)
+option(RUPX_FUZZ "Build libFuzzer harnesses (clang only)" OFF)
+
+# Warnings apply to our code only, never to vendored sources.
+add_library(rupx_warnings INTERFACE)
+target_compile_options(rupx_warnings INTERFACE -Wall -Wextra -Werror -pedantic)
+
+set(RUPX_LIBS rupx-crypto rupx-vm rupx-core)
+if(NOT RUPX_MCU)
+  list(APPEND RUPX_LIBS rupx-transport)
+endif()
+
+# Units are added as their CMakeLists.txt land (Phase 2 onwards).
+foreach(unit IN LISTS RUPX_LIBS)
+  if(EXISTS ${CMAKE_SOURCE_DIR}/lib/${unit}/CMakeLists.txt)
+    add_subdirectory(lib/${unit})
+  endif()
+endforeach()
+
+if(NOT RUPX_MCU)
+  foreach(exe rupxd rupx-cli)
+    if(EXISTS ${CMAKE_SOURCE_DIR}/src/${exe}/CMakeLists.txt)
+      add_subdirectory(src/${exe})
+    endif()
+  endforeach()
+  enable_testing()
+  add_subdirectory(tests)
+endif()
