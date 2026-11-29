@@ -202,7 +202,7 @@ change (constitution, Development Workflow & Quality Gates).
 - [ ] T094 [P] [US3] Implement Bluetooth RFCOMM plugin (BlueZ, Linux, optional build) `lib/rupx-transport/bt.c`
 - [ ] T095 [US3] Implement capability-aware send scheduler `src/rupxd/sched.c` (priority HEADERS > TX > CMPCT_BLOCK > BLOCK; respects `max_payload` and `BCAST_RX`)
 - [ ] T096 [US3] Implement DNS-free discovery `src/rupxd/discovery.c` (compiled seeds from `contrib/seeds/`, PEERS messages, peer-list import from file/QR; DNS seeds optional)
-- [ ] T097 [US3] Re-inject still-valid transactions from disconnected blocks on reorg in `src/rupxd/mempool.c` and flag conflicted payments `FAILED` in `src/rupx-cli/paystate.c`
+- [X] T097 [US3] Re-inject still-valid transactions from disconnected blocks on reorg in `src/rupxd/mempool.c` and flag conflicted payments `FAILED` in `src/rupx-cli/paystate.c`
 - [ ] T098 [US3] Add CLI `send --offline --export=qr|file|sms` and `import <file|qr>` in `src/rupx-cli/main.c`
 
 **Checkpoint**: US3 passes quickstart §3 and §4 independently.

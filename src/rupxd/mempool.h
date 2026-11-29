@@ -36,6 +36,9 @@ int rupx_mempool_accept(rupx_mempool *mp, const uint8_t *raw, size_t len, uint8_
 rupx_mp_entry *rupx_mempool_find(const rupx_mempool *mp, const uint8_t txid[32]);
 /* A coin from the chain UTXO set or an unconfirmed pooled parent (1 = found). */
 int rupx_mempool_get_coin(rupx_mempool *mp, const uint8_t txid[32], uint32_t index, rupx_coin *out);
+/* A block was disconnected (reorganisation): its transactions go back ahead of the pool, and the
+ * whole pool is re-validated in that order, dropping anything the reorganisation invalidated. */
+void rupx_mempool_block_disconnected(rupx_mempool *mp, const rupx_block *b);
 /* Remove transactions included in, or conflicting with, a newly connected block. */
 void rupx_mempool_block_connected(rupx_mempool *mp, const rupx_block *b);
 

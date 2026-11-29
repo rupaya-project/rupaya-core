@@ -239,3 +239,39 @@ void rupx_mempool_block_connected(rupx_mempool *mp, const rupx_block *b) {
         }
     }
 }
+
+void rupx_mempool_block_disconnected(rupx_mempool *mp, const rupx_block *b) {
+    /* shortcut: re-validates the whole pool on every disconnected block (O(pool) per block);
+     * fine while pools are small, upgrade with indexed descendants when they are not. */
+    rupx_mp_entry *old = mp->head, *e;
+    uint8_t **raws;
+    size_t *lens, n = 0, i, cap = b->n_tx + mp->count;
+    uint8_t txid[32];
+    if (!(raws = malloc(cap * sizeof *raws)) || !(lens = malloc(cap * sizeof *lens))) {
+        free(raws);
+        return;
+    }
+    for (i = 1; i < b->n_tx; i++) { /* block order keeps in-block parents first */
+        if (!(raws[n] = malloc(b->txs[i].len))) continue;
+        memcpy(raws[n], b->txs[i].raw, b->txs[i].len);
+        lens[n++] = b->txs[i].len;
+    }
+    for (e = old; e; e = e->next) { /* then the existing pool, in its order */
+        raws[n] = e->raw;
+        lens[n++] = e->len;
+        e->raw = NULL;
+    }
+    while (old) {
+        e = old;
+        old = e->next;
+        free(e);
+    }
+    mp->head = NULL;
+    mp->count = mp->bytes = 0;
+    for (i = 0; i < n; i++) {
+        rupx_mempool_accept(mp, raws[i], lens[i], txid); /* invalid now: simply not re-added */
+        free(raws[i]);
+    }
+    free(raws);
+    free(lens);
+}

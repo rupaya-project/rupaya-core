@@ -226,6 +226,10 @@ static void on_block_connected(void *ctx, const rupx_block *b) {
     rupx_mempool_block_connected(ctx, b);
 }
 
+static void on_block_disconnected(void *ctx, const rupx_block *b) {
+    rupx_mempool_block_disconnected(ctx, b);
+}
+
 int rupx_node_open(rupx_node *n, rupx_net net, const char *datadir, const char *listen, const char *rpc_path) {
     char cfg[128];
     static const char *const names[3] = {"mainnet", "testnet", "regtest"};
@@ -239,6 +243,7 @@ int rupx_node_open(rupx_node *n, rupx_net net, const char *datadir, const char *
     if ((err = rupx_cs_open(&n->cs, net, datadir))) return err;
     rupx_mempool_init(&n->mp, &n->cs);
     n->cs.on_connect = on_block_connected;
+    n->cs.on_disconnect = on_block_disconnected;
     n->cs.hook_ctx = &n->mp;
     /* Random nonce for self-connection detection. */
     if ((f = fopen("/dev/urandom", "rb"))) {
