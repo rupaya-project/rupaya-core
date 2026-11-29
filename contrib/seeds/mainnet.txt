@@ -1,0 +1,7 @@
+# Rupaya mainnet seed peers, compiled into rupxd (T096). One address per line, in PEERS format:
+#   203.0.113.7:7865            plain TCP (IPv4)
+#   <56 chars>.onion:7865       Tor onion service
+#   <52 chars>.b32.i2p          I2P destination
+# Seeds are only a first contact: after one handshake a node learns peers from PEERS messages and
+# never needs these again. No DNS seeds: names are never resolved (FR-025).
+# Empty until launch: seed operators are added here when the network goes live.

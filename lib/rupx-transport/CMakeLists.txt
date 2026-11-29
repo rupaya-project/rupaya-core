@@ -7,6 +7,13 @@ add_subdirectory(${CMAKE_SOURCE_DIR}/vendor/qrencode ${CMAKE_BINARY_DIR}/vendor/
 target_compile_options(qrencode PRIVATE -w)
 set(BUILD_SHARED_LIBS OFF)
 
-add_library(rupx-transport STATIC envelope.c tcp.c offline.c qr.c file.c)
+add_library(rupx-transport STATIC envelope.c tcp.c offline.c qr.c file.c proxy.c lan.c pt.c)
+# Bluetooth RFCOMM (T094) needs BlueZ headers: Linux only, and only if libbluetooth-dev is installed.
+include(CheckIncludeFile)
+check_include_file(bluetooth/rfcomm.h RUPX_HAVE_BLUETOOTH_H)
+if(RUPX_HAVE_BLUETOOTH_H)
+  target_compile_definitions(rupx-transport PRIVATE RUPX_HAVE_BLUETOOTH)
+  target_link_libraries(rupx-transport PRIVATE bluetooth)
+endif()
 target_include_directories(rupx-transport PUBLIC include PRIVATE ${CMAKE_SOURCE_DIR}/vendor/qrencode)
 target_link_libraries(rupx-transport PUBLIC rupx-crypto qrencode PRIVATE rupx_warnings)

@@ -13,17 +13,20 @@
 #define RUPX_MAX_ADDRS 1000
 #define RUPX_BAN_SCORE 100
 #define RUPX_BAN_SECONDS 86400
-#define RUPX_MAX_TRANSPORTS 8
+#define RUPX_MAX_TRANSPORTS 12
 #define RUPX_RESYNC_SECONDS 600 /* re-ask peers for headers: recovers anything missed while cut off */
 
 typedef struct {
-    char addr[64];
+    char addr[RUPX_ADDR_MAX];
     size_t transport;     /* index into rupx_node.transports */
     int ready;            /* its VERSION has arrived (broadcast pseudo-peers are always ready) */
     int sent_version;
     int score;
     uint64_t banned_until;
     uint32_t height;      /* as announced in VERSION */
+    uint64_t last_recv;   /* liveness (discovery.c): last message from it */
+    uint64_t last_ping;
+    uint64_t rehandshake_at; /* when a silent peer was re-handshaken, 0 if not */
 } rupx_peer;
 
 typedef struct rupx_node {
@@ -38,8 +41,10 @@ typedef struct rupx_node {
     size_t retry_next;
     rupx_peer peers[RUPX_MAX_PEERS];
     size_t n_peers;
-    char addrs[RUPX_MAX_ADDRS][64]; /* addresses learned from PEERS messages */
+    char addrs[RUPX_MAX_ADDRS][RUPX_ADDR_MAX]; /* addresses learned from PEERS messages */
     size_t n_addrs;
+    size_t addr_next;     /* discovery.c: next address to dial */
+    uint64_t last_discovery;
     uint64_t nonce;
     uint8_t *rx;          /* receive buffer */
     uint8_t *tx;          /* send buffer */
@@ -65,6 +70,7 @@ int rupx_node_step(rupx_node *n);
 /* Internals shared by peers.c, sync.c and rpc.c. */
 rupx_peer *rupx_node_peer(rupx_node *n, size_t transport, const char *addr, int create);
 int rupx_node_send(rupx_node *n, rupx_peer *p, uint8_t type, const uint8_t *payload, size_t len);
+void rupx_node_send_version(rupx_node *n, rupx_peer *p);
 void rupx_node_misbehave(rupx_node *n, rupx_peer *p, int score);
 /* 1 if p is on a live two-way transport (it can answer requests). */
 int rupx_node_is_live(rupx_node *n, const rupx_peer *p);

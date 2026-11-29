@@ -1,6 +1,13 @@
 /* rupxd: the Rupaya node daemon.
  *   rupxd [-regtest|-testnet|-mainnet] [-datadir=DIR] [-listen=IP:PORT|-nolisten]
- *         [-connect=IP:PORT ...] [-rpc=SOCKET] [-filedir=DIR] [-qrdir=DIR] [-sms=DEVICE]
+ *         [-connect=ADDR ...] [-rpc=SOCKET] [-filedir=DIR] [-qrdir=DIR] [-sms=DEVICE]
+ *         [-proxy=IP:PORT] [-i2psam=IP:PORT] [-pt=EXE [-ptmethod=obfs4]] [-lan] [-bt]
+ *         [-peerfile=FILE ...] [-externaladdr=ADDR]
+ * -connect takes any PEERS-format address (IPv4, .onion, .b32.i2p, "ip:port#bridge-args") and
+ * dials it over the matching transport. -proxy is a Tor SOCKS5 port; -i2psam an I2P SAM bridge;
+ * -pt a pluggable-transport client (obfs4proxy, lyrebird); -lan finds peers by UDP multicast;
+ * -bt uses Bluetooth RFCOMM (Linux, BlueZ). -peerfile imports addresses (one per line, as
+ * scanned from a QR code or shared by hand); -externaladdr is advertised to peers (e.g. our onion).
  * Defaults: regtest; datadir ~/.rupaya/<network>; listen 0.0.0.0:<network port>;
  * RPC socket <datadir>/rpc.sock (mode 0600). */
 #define _POSIX_C_SOURCE 200809L
@@ -11,7 +18,10 @@
 #include <sys/stat.h>
 #include <time.h>
 
+#include "discovery.h"
 #include "node.h"
+#include "rupx/lan.h"
+#include "rupx/tcp.h"
 #include "rupx/file.h"
 #include "rupx/qr.h"
 #include "smsgw.h"
@@ -29,9 +39,12 @@ int main(int argc, char **argv) {
     static const char *const names[3] = {"mainnet", "testnet", "regtest"};
     rupx_net net = RUPX_NET_REGTEST;
     char datadir[512] = "", listen_buf[64] = "", rpc[600] = "", filedir[512] = "", qrdir[512] = "", smsdev[256] = "";
+    char proxy[64] = "", sam[64] = "", pt[400] = "", ptmethod[32] = "obfs4", lan[4] = "", bt[4] = "", ext[RUPX_ADDR_MAX] = "";
     static rupx_transport t_file = {&rupx_file_ops, NULL, 0}, t_qr = {&rupx_qr_ops, NULL, 0}, t_sms = {&rupx_smsgw_ops, NULL, 0};
-    const char *connects[16], *listen = listen_buf;
-    int n_connect = 0, i, nolisten = 0, err;
+    static rupx_transport t_tor = {&rupx_tcp_ops, NULL, 0}, t_i2p = {&rupx_tcp_ops, NULL, 0}, t_pt = {&rupx_tcp_ops, NULL, 0},
+                          t_lan = {&rupx_lan_ops, NULL, 0}, t_bt = {&rupx_tcp_ops, NULL, 0};
+    const char *connects[16], *peerfiles[8], *listen = listen_buf;
+    int n_connect = 0, n_peerfile = 0, i, nolisten = 0, err;
     struct sigaction sa;
 
     for (i = 1; i < argc; i++) {
@@ -47,6 +60,14 @@ int main(int argc, char **argv) {
         else if (strncmp(a, "-filedir=", 9) == 0) snprintf(filedir, sizeof filedir, "%s", a + 9);
         else if (strncmp(a, "-qrdir=", 7) == 0) snprintf(qrdir, sizeof qrdir, "%s", a + 7);
         else if (strncmp(a, "-sms=", 5) == 0) snprintf(smsdev, sizeof smsdev, "%s", a + 5);
+        else if (strncmp(a, "-proxy=", 7) == 0) snprintf(proxy, sizeof proxy, "%s", a + 7);
+        else if (strncmp(a, "-i2psam=", 8) == 0) snprintf(sam, sizeof sam, "%s", a + 8);
+        else if (strncmp(a, "-pt=", 4) == 0) snprintf(pt, sizeof pt, "%s", a + 4);
+        else if (strncmp(a, "-ptmethod=", 10) == 0) snprintf(ptmethod, sizeof ptmethod, "%s", a + 10);
+        else if (strcmp(a, "-lan") == 0) snprintf(lan, sizeof lan, "1");
+        else if (strcmp(a, "-bt") == 0) snprintf(bt, sizeof bt, "1");
+        else if (strncmp(a, "-peerfile=", 10) == 0 && n_peerfile < 8) peerfiles[n_peerfile++] = a + 10;
+        else if (strncmp(a, "-externaladdr=", 14) == 0) snprintf(ext, sizeof ext, "%s", a + 14);
         else {
             fprintf(stderr, "unknown option: %s\n", a);
             return 2;
@@ -71,26 +92,41 @@ int main(int argc, char **argv) {
         return 1;
     }
     {
-        struct { const char *val, *key; rupx_transport *t; } extra[3];
+        /* Optional transports: each opens with "net=<net>;<key>=<val>" when its option was given. */
+        struct { const char *val, *key; rupx_transport *t; } extra[8];
+        char ptcfg[512];
         int e;
+        snprintf(ptcfg, sizeof ptcfg, "%s;ptmethod=%s;ptstate=%s", pt, ptmethod, datadir);
         extra[0].val = filedir; extra[0].key = "dir"; extra[0].t = &t_file;
         extra[1].val = qrdir; extra[1].key = "dir"; extra[1].t = &t_qr;
         extra[2].val = smsdev; extra[2].key = "device"; extra[2].t = &t_sms;
-        for (e = 0; e < 3; e++) {
+        extra[3].val = proxy; extra[3].key = "proxy"; extra[3].t = &t_tor;
+        extra[4].val = sam; extra[4].key = "sam"; extra[4].t = &t_i2p;
+        extra[5].val = pt[0] ? ptcfg : ""; extra[5].key = "pt"; extra[5].t = &t_pt;
+        extra[6].val = lan[0] ? "0.0.0.0:0" : ""; extra[6].key = "listen"; extra[6].t = &t_lan;
+        extra[7].val = bt; extra[7].key = "bt"; extra[7].t = &t_bt;
+        for (e = 0; e < 8; e++) {
             char cfg[700];
             if (!extra[e].val[0]) continue;
             snprintf(cfg, sizeof cfg, "net=%s;%s=%s", names[net], extra[e].key, extra[e].val);
             if (extra[e].t->ops->open(extra[e].t, cfg) != 0 || rupx_node_add_transport(&node, extra[e].t) < 0) {
-                fprintf(stderr, "rupxd: cannot open %s transport (%s)\n", extra[e].t->ops->caps(extra[e].t).name, extra[e].val);
+                fprintf(stderr, "rupxd: cannot open the %s transport (%s)\n", extra[e].key, extra[e].val);
                 return 1;
             }
         }
     }
+    rupx_discovery_load_seeds(&node);
+    for (i = 0; i < n_peerfile; i++)
+        if (rupx_discovery_load_file(&node, peerfiles[i]) < 0) fprintf(stderr, "warning: cannot read %s\n", peerfiles[i]);
+    if (ext[0]) rupx_discovery_add(&node, ext); /* advertised in PEERS, so others can find us */
     printf("rupxd %s: height %u, datadir %s, rpc %s%s%s\n", names[net], node.cs.tip_height, datadir, rpc,
            nolisten ? "" : ", listening on ", nolisten ? "" : listen);
     fflush(stdout);
-    for (i = 0; i < n_connect; i++)
-        if (rupx_node_connect(&node, connects[i]) != RUPX_OK) fprintf(stderr, "warning: cannot reach %s\n", connects[i]);
+    for (i = 0; i < n_connect; i++) {
+        int t = rupx_discovery_transport_for(&node, connects[i]);
+        if (t < 0 || rupx_node_connect_via(&node, (size_t)t, connects[i]) != RUPX_OK)
+            fprintf(stderr, "warning: cannot reach %s%s\n", connects[i], t < 0 ? " (no transport for that address)" : "");
+    }
 
     memset(&sa, 0, sizeof sa);
     sa.sa_handler = on_signal;

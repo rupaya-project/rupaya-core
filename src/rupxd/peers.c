@@ -1,6 +1,7 @@
 /* SPEC.md §6.4 handshake, message dispatch, misbehaviour scoring and relay. */
 #define _POSIX_C_SOURCE 200809L
 #include "node.h"
+#include "discovery.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -28,6 +29,7 @@ rupx_peer *rupx_node_peer(rupx_node *n, size_t transport, const char *addr, int 
     memset(p, 0, sizeof *p);
     snprintf(p->addr, sizeof p->addr, "%s", addr);
     p->transport = transport;
+    p->last_recv = p->last_ping = n->now();
     {
         rupx_transport *t = n->transports[transport];
         rupx_transport_caps c = t->ops->caps(t);
@@ -49,9 +51,8 @@ int rupx_node_is_live(rupx_node *n, const rupx_peer *p) {
     return c.direction == RUPX_DIR_DUPLEX && c.latency == RUPX_LAT_LIVE;
 }
 
-/* shortcut: if a TCP connection drops, the transport reconnects on the next send without a fresh
- * VERSION, so the remote ignores us until we reconnect properly; the peer manager (T092) must
- * re-handshake on reconnect. */
+/* A dropped TCP link reconnects on the next send without a fresh VERSION; discovery.c's liveness
+ * check notices the silence and re-handshakes. */
 int rupx_node_send(rupx_node *n, rupx_peer *p, uint8_t type, const uint8_t *payload, size_t len) {
     return rupx_sched_send(n, p, type, payload, len);
 }
@@ -90,7 +91,7 @@ void rupx_node_relay_inv(rupx_node *n, const rupx_peer *except, uint8_t kind, co
     }
 }
 
-static void send_version(rupx_node *n, rupx_peer *p) {
+void rupx_node_send_version(rupx_node *n, rupx_peer *p) {
     static const char agent[] = "rupxd:0.1.0";
     uint8_t buf[128];
     rupx_writer w;
@@ -111,7 +112,7 @@ int rupx_node_connect(rupx_node *n, const char *addr) {
 int rupx_node_connect_via(rupx_node *n, size_t transport, const char *addr) {
     rupx_peer *p = rupx_node_peer(n, transport, addr, 1);
     if (!p) return RUPX_ERR_CAPACITY;
-    send_version(n, p);
+    rupx_node_send_version(n, p);
     return p->sent_version ? RUPX_OK : RUPX_ERR_IO;
 }
 
@@ -153,9 +154,11 @@ static void on_version(rupx_node *n, rupx_peer *p, const uint8_t *pl, size_t len
         p->banned_until = UINT64_MAX;
         return;
     }
+    /* A VERSION from a peer we already treat as ready is a re-handshake (it restarted, or its
+     * link dropped): answer with ours so both sides are ready again. */
+    if (!p->sent_version || p->ready) rupx_node_send_version(n, p);
     p->ready = 1;
     p->height = (uint32_t)height;
-    if (!p->sent_version) send_version(n, p);
     send_peers(n, p);
     rupx_sync_send_getheaders(n, p, rupx_cs_tip(&n->cs));
     /* Announce our mempool: a payment signed while offline spreads as soon as any link returns. */
@@ -242,7 +245,7 @@ static void on_peers(rupx_node *n, rupx_peer *p, const uint8_t *pl, size_t len) 
         const uint8_t *a;
         size_t alen, j;
         int known = 0;
-        if (rupx_read_bytes(&r, 63, &a, &alen)) {
+        if (rupx_read_bytes(&r, RUPX_ADDR_MAX - 1, &a, &alen)) {
             rupx_node_misbehave(n, p, 20);
             return;
         }
@@ -333,7 +336,7 @@ int rupx_node_open(rupx_node *n, rupx_net net, const char *datadir, const char *
 }
 
 int rupx_node_step(rupx_node *n) {
-    char addr[64];
+    char addr[RUPX_ADDR_MAX];
     int handled = 0, k;
     size_t ti;
     /* Every 30 s: re-request blocks that were asked for but never arrived (a peer may have been
@@ -350,6 +353,7 @@ int rupx_node_step(rupx_node *n) {
             }
         }
     }
+    rupx_discovery_step(n);
     /* Periodic re-sync with every handshaken duplex peer. */
     if (n->now() >= n->last_resync + RUPX_RESYNC_SECONDS) {
         size_t i;
@@ -369,6 +373,8 @@ int rupx_node_step(rupx_node *n) {
         if (len <= 0) break;
         if (!(p = rupx_node_peer(n, ti, addr, 1))) continue;
         if (rupx_envelope_decode(n->net, n->rx, (size_t)len, &type, &payload, &plen, &used) != RUPX_OK) continue;
+        p->last_recv = n->now();
+        p->rehandshake_at = 0;
         /* Handlers may reuse n->rx (e.g. to load a block), so work on a private copy. */
         {
             uint8_t *copy = malloc(plen ? plen : 1);

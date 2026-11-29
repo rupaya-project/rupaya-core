@@ -21,9 +21,17 @@
 
 #include "rupx/envelope.h"
 #include "rupx/error.h"
+#include "rupx/proxy.h"
+#include "rupx/pt.h"
+
+#ifdef RUPX_HAVE_BLUETOOTH
+#include <bluetooth/bluetooth.h>
+#include <bluetooth/rfcomm.h>
+#endif
 
 #define MAX_CONNS 125          /* shortcut: fixed cap; make configurable with the peer manager (T054) */
 #define IO_TIMEOUT_MS 5000
+#define PROXY_TIMEOUT_MS 60000 /* Tor circuits and I2P tunnels can take tens of seconds */
 #define READ_CHUNK 65536
 #define MAX_FRAME (RUPX_MAX_PAYLOAD + RUPX_ENVELOPE_OVERHEAD)
 
@@ -35,13 +43,22 @@
 
 typedef struct {
     int fd;
-    char peer[32];
+    char peer[RUPX_ADDR_MAX];
     uint8_t *buf;
     size_t len, cap;
 } conn;
 
+enum { MODE_PLAIN, MODE_SOCKS5, MODE_SAM, MODE_BT };
+
 typedef struct {
     rupx_net net;
+    int mode;
+    char name[16];
+    struct sockaddr_in proxy;   /* SOCKS5 proxy or SAM bridge */
+    char sam_id[32];
+    int sam_ctl;                /* SAM session control socket (must stay open) */
+    int sam_accept;             /* socket waiting in STREAM ACCEPT, or -1 */
+    rupx_pt pt;                 /* managed pluggable-transport client, if any */
     int listen_fd;
     uint16_t port;
     conn conns[MAX_CONNS];
@@ -51,8 +68,8 @@ typedef struct {
 
 static rupx_transport_caps tcp_caps(const rupx_transport *t) {
     rupx_transport_caps c;
-    (void)t;
-    c.name = "tcp";
+    const tcp_state *s = t->impl;
+    c.name = s ? s->name : "tcp";
     c.bandwidth = RUPX_BW_HIGH;
     c.direction = RUPX_DIR_DUPLEX;
     c.latency = RUPX_LAT_LIVE;
@@ -74,7 +91,8 @@ static void no_sigpipe(int fd) {
 #endif
 }
 
-/* shortcut: IPv4 literals only ("a.b.c.d:port"); no DNS by design (FR-025). IPv6 comes with T092. */
+/* Plain mode takes IPv4 literals ("a.b.c.d:port"); names go to a proxy (Tor/I2P), never to DNS (FR-025).
+ * shortcut: no IPv6 yet; add it when a deployment needs it. */
 static int parse_addr(const char *s, struct sockaddr_in *out) {
     char host[32];
     const char *colon = strrchr(s, ':');
@@ -134,10 +152,47 @@ static conn *add_conn(tcp_state *s, int fd, const char *peer) {
 static int tcp_open(rupx_transport *t, const char *config) {
     tcp_state *s = calloc(1, sizeof *s);
     char net[16], listen_addr[32];
+    char v[256];
     if (!s) return -RUPX_ERR_IO;
     t->impl = s;
-    s->listen_fd = -1;
+    s->listen_fd = s->sam_ctl = s->sam_accept = -1;
+    s->pt.pid = -1;
+    s->pt.stdin_fd = s->pt.stdout_fd = -1;
+    snprintf(s->name, sizeof s->name, "tcp");
     if (config_value(config, "net", net, sizeof net) != 1) return -RUPX_ERR_BAD_CONFIG;
+    if (config_value(config, "pt", v, sizeof v) == 1) {
+        char method[32], state[256], socks[64];
+        if (config_value(config, "ptmethod", method, sizeof method) != 1) return -RUPX_ERR_BAD_CONFIG;
+        if (config_value(config, "ptstate", state, sizeof state) != 1) snprintf(state, sizeof state, ".");
+        if (rupx_pt_launch(&s->pt, v, method, state, socks, sizeof socks, PROXY_TIMEOUT_MS) ||
+            parse_addr(socks, &s->proxy))
+            return -RUPX_ERR_IO;
+        s->mode = MODE_SOCKS5;
+        snprintf(s->name, sizeof s->name, "pt-%s", method);
+    } else if (config_value(config, "proxy", v, sizeof v) == 1) {
+        if (parse_addr(v, &s->proxy)) return -RUPX_ERR_BAD_CONFIG;
+        s->mode = MODE_SOCKS5;
+        snprintf(s->name, sizeof s->name, "tor");
+    } else if (config_value(config, "sam", v, sizeof v) == 1) {
+        char dest[1024];
+        if (parse_addr(v, &s->proxy)) return -RUPX_ERR_BAD_CONFIG;
+        s->mode = MODE_SAM;
+        snprintf(s->name, sizeof s->name, "i2p");
+        if (config_value(config, "samid", s->sam_id, sizeof s->sam_id) != 1) snprintf(s->sam_id, sizeof s->sam_id, "rupx%d", (int)getpid());
+        if ((s->sam_ctl = socket(AF_INET, SOCK_STREAM, 0)) < 0 ||
+            connect(s->sam_ctl, (struct sockaddr *)&s->proxy, sizeof s->proxy) != 0 ||
+            rupx_sam_hello(s->sam_ctl, PROXY_TIMEOUT_MS) ||
+            rupx_sam_session_create(s->sam_ctl, s->sam_id, dest, sizeof dest, PROXY_TIMEOUT_MS))
+            return -RUPX_ERR_IO;
+    } else if (config_value(config, "bt", v, sizeof v) == 1) {
+#ifdef RUPX_HAVE_BLUETOOTH
+        s->mode = MODE_BT;
+        snprintf(s->name, sizeof s->name, "bt");
+#else
+        return -RUPX_ERR_BAD_CONFIG; /* built without BlueZ */
+#endif
+    }
+    if (config_value(config, "name", v, sizeof v) == 1) snprintf(s->name, sizeof s->name, "%s", v);
     if (strcmp(net, "mainnet") == 0) s->net = RUPX_NET_MAINNET;
     else if (strcmp(net, "testnet") == 0) s->net = RUPX_NET_TESTNET;
     else if (strcmp(net, "regtest") == 0) s->net = RUPX_NET_REGTEST;
@@ -166,6 +221,129 @@ static int wait_fd(int fd, short events) {
     return poll(&p, 1, IO_TIMEOUT_MS) == 1 ? 0 : -1;
 }
 
+static int connect_ipv4(const struct sockaddr_in *a, int timeout_ms) {
+    int fd, soerr = 0;
+    socklen_t sl = sizeof soerr;
+    struct pollfd p;
+    if ((fd = socket(AF_INET, SOCK_STREAM, 0)) < 0) return -1;
+    set_nonblocking(fd);
+    if (connect(fd, (const struct sockaddr *)a, sizeof *a) != 0) {
+        p.fd = fd;
+        p.events = POLLOUT;
+        if (errno != EINPROGRESS || poll(&p, 1, timeout_ms) != 1 ||
+            getsockopt(fd, SOL_SOCKET, SO_ERROR, &soerr, &sl) != 0 || soerr != 0) {
+            close(fd);
+            return -1;
+        }
+    }
+    return fd;
+}
+
+/* Blocking I/O for a proxy handshake, then back to non-blocking for framing. */
+static void set_blocking(int fd, int on) {
+    int flags = fcntl(fd, F_GETFL, 0);
+    fcntl(fd, F_SETFL, on ? flags & ~O_NONBLOCK : flags | O_NONBLOCK);
+}
+
+/* Split "host[:port][#args]" (args: pluggable-transport bridge arguments, "key=val;..."). */
+static int split_peer(const char *peer, char *host, size_t hcap, uint16_t *port, char *args, size_t acap) {
+    const char *hash = strchr(peer, '#'), *end = hash ? hash : peer + strlen(peer), *colon = end;
+    long pv = 0;
+    char *e;
+    while (colon > peer && *colon != ':') colon--;
+    if (colon == peer) colon = end; /* no port: I2P names need none */
+    if (colon == peer || (size_t)(colon - peer) >= hcap) return -1;
+    memcpy(host, peer, (size_t)(colon - peer));
+    host[colon - peer] = '\0';
+    if (colon != end) {
+        pv = strtol(colon + 1, &e, 10);
+        if (e != end || pv <= 0 || pv > 65535) return -1;
+    }
+    *port = (uint16_t)pv;
+    args[0] = '\0';
+    if (hash && strlen(hash + 1) < acap) snprintf(args, acap, "%s", hash + 1);
+    return 0;
+}
+
+/* Open a stream to peer per the transport's mode; returns a non-blocking fd or -1. */
+static int open_stream(tcp_state *s, const char *peer) {
+    char host[RUPX_ADDR_MAX], args[512];
+    uint16_t port;
+    int fd = -1;
+    if (s->mode == MODE_PLAIN) {
+        struct sockaddr_in a;
+        return parse_addr(peer, &a) == 0 ? connect_ipv4(&a, IO_TIMEOUT_MS) : -1;
+    }
+#ifdef RUPX_HAVE_BLUETOOTH
+    if (s->mode == MODE_BT) { /* "XX:XX:XX:XX:XX:XX/channel" */
+        struct sockaddr_rc a;
+        char mac[18];
+        int ch;
+        if (sscanf(peer, "%17[0-9A-Fa-f:]/%d", mac, &ch) != 2 || ch < 1 || ch > 30) return -1;
+        memset(&a, 0, sizeof a);
+        a.rc_family = AF_BLUETOOTH;
+        a.rc_channel = (uint8_t)ch;
+        str2ba(mac, &a.rc_bdaddr);
+        if ((fd = socket(AF_BLUETOOTH, SOCK_STREAM, BTPROTO_RFCOMM)) < 0) return -1;
+        if (connect(fd, (struct sockaddr *)&a, sizeof a) != 0) { close(fd); return -1; }
+        set_nonblocking(fd);
+        return fd;
+    }
+#endif
+    if (split_peer(peer, host, sizeof host, &port, args, sizeof args)) return -1;
+    if ((fd = connect_ipv4(&s->proxy, IO_TIMEOUT_MS)) < 0) return -1;
+    set_blocking(fd, 1);
+    if (s->mode == MODE_SOCKS5) {
+        if (port == 0) { close(fd); return -1; }
+        /* PT 1.0: bridge arguments ("cert=...;iat-mode=0") travel as the SOCKS5 username, overflowing
+         * into the password past 255 bytes. */
+        char user_buf[256];
+        const char *user = NULL, *pass = NULL;
+        if (args[0]) {
+            snprintf(user_buf, sizeof user_buf, "%s", args);
+            user = user_buf;
+            pass = strlen(args) > 255 ? args + 255 : "";
+        }
+        if (rupx_socks5_connect(fd, host, port, user, pass, PROXY_TIMEOUT_MS)) { close(fd); return -1; }
+    } else { /* SAM: name lookup, then STREAM CONNECT on a fresh socket */
+        char dest[1024];
+        if (rupx_sam_hello(fd, PROXY_TIMEOUT_MS) || rupx_sam_lookup(fd, host, dest, sizeof dest, PROXY_TIMEOUT_MS) ||
+            rupx_sam_stream_connect(fd, s->sam_id, dest, PROXY_TIMEOUT_MS)) {
+            close(fd);
+            return -1;
+        }
+    }
+    set_blocking(fd, 0);
+    return fd;
+}
+
+/* I2P inbound: keep one socket in STREAM ACCEPT; when a peer arrives it names itself in one line. */
+static void sam_accept_step(tcp_state *s) {
+    struct pollfd p;
+    if (s->sam_accept < 0) {
+        int fd = connect_ipv4(&s->proxy, IO_TIMEOUT_MS);
+        if (fd < 0) return;
+        set_blocking(fd, 1);
+        if (rupx_sam_hello(fd, PROXY_TIMEOUT_MS) || rupx_sam_stream_accept(fd, s->sam_id, PROXY_TIMEOUT_MS)) {
+            close(fd);
+            return;
+        }
+        s->sam_accept = fd;
+    }
+    p.fd = s->sam_accept;
+    p.events = POLLIN;
+    if (poll(&p, 1, 0) == 1) {
+        char line[2048], b32[80];
+        if (rupx_read_line(s->sam_accept, line, sizeof line, IO_TIMEOUT_MS) > 0 && rupx_sam_b32(line, b32, sizeof b32) == 0) {
+            set_blocking(s->sam_accept, 0);
+            if (!add_conn(s, s->sam_accept, b32)) close(s->sam_accept);
+        } else {
+            close(s->sam_accept);
+        }
+        s->sam_accept = -1; /* open a new accepting socket next time */
+    }
+}
+
 static int tcp_send(rupx_transport *t, const char *peer, const uint8_t *env, size_t len) {
     tcp_state *s = t->impl;
     conn *c = NULL;
@@ -173,18 +351,8 @@ static int tcp_send(rupx_transport *t, const char *peer, const uint8_t *env, siz
     for (i = 0; i < s->n_conns; i++)
         if (strcmp(s->conns[i].peer, peer) == 0) c = &s->conns[i];
     if (!c) {
-        struct sockaddr_in a;
-        int fd, soerr = 0;
-        socklen_t sl = sizeof soerr;
-        if (parse_addr(peer, &a) != 0) return -RUPX_ERR_BAD_CONFIG;
-        if ((fd = socket(AF_INET, SOCK_STREAM, 0)) < 0) return -RUPX_ERR_IO;
-        set_nonblocking(fd);
-        if (connect(fd, (struct sockaddr *)&a, sizeof a) != 0 &&
-            (errno != EINPROGRESS || wait_fd(fd, POLLOUT) != 0 ||
-             getsockopt(fd, SOL_SOCKET, SO_ERROR, &soerr, &sl) != 0 || soerr != 0)) {
-            close(fd);
-            return -RUPX_ERR_IO;
-        }
+        int fd = open_stream(s, peer);
+        if (fd < 0) return -RUPX_ERR_IO;
         if (!(c = add_conn(s, fd, peer))) {
             close(fd);
             return -RUPX_ERR_CAPACITY;
@@ -260,13 +428,15 @@ static int tcp_recv(rupx_transport *t, char *peer_out, size_t peer_cap, uint8_t 
     int n;
 
     if ((n = frame_any(t, peer_out, peer_cap, buf, cap)) != 0) return n;
+    if (s->mode == MODE_SAM) sam_accept_step(s);
+    rupx_pt_drain(&s->pt);
 
     /* Accept new peers. */
     if (s->listen_fd >= 0) {
         for (;;) {
             struct sockaddr_in a;
             socklen_t alen = sizeof a;
-            char name[32];
+            char name[RUPX_ADDR_MAX];
             int fd = accept(s->listen_fd, (struct sockaddr *)&a, &alen);
             if (fd < 0) break;
             set_nonblocking(fd);
@@ -312,6 +482,9 @@ static void tcp_close(rupx_transport *t) {
     if (!s) return;
     while (s->n_conns) drop_conn(s, s->n_conns - 1);
     if (s->listen_fd >= 0) close(s->listen_fd);
+    if (s->sam_accept >= 0) close(s->sam_accept);
+    if (s->sam_ctl >= 0) close(s->sam_ctl);
+    rupx_pt_stop(&s->pt);
     free(s);
     t->impl = NULL;
 }

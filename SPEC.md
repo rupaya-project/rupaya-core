@@ -464,7 +464,7 @@ Peer-protocol rules are not consensus: nodes that disagree here still agree on t
 | TX | a §2.1 transaction |
 | BLOCK | a §4.3 block |
 | CMPCT_BLOCK | reserved (task T091); ignored for now |
-| PEERS | `varint n (≤ 1,000) \| bytes address (≤ 64) × n`, e.g. `1.2.3.4:7865`, `xyz.onion:7865` |
+| PEERS | `varint n (≤ 1,000) \| bytes address (≤ 99) × n`, e.g. `1.2.3.4:7865`, `xyz.onion:7865` |
 
 **Handshake.** Each side sends VERSION first; a peer is ready once its VERSION arrives. A
 VERSION carrying our own nonce is a connection to ourselves and is closed.

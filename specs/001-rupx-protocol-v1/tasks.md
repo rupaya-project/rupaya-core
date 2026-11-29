@@ -188,20 +188,20 @@ change (constitution, Development Workflow & Quality Gates).
 - [X] T083 [US3] Write simulator scenario `tests/sim/scenarios/partition-7d-doublespend.c` (SC-004: converge within 30 min after reconnection; exactly one double-spend survives; losing side's valid txs re-enter mempool)
 - [X] T084 [US3] Write simulator scenario `tests/sim/scenarios/offline-settle.c` (SC-003: payment signed with all nodes offline confirms within 10 min of one participant reconnecting)
 - [X] T085 [US3] Write mock TINY / BCAST_RX transport `tests/sim/mock_tiny.c` and scenario `tests/sim/scenarios/new-transport.c` proving a new transport syncs headers and txs with `rupx-core`/`rupx-vm` unmodified (FR-024)
-- [ ] T086 [P] [US3] Write integration tests `tests/integration/test_transports.sh` (connect-and-sync over Tor, I2P, obfs4 PT, LAN multicast, and Bluetooth where hardware exists; US3 acceptance 3)
+- [X] T086 [P] [US3] Write integration tests `tests/integration/test_transports.sh` (connect-and-sync over Tor, I2P, obfs4 PT, LAN multicast, and Bluetooth where hardware exists; US3 acceptance 3) — LAN always runs; Tor leg needs `RUPX_IT_NETWORK=1` + `tor`; I2P and obfs4 run against mock servers in `tests/unit/test_proxy.c`
 
 ### Implementation for User Story 3
 
 - [X] T087 [P] [US3] Implement QR plugin `lib/rupx-transport/qr.c` (single QR + fountain-coded animated QR; capability TINY / STORE_FORWARD)
 - [X] T088 [P] [US3] Implement file/USB bundle plugin `lib/rupx-transport/file.c`
 - [X] T089 [P] [US3] Implement SMS codec `lib/rupx-transport/sms.c` and GSM-modem gateway (AT commands) `src/rupxd/smsgw.c`; gateways untrusted
-- [ ] T090 [P] [US3] Implement SOCKS5 plugin for Tor `lib/rupx-transport/socks5.c` and onion address advertisement in `src/rupxd/peers.c`
-- [ ] T091 [P] [US3] Implement I2P SAM v3 plugin `lib/rupx-transport/sam.c`
-- [ ] T092 [P] [US3] Implement Tor pluggable-transport launcher (PT 1.0 managed proxy for obfs4/webtunnel) `lib/rupx-transport/pt.c`
-- [ ] T093 [P] [US3] Implement LAN UDP-multicast discovery + TCP `lib/rupx-transport/lan.c`
-- [ ] T094 [P] [US3] Implement Bluetooth RFCOMM plugin (BlueZ, Linux, optional build) `lib/rupx-transport/bt.c`
+- [X] T090 [P] [US3] Implement SOCKS5 plugin for Tor `lib/rupx-transport/socks5.c` and onion address advertisement in `src/rupxd/peers.c` — as `lib/rupx-transport/proxy.c` + the TCP plugin's `proxy=` mode; onion advertised with `rupxd -externaladdr`
+- [X] T091 [P] [US3] Implement I2P SAM v3 plugin `lib/rupx-transport/sam.c` — as `lib/rupx-transport/proxy.c` + the TCP plugin's `sam=` mode
+- [X] T092 [P] [US3] Implement Tor pluggable-transport launcher (PT 1.0 managed proxy for obfs4/webtunnel) `lib/rupx-transport/pt.c`
+- [X] T093 [P] [US3] Implement LAN UDP-multicast discovery + TCP `lib/rupx-transport/lan.c`
+- [X] T094 [P] [US3] Implement Bluetooth RFCOMM plugin (BlueZ, Linux, optional build) `lib/rupx-transport/bt.c` — as the TCP plugin's `bt=` mode, built when BlueZ headers exist; not yet run on Linux hardware
 - [X] T095 [US3] Implement capability-aware send scheduler `src/rupxd/sched.c` (priority HEADERS > TX > CMPCT_BLOCK > BLOCK; respects `max_payload` and `BCAST_RX`)
-- [ ] T096 [US3] Implement DNS-free discovery `src/rupxd/discovery.c` (compiled seeds from `contrib/seeds/`, PEERS messages, peer-list import from file/QR; DNS seeds optional)
+- [X] T096 [US3] Implement DNS-free discovery `src/rupxd/discovery.c` (compiled seeds from `contrib/seeds/`, PEERS messages, peer-list import from file/QR; DNS seeds optional) — no DNS seeds at all (FR-025); also peer liveness: ping 2 min, re-handshake after 10 min silent, drop 2 min later
 - [X] T097 [US3] Re-inject still-valid transactions from disconnected blocks on reorg in `src/rupxd/mempool.c` and flag conflicted payments `FAILED` in `src/rupx-cli/paystate.c`
 - [X] T098 [US3] Add CLI `send --offline --export=qr|file|sms` and `import <file|qr>` in `src/rupx-cli/main.c`
 

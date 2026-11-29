@@ -6,6 +6,9 @@
 #include <stddef.h>
 #include <stdint.h>
 
+/* Longest peer address a transport may report, NUL included (v3 onion + port is 67 chars). */
+#define RUPX_ADDR_MAX 100
+
 typedef enum { RUPX_BW_HIGH, RUPX_BW_LOW, RUPX_BW_TINY } rupx_bandwidth;
 typedef enum { RUPX_DIR_DUPLEX, RUPX_DIR_BCAST_TX, RUPX_DIR_BCAST_RX } rupx_direction;
 typedef enum { RUPX_LAT_LIVE, RUPX_LAT_STORE_FORWARD } rupx_latency;

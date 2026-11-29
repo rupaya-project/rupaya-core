@@ -76,7 +76,7 @@ static void *modem(void *arg) {
 /* ---------------- independent PDU builders for the test ---------------- */
 static void hex(const uint8_t *p, size_t n, char *out) {
     size_t i;
-    for (i = 0; i < n; i++) sprintf(out + 2 * i, "%02X", p[i]);
+    for (i = 0; i < n; i++) snprintf(out + 2 * i, 3, "%02X", p[i]);
 }
 
 /* SMS-DELIVER from +447700900123. dcs 0x04 = 8-bit (ud raw); dcs 0x00 = 7-bit (text packed). */
