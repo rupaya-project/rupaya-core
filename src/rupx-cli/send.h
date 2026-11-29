@@ -12,7 +12,7 @@
 #define RUPX_MAX_SEND_INPUTS 64 /* silent-payment input limit (rupx_sp_tweak) */
 
 typedef struct {
-    uint8_t B_scan[33], B_spend[33];
+    rupx_dest dest; /* silent-payment address, key address or arrangement (script) address */
     uint64_t amount;
 } rupx_recipient;
 

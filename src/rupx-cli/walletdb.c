@@ -14,6 +14,7 @@
 #include "rfc7539.h"
 #include "rupx/encoding.h"
 #include "rupx/error.h"
+#include "rupx/tx.h"
 #include "wallet.h"
 
 #define HDR_LEN (8 + 1 + 16 + 4 + 12 + 4)
@@ -38,6 +39,8 @@ int rupx_wallet_init(rupx_wallet *w, rupx_net net, const uint8_t entropy[32], ui
 
 void rupx_wallet_free(rupx_wallet *w) {
     size_t i;
+    for (i = 0; i < w->n_arr; i++) free(w->arr[i].script);
+    free(w->arr);
     for (i = 0; i < w->n_hist; i++) free(w->hist[i].raw);
     free(w->hist);
     free(w->coins);
@@ -86,6 +89,33 @@ rupx_wcoin *rupx_wallet_find_coin(rupx_wallet *w, const uint8_t txid[32], uint32
     return NULL;
 }
 
+rupx_warr *rupx_wallet_find_arr(rupx_wallet *w, const uint8_t id[32]) {
+    size_t i;
+    for (i = 0; i < w->n_arr; i++)
+        if (memcmp(w->arr[i].id, id, 32) == 0) return &w->arr[i];
+    return NULL;
+}
+
+rupx_warr *rupx_wallet_add_arr(rupx_wallet *w, const uint8_t *script, size_t len) {
+    uint8_t id[32];
+    rupx_warr *a;
+    rupx_script_hash(script, len, id);
+    if ((a = rupx_wallet_find_arr(w, id))) return a;
+    if (w->n_arr == w->cap_arr) {
+        rupx_warr *n = grow(w->arr, &w->cap_arr, sizeof *n);
+        if (!n) return NULL;
+        w->arr = n;
+    }
+    a = &w->arr[w->n_arr];
+    memset(a, 0, sizeof *a);
+    if (!(a->script = malloc(len ? len : 1))) return NULL;
+    memcpy(a->script, script, len);
+    a->script_len = len;
+    memcpy(a->id, id, 32);
+    w->n_arr++;
+    return a;
+}
+
 static int random_bytes(uint8_t *out, size_t n) {
     FILE *f = fopen("/dev/urandom", "rb");
     size_t got = f ? fread(out, 1, n, f) : 0;
@@ -96,6 +126,7 @@ static int random_bytes(uint8_t *out, size_t n) {
 static size_t plaintext_size(const rupx_wallet *w) {
     size_t n = 32 + 4 + 4 + 32 + 10 + w->n_coins * (32 + 4 + 8 + 1 + 32 + 32 + 4 + 1 + 1) + 10, i;
     for (i = 0; i < w->n_hist; i++) n += 32 + 1 + 1 + 4 + 8 + 8 + 10 + w->hist[i].raw_len;
+    for (i = 0, n += 10; i < w->n_arr; i++) n += 10 + w->arr[i].script_len + 1 + 32;
     return n;
 }
 
@@ -135,7 +166,14 @@ int rupx_wallet_save(const rupx_wallet *w, const char *path, const char *passphr
         rupx_write_u32(&pw, h->height);
         rupx_write_u64(&pw, (uint64_t)h->delta);
         rupx_write_u64(&pw, h->fee);
-        rupx_write_bytes(&pw, h->raw, h->raw_len);
+        rupx_write_bytes(&pw, h->raw ? h->raw : h->txid, h->raw_len);
+    }
+    /* Arrangements (added in v0.2; files without this section load with none). */
+    rupx_write_varint(&pw, w->n_arr);
+    for (i = 0; i < w->n_arr; i++) {
+        rupx_write_bytes(&pw, w->arr[i].script, w->arr[i].script_len);
+        rupx_write_u8(&pw, w->arr[i].has_preimage);
+        rupx_write_raw(&pw, w->arr[i].preimage, 32);
     }
     if (pw.err) goto done;
 
@@ -243,6 +281,17 @@ int rupx_wallet_load(rupx_wallet *w, const char *path, const char *passphrase) {
             if (!(h->raw = malloc(raw_len))) { err = RUPX_ERR_IO; goto done; }
             memcpy(h->raw, raw, raw_len);
             h->raw_len = raw_len;
+        }
+    }
+    if (!r.err && rupx_reader_remaining(&r)) {
+        rupx_read_varint(&r, &n);
+        for (i = 0; i < n && !r.err; i++) {
+            const uint8_t *sc;
+            size_t sl;
+            rupx_warr *a;
+            if (rupx_read_bytes(&r, 10000, &sc, &sl) || !(a = rupx_wallet_add_arr(w, sc, sl))) { err = RUPX_ERR_IO; goto done; }
+            rupx_read_u8(&r, &a->has_preimage);
+            rupx_read_raw(&r, a->preimage, 32);
         }
     }
     err = r.err ? RUPX_ERR_IO : RUPX_OK;

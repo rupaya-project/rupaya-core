@@ -6,6 +6,8 @@
 #include <termios.h>
 #include <unistd.h>
 
+#include "cli.h"
+#include "inherit.h"
 #include "json.h"
 #include "memzero.h"
 #include "mine.h"
@@ -147,9 +149,13 @@ int rupx_cli_wallet(rupx_net net, const char *path, int argc, char **argv) {
     if ((err = load(&w, path, pass, sizeof pass))) return fail(err);
     if (w.net != net) { rupx_wallet_free(&w); return fail(RUPX_ERR_BAD_CONFIG); }
 
-    if (strcmp(cmd, "address") == 0 || strcmp(cmd, "mineaddress") == 0) {
+    if (strcmp(cmd, "address") == 0 || strcmp(cmd, "mineaddress") == 0 || strcmp(cmd, "keyaddress") == 0) {
         char addr[RUPX_ADDRESS_MAX], hex[65];
-        if (cmd[0] == 'a') {
+        if (cmd[0] == 'k') { /* §7.4: for arrangements, and for payments out of them */
+            rupx_keyaddr_encode(net, w.keys.arrange_x, addr, sizeof addr);
+            rupx_tohex(w.keys.arrange_x, 32, hex);
+            printf("{\"key\":\"%s\",\"address\":\"%s\"}\n", hex, addr);
+        } else if (cmd[0] == 'a') {
             rupx_address_encode(net, w.keys.B_scan, w.keys.B_spend, addr, sizeof addr);
             printf("{\"address\":\"%s\"}\n", addr);
         } else {
@@ -164,6 +170,7 @@ int rupx_cli_wallet(rupx_net net, const char *path, int argc, char **argv) {
         rupx_wallet_free(&w);
         return fail(err);
     }
+    rupx_inherit_warn(&w, tip, stderr);
     if (strcmp(cmd, "sync") == 0 || strcmp(cmd, "balance") == 0) {
         uint64_t spendable, pending, total = rupx_wallet_balance(&w, tip, &spendable, &pending);
         printf("{\"height\":%u,", tip);
@@ -184,11 +191,12 @@ int rupx_cli_wallet(rupx_net net, const char *path, int argc, char **argv) {
         for (i = 0; i < w.n_coins; i++) {
             char tx[65], x[65];
             const rupx_wcoin *c = &w.coins[i];
+            static const char *const kinds[] = {"silent", "mining", "arrangement", "key"};
             if (c->state == RUPX_COIN_SPENT) continue;
             rupx_tohex(c->txid, 32, tx);
             rupx_tohex(c->x, 32, x);
             printf("{\"outpoint\":\"%s:%u\",\"key\":\"%s\",\"height\":%u,\"kind\":\"%s\",\"state\":\"%s\",", tx, c->index, x,
-                   c->height, c->kind == RUPX_COIN_MINING ? "mining" : "silent", c->state ? "pending" : "unspent");
+                   c->height, kinds[c->kind & 3], c->state ? "pending" : "unspent");
             print_rupx("amount", c->amount, "}\n");
         }
     } else {
@@ -281,7 +289,7 @@ int rupx_cli_send(rupx_net net, const char *path, int argc, char **argv) {
         else if (strncmp(argv[k], "--export=", 9) == 0) export_how = argv[k] + 9, offline = 1;
         else rate = strtoull(argv[k], NULL, 10);
     }
-    if (argc < 2 || rupx_address_decode(net, argv[0], to.B_scan, to.B_spend)) return fail(RUPX_ERR_BAD_ADDRESS);
+    if (argc < 2 || rupx_dest_decode(net, argv[0], &to.dest)) return fail(RUPX_ERR_BAD_ADDRESS);
     if (!parse_amount(argv[1], &to.amount)) return fail(RUPX_ERR_AMOUNT_RANGE);
     if ((err = load(&w, path, pass, sizeof pass))) return fail(err);
     if ((err = rupx_wallet_sync(&w, rupx_cli_call, &tip)) ||
@@ -325,4 +333,37 @@ int rupx_cli_send(rupx_net net, const char *path, int argc, char **argv) {
     memzero(pass, sizeof pass);
     rupx_wallet_free(&w);
     return err ? fail(err) : 0;
+}
+
+/* Shared with arrange_cmd.c (cli.h). */
+int rupx_cli_fail(int err) { return fail(err); }
+int rupx_cli_load(rupx_wallet *w, const char *path, char *pass, size_t cap) { return load(w, path, pass, cap); }
+int rupx_cli_amount(const char *s, uint64_t *out) { return parse_amount(s, out); }
+void rupx_cli_print_rupx(const char *key, uint64_t paisa, const char *sep) { print_rupx(key, paisa, sep); }
+
+int rupx_cli_broadcast(const uint8_t *raw, size_t len) {
+    char *hex = malloc(2 * len + 1), *reply;
+    const char *a[2];
+    int ok;
+    if (!hex) return 0;
+    rupx_tohex(raw, len, hex);
+    a[0] = "sendrawtransaction";
+    a[1] = hex;
+    reply = rupx_cli_call(2, a);
+    free(hex);
+    ok = reply && !strstr(reply, "\"error\"");
+    if (!ok) printf("%s", reply ? reply : "{\"error\":\"IO\"}\n");
+    free(reply);
+    return ok;
+}
+
+int rupx_cli_pay(rupx_wallet *w, uint32_t tip, const rupx_recipient *to, uint8_t txid[32]) {
+    const uint8_t *raw;
+    size_t raw_len;
+    uint64_t fee;
+    int err = rupx_wallet_send(w, to, 1, RUPX_DEFAULT_FEERATE, tip, &raw, &raw_len, txid, &fee);
+    if (err) return err;
+    if (!rupx_cli_broadcast(raw, raw_len)) return RUPX_ERR_IO;
+    rupx_pay_seen(rupx_wallet_find_hist(w, txid));
+    return RUPX_OK;
 }

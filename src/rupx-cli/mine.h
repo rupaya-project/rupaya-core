@@ -11,5 +11,7 @@ int rupx_cli_generate_mt(int n, const char *payout_hex, unsigned threads, int fa
 int rupx_cli_wallet(rupx_net net, const char *path, int argc, char **argv);
 int rupx_cli_send(rupx_net net, const char *path, int argc, char **argv);
 int rupx_cli_import(rupx_net net, int argc, char **argv);
+/* arrange_cmd.c: `arrange ...`, `pst ...`, `swap ...` (US4) */
+int rupx_cli_arrange(rupx_net net, const char *path, const char *group, int argc, char **argv);
 
 #endif

@@ -63,11 +63,12 @@ side's valid txs re-enter mempools.
 ## 5. Spending arrangements (US-4)
 
 ```bash
-./build/tests/vectors_runner tests/vectors/scripts_*.hex
+./build/tests/test_templates                         # every path of every template, from the vectors
+tests/integration/test_arrangements.sh build         # the same, end to end through rupxd and rupx-cli
 ```
 
-Expected: multisig, escrow, inheritance (before/after CSV), and HTLC paths behave per
-[data-model.md](data-model.md).
+Expected: multisig, escrow, inheritance (before/after CSV, owner refresh), and HTLC paths behave
+per [data-model.md](data-model.md) and SPEC.md §7.
 
 ## 6. Microcontroller (US-5, FR-033)
 

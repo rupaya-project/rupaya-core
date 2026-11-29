@@ -478,9 +478,90 @@ following the first locator hash it knows.
 
 Vectors: `tests/vectors/envelope.hex`
 
-## §7 Partially-signed transactions
+## §7 Arrangements and partially-signed transactions (wallet protocol, not consensus)
 
-_To be written in T101._ Format for passing transactions between co-signers over QR or file.
+Nodes never need this section: arrangements are ordinary `PAY_SCRIPT` outputs (§2.7) and their
+spends are ordinary transactions. Wallets need it to build the same scripts, to recognise them, and
+to pass a payment between co-signers until it has enough signatures.
+
+### §7.1 Partially-signed transaction (PST)
+
+A PST spends one or more outputs of one arrangement by one spend path (§7.3).
+
+```text
+magic      "RPST" (4 bytes)
+version    u8 = 1
+tx         bytes   the unsigned transaction: its full serialization with every witness empty
+                   (n_items = 0); inputs' sequence and the locktime already set for the path
+per input (one for each input of tx, in order):
+  spent    amount varint, type u8 (= PAY_SCRIPT), payload[32]   the output being spent (§2.6)
+  script   bytes   the arrangement script; H_"RUPX/script"(script) MUST equal the payload
+  path     u8      §7.3
+  preimage bytes   empty, or 32 bytes (HTLC claim)
+  n_sigs   varint  ≤ 16
+  sigs     { pubkey[32], signature[64] } × n_sigs
+```
+
+A reader MUST reject a PST with trailing bytes, a script that is not exactly a §7.3 template, a
+path the template does not have, an input `sequence` other than the path's, or a signature whose
+key may not sign on that path or that is not valid for that input's `sighash_i` (computed from
+`tx` and every input's `spent`). So every signature in an accepted PST is genuine. Because the
+sighash commits to every spent amount, a co-signer can check the fee from the PST alone; a PST
+that lies about an amount yields signatures the chain rejects.
+
+Co-signers each add their signatures to a copy; copies of the same `tx` are **combined** by taking
+the union of their signatures. A PST is **final** when each input has the signatures its path
+needs; the signed transaction is `tx` with each witness replaced as §7.3 describes.
+
+Transport: the PST bytes as a file (`.rupxpst`), or as `"RUPX:" || base45(PST)` text (§6, R-9),
+which fits a QR code for small arrangements.
+
+### §7.2 Arrangement key
+
+Each wallet has one key for arrangements, at `m/352'/7865'/0'/3'/0` (derived like §9.1), x-only.
+It is what the wallet contributes to joint accounts, escrows, inheritances and swaps, and where
+payments out of arrangements are sent to it (§7.4). It is reused across arrangements, so those
+arrangements can be linked to each other; silent payments (§9) are unaffected.
+
+### §7.3 Templates
+
+`k-of-n(k, K₁…Kₙ)` = `<K₁> CHECKSIG <K₂> CHECKSIGADD … <Kₙ> CHECKSIGADD OP_k NUMEQUAL`, with
+1 ≤ k ≤ n ≤ 16. Its witness items are one slot per key, **last key first** (so K₁'s slot is on top):
+a 64-byte signature, or empty. Exactly k slots hold signatures, because `CHECKSIGADD` counts every
+one and `NUMEQUAL` requires exactly k.
+
+`<n>` below is a data push of the minimal number encoding (§3.4); keys are 32-byte pushes.
+
+| Template | Script | Path (u8) | Witness items before the script | sequence / locktime |
+|---|---|---|---|---|
+| Joint (escrow: 2-of-3 buyer, seller, arbiter) | `k-of-n` | 0 joint | k-of-n slots | 0 / 0 |
+| Inheritance | `IF <owner> CHECKSIG ELSE <csv> CHECKSEQUENCEVERIFY DROP k-of-n(heirs) ENDIF` | 1 owner | `sig`, `01` | 0 / 0 |
+| | | 2 heirs | k-of-n slots, empty | `csv` / 0 |
+| HTLC | `IF SIZE <32> EQUALVERIFY SHA256 <h> EQUALVERIFY <recipient> CHECKSIG ELSE <t> CHECKLOCKTIMEVERIFY DROP <refund> CHECKSIG ENDIF` | 3 claim | `sig`, preimage[32], `01` | 0 / 0 |
+| | | 4 refund | `sig`, empty | 0 / `t` |
+
+- Inheritance `csv` is a §2.4 relative lock (blocks, or 512-second units with bit 22), not 0, with
+  no bits other than 0–15 and 22. "Inactivity" is counted from when the coins entered the
+  arrangement: the owner keeps control by spending them back into the same script before the
+  period ends (a **refresh**), which starts the period again (research.md R-6).
+- HTLC `h` = SHA-256 of a 32-byte preimage and `t` (not 0) is a §2.5 height or time. The `SIZE 32`
+  check matches Bitcoin-family HTLCs, so one preimage unlocks both sides of a cross-chain swap.
+  The side that locks first must refund later than the other.
+- A wallet recognises a script only if it is byte-for-byte what these rules produce.
+
+### §7.4 Key and script addresses
+
+Version 0 is the silent-payment address (§9.1). Version 1 pays a key and version 2 an
+arrangement: bech32m(hrp, `0x01 || x-only key[32]`) → `PAY_KEY`, and bech32m(hrp,
+`0x02 || H_"RUPX/script"(script)`) → `PAY_SCRIPT`, with the §9.1 hrps. A version 1 key MUST be a
+valid x-only key.
+
+A transaction that spends only `PAY_SCRIPT` outputs has no key input, so it cannot pay a
+silent-payment address (§9.2): payments out of arrangements go to version 1 or 2 addresses.
+
+Vectors: `tests/vectors/scripts_arrangements.hex` (every path of every template through the VM,
+in the §3 script-vector format), `tests/vectors/wallet_addrs.hex` (arrangement key, version 1
+and 2 addresses)
 
 ## §8 Upgrades
 
@@ -497,7 +578,8 @@ a fresh, unlinkable `PAY_KEY` output.
 - Scan key pair `(b_scan, B_scan)` and spend key pair `(b_spend, B_spend)`; public keys are
   33-byte compressed points.
 - Address = bech32m(hrp, `0x00 || B_scan || B_spend`) with hrp `rupx` (mainnet), `trupx`
-  (testnet), `rrupx` (regtest). Version `0x00` is the only version in v1. No labels in v1.
+  (testnet), `rrupx` (regtest). Version `0x00` is the only silent-payment version in v1 (§7.4 defines versions 1 and 2 for keys and
+  arrangements). No labels in v1.
   Addresses are ~119 characters; as in BIP352, bech32m's 90-character limit is raised to 1,023.
 - Key derivation: a BIP39 24-word phrase (256-bit entropy, empty BIP39 passphrase in v1) gives
   the seed; standard BIP32 hardened derivation (master key "Bitcoin seed") gives

@@ -21,6 +21,7 @@ uint64_t rupx_wallet_balance(const rupx_wallet *w, uint32_t tip, uint64_t *spend
     *spendable = *pending = 0;
     for (i = 0; i < w->n_coins; i++) {
         const rupx_wcoin *c = &w->coins[i];
+        if (c->kind == RUPX_COIN_SCRIPT) continue; /* shared: shown per arrangement, not as our balance */
         if (c->state == RUPX_COIN_UNSPENT) {
             total += c->amount;
             if (mature(c, tip)) *spendable += c->amount;
@@ -37,8 +38,8 @@ static uint64_t size_bound(size_t n_in, size_t n_out) {
 }
 
 static int coin_secret(const rupx_wallet *w, const rupx_wcoin *c, uint8_t d[32]) {
-    if (c->kind == RUPX_COIN_MINING) {
-        memcpy(d, w->keys.mining, 32);
+    if (c->kind == RUPX_COIN_MINING || c->kind == RUPX_COIN_KEY) {
+        memcpy(d, c->kind == RUPX_COIN_KEY ? w->keys.arrange : w->keys.mining, 32);
         return RUPX_OK;
     }
     return rupx_sp_spend_key(w->keys.spend, c->tweak, d);
@@ -75,7 +76,9 @@ int rupx_wallet_send(rupx_wallet *w, const rupx_recipient *to, size_t n_to, uint
             rupx_wcoin *c = &w->coins[i];
             int taken = 0;
             for (j = 0; j < n_sel; j++) taken |= sel[j] == c;
-            if (!taken && c->state == RUPX_COIN_UNSPENT && mature(c, tip) && (!best || c->amount > best->amount)) best = c;
+            if (!taken && c->kind != RUPX_COIN_SCRIPT && c->state == RUPX_COIN_UNSPENT && mature(c, tip) &&
+                (!best || c->amount > best->amount))
+                best = c;
         }
         if (!best) break;
         sel[n_sel++] = best;
@@ -88,8 +91,9 @@ int rupx_wallet_send(rupx_wallet *w, const rupx_recipient *to, size_t n_to, uint
     memcpy(outs, to, n_to * sizeof *to);
     n_out = n_to;
     if (total_in - total_out - fee >= RUPX_DUST) { /* change to our own silent-payment address */
-        memcpy(outs[n_out].B_scan, w->keys.B_scan, 33);
-        memcpy(outs[n_out].B_spend, w->keys.B_spend, 33);
+        memset(&outs[n_out].dest, 0, sizeof outs[n_out].dest);
+        memcpy(outs[n_out].dest.B_scan, w->keys.B_scan, 33);
+        memcpy(outs[n_out].dest.B_spend, w->keys.B_spend, 33);
         outs[n_out++].amount = total_in - total_out - fee;
     } else {
         fee = total_in - total_out; /* dust change becomes fee */
@@ -118,9 +122,16 @@ int rupx_wallet_send(rupx_wallet *w, const rupx_recipient *to, size_t n_to, uint
     for (i = 0; i < n_out; i++) {
         uint8_t S[33], x[32], tk[32];
         uint32_t k = 0;
-        for (j = 0; j < i; j++) k += memcmp(outs[j].B_scan, outs[i].B_scan, 33) == 0; /* §9.3 per-recipient k */
-        if ((err = rupx_sp_shared_send((const uint8_t(*)[32])secrets, n_sel, ih, outs[i].B_scan, S)) ||
-            (err = rupx_sp_output(S, k, outs[i].B_spend, x, tk)))
+        if (outs[i].dest.kind != RUPX_DEST_SP) { /* §7.4: a plain key or an arrangement script */
+            rupx_write_varint(&wr, outs[i].amount);
+            rupx_write_u8(&wr, outs[i].dest.kind == RUPX_DEST_KEY ? RUPX_PAY_KEY : RUPX_PAY_SCRIPT);
+            rupx_write_raw(&wr, outs[i].dest.payload, 32);
+            continue;
+        }
+        for (j = 0; j < i; j++) /* §9.3 per-recipient k */
+            k += outs[j].dest.kind == RUPX_DEST_SP && memcmp(outs[j].dest.B_scan, outs[i].dest.B_scan, 33) == 0;
+        if ((err = rupx_sp_shared_send((const uint8_t(*)[32])secrets, n_sel, ih, outs[i].dest.B_scan, S)) ||
+            (err = rupx_sp_output(S, k, outs[i].dest.B_spend, x, tk)))
             goto done;
         rupx_write_varint(&wr, outs[i].amount);
         rupx_write_u8(&wr, RUPX_PAY_KEY);

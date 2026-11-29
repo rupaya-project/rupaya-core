@@ -8,7 +8,9 @@
 #include "paystate.h"
 #include "rupx/block.h"
 #include "rupx/error.h"
+#include "rupx/hash.h"
 #include "rupx/silentpay.h"
+#include "templates.h"
 
 #define POOL_TXS 25000
 #define POOL_IO 30000
@@ -41,6 +43,21 @@ static void add_coin(rupx_wallet *w, const uint8_t txid[32], uint32_t index, con
     c->height = height;
     c->is_coinbase = coinbase;
     c->state = RUPX_COIN_UNSPENT;
+}
+
+/* An HTLC claim's witness is [sig, preimage, 0x01, script]: keep a preimage that matches the hash. */
+static void learn_preimage(rupx_wallet *w, const rupx_wcoin *c, const rupx_tx *tx, size_t in) {
+    rupx_warr *a = rupx_wallet_find_arr(w, c->x);
+    rupx_tpl t;
+    const uint8_t *pre;
+    size_t plen;
+    uint8_t hsh[32];
+    if (!a || a->has_preimage || rupx_tpl_parse(a->script, a->script_len, &t) || t.kind != RUPX_TPL_HTLC) return;
+    if (rupx_tx_witness_item(tx, in, 1, &pre, &plen) || plen != 32) return;
+    rupx_sha256(pre, 32, hsh);
+    if (memcmp(hsh, t.hash, 32) != 0) return;
+    memcpy(a->preimage, pre, 32);
+    a->has_preimage = 1;
 }
 
 /* Our pending transactions that share an input with tx (but are not tx) have lost: FAILED. */
@@ -81,17 +98,29 @@ int rupx_wallet_scan_block(rupx_wallet *w, const uint8_t *block, size_t len, uin
         rupx_whist *h;
         rupx_txid(tx, txid);
 
-        /* 1. Our coins spent by this transaction. */
+        /* 1. Our coins spent by this transaction. Arrangement coins are shared, so they never count
+         * toward our balance; an HTLC claim reveals the preimage the other side of a swap needs. */
         for (j = 0; j < tx->n_in && !tx->is_coinbase; j++) {
             rupx_wcoin *c = rupx_wallet_find_coin(w, tx->in[j].prev_txid, tx->in[j].prev_index);
             if (c && c->state != RUPX_COIN_SPENT) {
                 c->state = RUPX_COIN_SPENT;
-                spent += c->amount;
+                if (c->kind == RUPX_COIN_SCRIPT) learn_preimage(w, c, tx, j);
+                else spent += c->amount;
             }
         }
         if (!tx->is_coinbase) fail_conflicts(w, tx, txid);
 
-        /* 2. Payments to us: coinbase to the mining key, or silent payments found via the tweak. */
+        /* 2a. Payments to our key address, and to arrangements we watch (any transaction). */
+        for (j = 0; j < tx->n_out; j++) {
+            const rupx_txout *o = &tx->out[j];
+            if (o->type == RUPX_PAY_KEY && memcmp(o->payload, w->keys.arrange_x, 32) == 0) {
+                add_coin(w, txid, (uint32_t)j, o, RUPX_COIN_KEY, NULL, height, tx->is_coinbase);
+                received += o->amount;
+            } else if (o->type == RUPX_PAY_SCRIPT && rupx_wallet_find_arr(w, o->payload)) {
+                add_coin(w, txid, (uint32_t)j, o, RUPX_COIN_SCRIPT, NULL, height, tx->is_coinbase);
+            }
+        }
+        /* 2b. Payments to us: coinbase to the mining key, or silent payments found via the tweak. */
         if (tx->is_coinbase) {
             for (j = 0; j < tx->n_out; j++)
                 if (tx->out[j].type == RUPX_PAY_KEY && memcmp(tx->out[j].payload, w->keys.mining_x, 32) == 0) {
@@ -161,6 +190,10 @@ static void rewind_to(rupx_wallet *w, uint32_t height) {
     for (i = 0; i < w->n_coins; i++)
         if (w->coins[i].state == RUPX_COIN_SPENT) w->coins[i].state = RUPX_COIN_PENDING;
     w->scan_height = height;
+}
+
+void rupx_wallet_rescan(rupx_wallet *w) {
+    rewind_to(w, w->birth_height ? w->birth_height - 1 : 0);
 }
 
 int rupx_wallet_sync(rupx_wallet *w, rupx_rpc_fn rpc, uint32_t *tip_out) {

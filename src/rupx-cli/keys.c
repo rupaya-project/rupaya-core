@@ -9,6 +9,7 @@
 #include "rupx/error.h"
 #include "rupx/silentpay.h"
 #include "secp256k1.h"
+#include "secp256k1_extrakeys.h"
 
 static const char *const HRP[3] = {"rupx", "trupx", "rrupx"};
 
@@ -59,7 +60,7 @@ int rupx_keys_mnemonic(const uint8_t entropy[32], char *out, size_t cap) {
 
 int rupx_keys_from_entropy(const uint8_t entropy[32], rupx_wallet_keys *k) {
     static const uint32_t spend[5] = {352, RUPX_COIN_TYPE, 0, 0, 0}, scan[5] = {352, RUPX_COIN_TYPE, 0, 1, 0},
-                          mining[5] = {352, RUPX_COIN_TYPE, 0, 2, 0};
+                          mining[5] = {352, RUPX_COIN_TYPE, 0, 2, 0}, arrange[5] = {352, RUPX_COIN_TYPE, 0, 3, 0};
     char phrase[512];
     uint8_t seed[64];
     int err;
@@ -70,10 +71,12 @@ int rupx_keys_from_entropy(const uint8_t entropy[32], rupx_wallet_keys *k) {
     err = derive(seed, spend, 5, k->spend);
     if (!err) err = derive(seed, scan, 5, k->scan);
     if (!err) err = derive(seed, mining, 5, k->mining);
+    if (!err) err = derive(seed, arrange, 5, k->arrange);
     memzero(seed, sizeof seed);
     if (!err) err = rupx_sp_pubkey(k->spend, k->B_spend);
     if (!err) err = rupx_sp_pubkey(k->scan, k->B_scan);
     if (!err) err = rupx_sp_xonly(k->mining, k->mining_x);
+    if (!err) err = rupx_sp_xonly(k->arrange, k->arrange_x);
     return err;
 }
 
@@ -114,6 +117,39 @@ int rupx_address_decode(rupx_net net, const char *addr, uint8_t B_scan[33], uint
         secp256k1_pubkey p; /* both must be real curve points */
         if (!secp256k1_ec_pubkey_parse(ctx(), &p, B_scan, 33) || !secp256k1_ec_pubkey_parse(ctx(), &p, B_spend, 33))
             return RUPX_ERR_BAD_ADDRESS;
+    }
+    return RUPX_OK;
+}
+
+static int encode_v(rupx_net net, uint8_t version, const uint8_t d[32], char *out, size_t cap) {
+    uint8_t payload[33];
+    payload[0] = version;
+    memcpy(payload + 1, d, 32);
+    return rupx_bech32m_encode(HRP[net], payload, sizeof payload, out, cap);
+}
+
+int rupx_keyaddr_encode(rupx_net net, const uint8_t x[32], char *out, size_t cap) {
+    return encode_v(net, 1, x, out, cap);
+}
+
+int rupx_scriptaddr_encode(rupx_net net, const uint8_t script_hash[32], char *out, size_t cap) {
+    return encode_v(net, 2, script_hash, out, cap);
+}
+
+int rupx_dest_decode(rupx_net net, const char *addr, rupx_dest *d) {
+    char hrp[16];
+    uint8_t payload[80];
+    size_t len;
+    memset(d, 0, sizeof *d);
+    if (rupx_address_decode(net, addr, d->B_scan, d->B_spend) == RUPX_OK) return RUPX_OK; /* version 0 */
+    if (rupx_bech32m_decode(addr, RUPX_BECH32M_MAX_LEN, hrp, sizeof hrp, payload, sizeof payload, &len) ||
+        strcmp(hrp, HRP[net]) != 0 || len != 33 || (payload[0] != 1 && payload[0] != 2))
+        return RUPX_ERR_BAD_ADDRESS;
+    d->kind = payload[0];
+    memcpy(d->payload, payload + 1, 32);
+    if (d->kind == RUPX_DEST_KEY) {
+        secp256k1_xonly_pubkey p; /* must be a real key, or the coins are lost */
+        if (!secp256k1_xonly_pubkey_parse(ctx(), &p, d->payload)) return RUPX_ERR_BAD_ADDRESS;
     }
     return RUPX_OK;
 }

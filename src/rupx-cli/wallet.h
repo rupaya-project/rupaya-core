@@ -7,7 +7,9 @@
 
 #include "keys.h"
 
-enum { RUPX_COIN_SP = 0, RUPX_COIN_MINING = 1 };                     /* how its key is derived */
+/* How a coin is spent: SP = b_spend + tweak; MINING = mining key; KEY = arrangement key (paid to
+ * our key address); SCRIPT = an arrangement output (x holds its script hash), never in balance. */
+enum { RUPX_COIN_SP = 0, RUPX_COIN_MINING = 1, RUPX_COIN_SCRIPT = 2, RUPX_COIN_KEY = 3 };
 enum { RUPX_COIN_UNSPENT = 0, RUPX_COIN_PENDING = 1, RUPX_COIN_SPENT = 2 };
 /* Payment states (FR-027, data-model.md) */
 enum { RUPX_PAY_SIGNED_OFFLINE = 0, RUPX_PAY_SEEN = 1, RUPX_PAY_CONFIRMED = 2, RUPX_PAY_FAILED = 3 };
@@ -35,6 +37,15 @@ typedef struct {
     size_t raw_len;
 } rupx_whist;
 
+/* An arrangement this wallet watches (and may sign for): its script, id = H_"RUPX/script"(script). */
+typedef struct {
+    uint8_t id[32];
+    uint8_t *script;
+    size_t script_len;
+    uint8_t has_preimage; /* HTLC: learned from the claim on chain (what the other swap side needs) */
+    uint8_t preimage[32];
+} rupx_warr;
+
 typedef struct {
     rupx_net net;
     rupx_wallet_keys keys;
@@ -45,6 +56,8 @@ typedef struct {
     size_t n_coins, cap_coins;
     rupx_whist *hist;
     size_t n_hist, cap_hist;
+    rupx_warr *arr;
+    size_t n_arr, cap_arr;
 } rupx_wallet;
 
 #define RUPX_WALLET_KDF_ITERS 210000u
@@ -60,6 +73,9 @@ rupx_wcoin *rupx_wallet_add_coin(rupx_wallet *w);
 rupx_whist *rupx_wallet_add_hist(rupx_wallet *w);
 rupx_whist *rupx_wallet_find_hist(rupx_wallet *w, const uint8_t txid[32]);
 rupx_wcoin *rupx_wallet_find_coin(rupx_wallet *w, const uint8_t txid[32], uint32_t index);
+/* Add (or find) the arrangement with this script. */
+rupx_warr *rupx_wallet_add_arr(rupx_wallet *w, const uint8_t *script, size_t len);
+rupx_warr *rupx_wallet_find_arr(rupx_wallet *w, const uint8_t id[32]);
 
 const char *rupx_pay_state_name(uint8_t state);
 

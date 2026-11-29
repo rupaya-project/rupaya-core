@@ -18,4 +18,8 @@ typedef char *(*rupx_rpc_fn)(int argc, const char *const *argv);
  * *tip_out receives the node's height. */
 int rupx_wallet_sync(rupx_wallet *w, rupx_rpc_fn rpc, uint32_t *tip_out);
 
+/* Forget what was learned from blocks and scan again from the wallet's birth on the next sync
+ * (after adding an arrangement that may already hold coins). */
+void rupx_wallet_rescan(rupx_wallet *w);
+
 #endif

@@ -15,7 +15,16 @@ typedef struct {
     uint8_t spend[32], scan[32], mining[32]; /* secret keys */
     uint8_t B_spend[33], B_scan[33];         /* compressed public keys */
     uint8_t mining_x[32];                    /* x-only key that coinbase payouts use */
+    uint8_t arrange[32], arrange_x[32];      /* §7.4: the key this wallet puts into arrangements */
 } rupx_wallet_keys;
+
+/* What an address pays (§9.1 version 0, §7.4 versions 1 and 2). */
+enum { RUPX_DEST_SP = 0, RUPX_DEST_KEY = 1, RUPX_DEST_SCRIPT = 2 };
+typedef struct {
+    int kind;
+    uint8_t B_scan[33], B_spend[33]; /* SP */
+    uint8_t payload[32];             /* KEY: x-only key; SCRIPT: H_"RUPX/script"(script) */
+} rupx_dest;
 
 int rupx_keys_from_entropy(const uint8_t entropy[32], rupx_wallet_keys *k);
 /* Validates the phrase (24 words, checksum). */
@@ -26,5 +35,8 @@ void rupx_keys_wipe(rupx_wallet_keys *k);
 
 int rupx_address_encode(rupx_net net, const uint8_t B_scan[33], const uint8_t B_spend[33], char *out, size_t cap);
 int rupx_address_decode(rupx_net net, const char *addr, uint8_t B_scan[33], uint8_t B_spend[33]);
+int rupx_keyaddr_encode(rupx_net net, const uint8_t x[32], char *out, size_t cap);
+int rupx_scriptaddr_encode(rupx_net net, const uint8_t script_hash[32], char *out, size_t cap);
+int rupx_dest_decode(rupx_net net, const char *addr, rupx_dest *d);
 
 #endif

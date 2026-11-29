@@ -991,6 +991,7 @@ COIN_TYPE = 7865
 PATH_SPEND = [352, COIN_TYPE, 0, 0, 0]
 PATH_SCAN = [352, COIN_TYPE, 0, 1, 0]
 PATH_MINING = [352, COIN_TYPE, 0, 2, 0]
+PATH_ARRANGE = [352, COIN_TYPE, 0, 3, 0]  # §7.4: the key a wallet contributes to arrangements
 
 
 def bip39_wordlist(vendor_c):
@@ -1009,3 +1010,41 @@ def bip39_mnemonic(entropy, words):
 
 def bip39_seed(mnemonic, passphrase=""):
     return hashlib.pbkdf2_hmac("sha512", mnemonic.encode(), ("mnemonic" + passphrase).encode(), 2048)
+
+
+# §7.3 arrangement templates (wallet protocol). Numbers (CSV, locktime, 32) are data pushes of
+# their minimal encoding; k is OP_k.
+def tpl_multi(k, keys):
+    assert 1 <= k <= len(keys) <= 16
+    parts = [keys[0], "CHECKSIG"]
+    for pk in keys[1:]:
+        parts += [pk, "CHECKSIGADD"]
+    return parts + [str(k), "NUMEQUAL"]
+
+
+def tpl_joint(k, keys):
+    return assemble(*tpl_multi(k, keys))
+
+
+def tpl_inherit(owner, csv, k, heirs):
+    return assemble("IF", owner, "CHECKSIG", "ELSE", num_encode(csv), "CHECKSEQUENCEVERIFY", "DROP",
+                    *tpl_multi(k, heirs), "ENDIF")
+
+
+def tpl_htlc(h, recipient, locktime, refund):
+    return assemble("IF", "SIZE", num_encode(32), "EQUALVERIFY", "SHA256", h, "EQUALVERIFY", recipient, "CHECKSIG",
+                    "ELSE", num_encode(locktime), "CHECKLOCKTIMEVERIFY", "DROP", refund, "CHECKSIG", "ENDIF")
+
+
+def tpl_multi_items(keys, sigs):
+    """Witness items for tpl_multi: one per key, last key first (the first key's slot ends on top)."""
+    return [sigs.get(pk, b"") for pk in reversed(keys)]
+
+
+# §7.4 key (version 1) and script (version 2) addresses
+def key_address(net, xonly):
+    return bech32m_encode(HRP[net], convertbits(b"\x01" + xonly, 8, 5))
+
+
+def script_address(net, script):
+    return bech32m_encode(HRP[net], convertbits(b"\x02" + script_hash(script), 8, 5))

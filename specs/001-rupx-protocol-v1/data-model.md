@@ -78,5 +78,7 @@ SIGNED_OFFLINE ──(seen in any mempool/peer)──► SEEN_BY_NETWORK ──(
 - **Escrow (2-of-3)**: buyer, seller, arbiter keys in a k-of-n with k = 2.
 - **Inheritance**: `IF <owner> CHECKSIG ELSE <N> CHECKSEQUENCEVERIFY DROP <heirs k-of-n> ENDIF`;
   owner refreshes before N elapses (research.md R-6).
-- **HTLC**: `IF SHA256 <h> EQUALVERIFY <recipient> CHECKSIG ELSE <t> CHECKLOCKTIMEVERIFY DROP
-  <refund> CHECKSIG ENDIF`.
+- **HTLC**: `IF SIZE <32> EQUALVERIFY SHA256 <h> EQUALVERIFY <recipient> CHECKSIG ELSE <t>
+  CHECKLOCKTIMEVERIFY DROP <refund> CHECKSIG ENDIF` (the preimage-size check matches
+  Bitcoin-family HTLCs).
+- Exact byte layout, witnesses and the PST format: SPEC.md §7.

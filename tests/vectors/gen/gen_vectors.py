@@ -414,6 +414,98 @@ def tx_validate_vectors():
     return lines
 
 
+def arrangement_vectors():
+    """§7.3: every spend path of every template, run through the reference VM."""
+    global SIGHASH
+    SIGHASH = h(501)
+    lines = ["# scripts/arrangements: name | varint(locktime) varint(sequence) sighash[32] witness | 01 or ERR "
+             "(SPEC.md §3, templates §7.3; the script is the last witness item)"]
+
+    def vec(name, items, script, locktime=0, sequence=0, expect=None):
+        witness = list(items) + [script]
+        wser = R.ser_witness(witness)
+        inp = R.varint_encode(locktime) + R.varint_encode(sequence) + SIGHASH + wser
+        try:
+            R.vm_run(SIGHASH, locktime, sequence, witness, len(wser))
+            result = "01"
+        except R.Invalid as e:
+            result = "ERR:" + e.code
+        assert expect is None or result == expect, f"{name}: reference gave {result}, intended {expect}"
+        lines.append(f"{name} | {inp.hex()} | {result}")
+
+    keys = [keypair(40 + i) for i in range(6)]
+    sk = {pk: s for s, pk in keys}
+    pk = [p for _, p in keys]
+
+    def sigs(*who):
+        return {p: sign(sk[p]) for p in who}
+
+    one = b"\x01"
+    # Joint 2-of-3: any two of the three, never one, never all three (exactly k signatures).
+    j = R.tpl_joint(2, pk[:3])
+    vec("joint_2of3_keys_1_2", R.tpl_multi_items(pk[:3], sigs(pk[0], pk[1])), j, expect="01")
+    vec("joint_2of3_keys_1_3", R.tpl_multi_items(pk[:3], sigs(pk[0], pk[2])), j, expect="01")
+    vec("joint_2of3_keys_2_3", R.tpl_multi_items(pk[:3], sigs(pk[1], pk[2])), j, expect="01")
+    vec("joint_2of3_one_key", R.tpl_multi_items(pk[:3], sigs(pk[1])), j, expect="ERR:EVAL_FALSE")
+    vec("joint_2of3_all_three", R.tpl_multi_items(pk[:3], sigs(*pk[:3])), j, expect="ERR:EVAL_FALSE")
+    bad = R.tpl_multi_items(pk[:3], sigs(pk[0], pk[1]))
+    bad[0] = sign(sk[pk[4]])  # key 3's slot signed by an outsider
+    vec("joint_2of3_outsider_sig", bad, j, expect="ERR:INVALID_SIG")
+    vec("joint_2of3_missing_slot", R.tpl_multi_items(pk[:3], sigs(pk[0], pk[1]))[1:], j, expect="ERR:STACK_UNDERFLOW")
+    j5 = R.tpl_joint(3, pk[:5])
+    vec("joint_3of5_ok", R.tpl_multi_items(pk[:5], sigs(pk[0], pk[2], pk[4])), j5, expect="01")
+    vec("joint_1of1_ok", [sign(sk[pk[0]])], R.tpl_joint(1, pk[:1]), expect="01")
+    # Escrow: buyer, seller, arbiter as 2-of-3.
+    b, s_, a = pk[0], pk[1], pk[2]
+    e = R.tpl_joint(2, [b, s_, a])
+    vec("escrow_buyer_seller", R.tpl_multi_items([b, s_, a], sigs(b, s_)), e, expect="01")
+    vec("escrow_arbiter_with_seller", R.tpl_multi_items([b, s_, a], sigs(s_, a)), e, expect="01")
+    vec("escrow_arbiter_with_buyer", R.tpl_multi_items([b, s_, a], sigs(b, a)), e, expect="01")
+    vec("escrow_arbiter_alone", R.tpl_multi_items([b, s_, a], sigs(a)), e, expect="ERR:EVAL_FALSE")
+    # Inheritance: owner at any time; 2-of-3 heirs after the CSV period (blocks, and 512 s units).
+    owner, heirs = pk[5], pk[:3]
+    for unit, csv in (("blocks", 21600), ("time", (1 << 22) | 5063)):  # ~30 days either way
+        t = R.tpl_inherit(owner, csv, 2, heirs)
+        vec(f"inherit_{unit}_owner_now", [sign(sk[owner]), one], t, sequence=0, expect="01")
+        vec(f"inherit_{unit}_heirs_after", R.tpl_multi_items(heirs, sigs(heirs[0], heirs[2])) + [b""], t,
+            sequence=csv, expect="01")
+        vec(f"inherit_{unit}_heirs_too_early", R.tpl_multi_items(heirs, sigs(heirs[0], heirs[2])) + [b""], t,
+            sequence=csv - 1, expect="ERR:SEQUENCE")
+        vec(f"inherit_{unit}_one_heir", R.tpl_multi_items(heirs, sigs(heirs[1])) + [b""], t, sequence=csv,
+            expect="ERR:EVAL_FALSE")
+        vec(f"inherit_{unit}_heir_on_owner_path", [sign(sk[heirs[0]]), one], t, expect="ERR:INVALID_SIG")
+    vec("inherit_unit_mismatch", R.tpl_multi_items(heirs, sigs(heirs[0], heirs[1])) + [b""],
+        R.tpl_inherit(owner, (1 << 22) | 5063, 2, heirs), sequence=21600, expect="ERR:SEQUENCE")
+    # HTLC (atomic swap): recipient with the 32-byte preimage, or refund after the locktime.
+    pre = h(502)
+    hl = R.sha256(pre)
+    rcpt, refund = pk[3], pk[4]
+    x = R.tpl_htlc(hl, rcpt, 1200, refund)
+    vec("htlc_claim", [sign(sk[rcpt]), pre, one], x, expect="01")
+    vec("htlc_claim_wrong_preimage", [sign(sk[rcpt]), h(503), one], x, expect="ERR:EQUALVERIFY")
+    vec("htlc_claim_long_preimage", [sign(sk[rcpt]), pre + b"\x00", one], x, expect="ERR:EQUALVERIFY")
+    vec("htlc_claim_by_refund_key", [sign(sk[refund]), pre, one], x, expect="ERR:INVALID_SIG")
+    vec("htlc_refund_after", [sign(sk[refund]), b""], x, locktime=1200, expect="01")
+    vec("htlc_refund_too_early", [sign(sk[refund]), b""], x, locktime=1199, expect="ERR:LOCKTIME")
+    vec("htlc_refund_by_recipient", [sign(sk[rcpt]), b""], x, locktime=1300, expect="ERR:INVALID_SIG")
+    return lines
+
+
+def wallet_addr_vectors(directory):
+    """§7.4: the arrangement key (m/352'/7865'/0'/3'/0) and version 1 / 2 addresses."""
+    words = R.bip39_wordlist(os.path.join(directory, "..", "..", "vendor", "trezor-crypto", "bip39_english.c"))
+    lines = ["# wallet addresses: name | entropy[32] | arrange_sk[32] arrange_x[32] || key address utf-8 || 00 || "
+             "script address utf-8 for the joint 1-of-1 script of arrange_x"]
+    for i, ent in enumerate([bytes(32), h(6000)]):
+        seed = R.bip39_seed(R.bip39_mnemonic(ent, words))
+        sk = R.derive(seed, R.PATH_ARRANGE)
+        x = R.xonly_pubkey(sk)
+        ka = R.key_address("regtest", x)
+        sa = R.script_address("regtest", R.tpl_joint(1, [x]))
+        lines.append(f"arrange_{i} | {ent.hex()} | {(sk + x).hex()}{ka.encode().hex()}00{sa.encode().hex()}")
+    return lines
+
+
 def merkle_vectors():
     lines = ["# merkle: name | concatenated 32-byte leaves | root (SPEC.md §4.2)"]
     for n in (1, 2, 3, 4, 5, 7, 8, 9, 16, 17):
@@ -648,6 +740,8 @@ def main(directory):
     write(directory, "envelope.hex", envelope_vectors())
     write(directory, "silentpay.hex", silentpay_vectors())
     write(directory, "wallet_keys.hex", wallet_key_vectors(directory))
+    write(directory, "scripts_arrangements.hex", arrangement_vectors())
+    write(directory, "wallet_addrs.hex", wallet_addr_vectors(directory))
     for group, lines in script_vectors().items():
         write(directory, f"script_{group}.hex", lines)
 

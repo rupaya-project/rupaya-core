@@ -217,16 +217,16 @@ change (constitution, Development Workflow & Quality Gates).
 
 ### Tests for User Story 4 ⚠️
 
-- [ ] T099 [P] [US4] Write `tests/vectors/scripts_arrangements.hex` covering every spend path of the templates in data-model.md (owner, k-of-n, before/after CSV, HTLC claim/refund)
-- [ ] T100 [P] [US4] Write integration test `tests/integration/test_arrangements.sh`
+- [X] T099 [P] [US4] Write `tests/vectors/scripts_arrangements.hex` covering every spend path of the templates in data-model.md (owner, k-of-n, before/after CSV, HTLC claim/refund) — 31 vectors from the Python reference, checked by `tests/unit/test_templates.c`
+- [X] T100 [P] [US4] Write integration test `tests/integration/test_arrangements.sh`
 
 ### Implementation for User Story 4
 
-- [ ] T101 [US4] Write `SPEC.md` §7 partially-signed transaction format for multi-party signing over QR/file
-- [ ] T102 [US4] Implement partially-signed transactions `src/rupx-cli/pst.c`
-- [ ] T103 [US4] Implement arrangement templates `src/rupx-cli/templates.c` (joint, escrow, inheritance, HTLC)
-- [ ] T104 [US4] Implement inheritance refresh scheduler and plain-language UI warning `src/rupx-cli/inherit.c` (R-6)
-- [ ] T105 [US4] Implement atomic-swap commands (SHA-256 hash locks compatible with Bitcoin-family HTLCs) `src/rupx-cli/swap.c`
+- [X] T101 [US4] Write `SPEC.md` §7 partially-signed transaction format for multi-party signing over QR/file — also the templates, arrangement key and v1/v2 addresses
+- [X] T102 [US4] Implement partially-signed transactions `src/rupx-cli/pst.c`
+- [X] T103 [US4] Implement arrangement templates `src/rupx-cli/templates.c` (joint, escrow, inheritance, HTLC)
+- [X] T104 [US4] Implement inheritance refresh scheduler and plain-language UI warning `src/rupx-cli/inherit.c` (R-6) — `arrange refresh due` for a scheduled task (cron); warning on every wallet command
+- [X] T105 [US4] Implement atomic-swap commands (SHA-256 hash locks compatible with Bitcoin-family HTLCs) `src/rupx-cli/swap.c` — in `src/rupx-cli/arrange_cmd.c` with the other US4 commands
 
 **Checkpoint**: US4 passes quickstart §5 independently.
 
