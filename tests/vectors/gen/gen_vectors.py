@@ -540,6 +540,37 @@ def lwma_vectors():
     return lines
 
 
+def envelope_vectors():
+    lines = ["# envelope: name | net u8 (0 main, 1 test, 2 regtest) || bytes | type u8 || payload || varint(consumed), or ERR (SPEC.md §6.1)"]
+    nets = ["mainnet", "testnet", "regtest"]
+
+    def vec(name, net, buf, expect=None):
+        try:
+            typ, payload, used = R.env_decode(nets[net], buf)
+            result = (bytes([typ]) + payload + R.varint_encode(used)).hex()
+        except R.Invalid as e:
+            result = "ERR:" + e.code
+        if expect:
+            assert result == expect, f"{name}: {result}"
+        lines.append(f"{name} | {(bytes([net]) + buf).hex()} | {result}")
+
+    ping = R.env_encode("mainnet", 0x02, bytes(8))
+    vec("ping_mainnet", 0, ping)
+    vec("empty_payload_regtest", 2, R.env_encode("regtest", 0x0B, b""))
+    vec("unknown_type_is_valid", 1, R.env_encode("testnet", 0xEE, b"future"))
+    vec("tx_payload", 0, R.env_encode("mainnet", 0x08, R.ser_full(base_tx())))
+    vec("followed_by_next_message", 0, ping + ping)
+    vec("wrong_network", 2, ping, "ERR:BAD_MAGIC")
+    vec("three_bytes_need_more_even_if_wrong", 0, b"RUQ", "ERR:TRUNCATED")  # magic is judged at 4 bytes
+    vec("prefix_3_bytes", 0, ping[:3], "ERR:TRUNCATED")
+    vec("prefix_no_checksum", 0, ping[:-1], "ERR:TRUNCATED")
+    vec("bad_checksum", 0, ping[:-1] + bytes([ping[-1] ^ 1]), "ERR:BAD_CHECKSUM")
+    vec("too_long", 0, b"RUPX" + b"\x09" + R.varint_encode(R.MAX_PAYLOAD + 1), "ERR:TOO_LONG")
+    vec("max_length_header_only", 0, b"RUPX" + b"\x09" + R.varint_encode(R.MAX_PAYLOAD), "ERR:TRUNCATED")
+    vec("nonminimal_length", 0, b"RUPX\x02\x88\x00" + bytes(8) + R.sha256(bytes(8))[:4], "ERR:NONMINIMAL")
+    return lines
+
+
 def write(directory, name, lines):
     with open(os.path.join(directory, name), "w") as f:
         f.write(HEADER + "\n".join(lines) + "\n")
@@ -556,6 +587,7 @@ def main(directory):
     write(directory, "subsidy.hex", subsidy_vectors())
     write(directory, "compact.hex", compact_vectors())
     write(directory, "lwma.hex", lwma_vectors())
+    write(directory, "envelope.hex", envelope_vectors())
     for group, lines in script_vectors().items():
         write(directory, f"script_{group}.hex", lines)
 

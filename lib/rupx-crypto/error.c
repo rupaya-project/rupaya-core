@@ -13,6 +13,7 @@ static const char *const names[] = {
     "BLOCK_TOO_LARGE", "NO_TXS", "BAD_COINBASE", "BAD_MERKLE", "BAD_WITNESS_COMMITMENT",
     "POW_TYPE", "BAD_TARGET", "BAD_POW", "BAD_PREV", "TIME_TOO_OLD", "TIME_TOO_NEW",
     "BAD_COINBASE_AMOUNT",
+    "BAD_MAGIC", "BAD_CHECKSUM", "IO", "BAD_CONFIG",
     "CAPACITY",
 };
 

@@ -410,7 +410,45 @@ Vectors: `tests/vectors/subsidy.hex` (issuance and seed heights), `tests/vectors
 
 ## §6 Envelope
 
-_To be written in T020._ Message envelope, message types, network magics and ports.
+Every message, over every transport, travels in one envelope. Transports move envelopes and
+never interpret payloads.
+
+### §6.1 Envelope
+
+```text
+magic[4] | type u8 | length varint | payload[length] | checksum[4]
+```
+
+- `checksum` = the first 4 bytes of `SHA256(payload)`.
+- `length` ≤ 2,097,152 (2 MiB), else `TOO_LONG` (checked before any payload is read).
+- A wrong magic is `BAD_MAGIC`; a wrong checksum is `BAD_CHECKSUM`; a non-minimal `length` is
+  `NONMINIMAL`.
+- A decoder given a prefix of a valid envelope reports `TRUNCATED` ("need more bytes"), so
+  stream transports can frame incrementally.
+- An unknown `type` is not an error: the receiver ignores the message. New message types
+  therefore never split the network.
+
+### §6.2 Networks
+
+| Network | Magic | Default TCP port |
+|---|---|---|
+| mainnet | `52 55 50 58` ("RUPX") | 7865 |
+| testnet | `72 75 70 74` ("rupt") | 17865 |
+| regtest | `72 75 70 72` ("rupr") | 27865 |
+
+### §6.3 Message types
+
+| Type | Name | | Type | Name |
+|---|---|---|---|---|
+| `0x01` | VERSION | | `0x07` | HEADERS |
+| `0x02` | PING | | `0x08` | TX |
+| `0x03` | PONG | | `0x09` | BLOCK |
+| `0x04` | INV | | `0x0a` | CMPCT_BLOCK |
+| `0x05` | GETDATA | | `0x0b` | PEERS |
+| `0x06` | GETHEADERS | | | |
+
+Payload formats are specified with the peer protocol (task T054). `TX` and `BLOCK` payloads are
+the §2.1 and §4.3 serializations.
 
 Vectors: `tests/vectors/envelope.hex`
 

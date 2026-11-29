@@ -65,6 +65,12 @@ typedef enum {
     RUPX_ERR_TIME_TOO_OLD,
     RUPX_ERR_TIME_TOO_NEW,
     RUPX_ERR_BAD_COINBASE_AMOUNT,
+    /* §6 envelope */
+    RUPX_ERR_BAD_MAGIC,
+    RUPX_ERR_BAD_CHECKSUM,
+    /* Transports (not consensus) */
+    RUPX_ERR_IO,
+    RUPX_ERR_BAD_CONFIG,
     /* Implementation limit (not a consensus rule): caller-supplied arrays too small. */
     RUPX_ERR_CAPACITY,
     RUPX_ERR_COUNT_ /* keep last */

@@ -65,7 +65,7 @@ change (constitution, Development Workflow & Quality Gates).
 - [X] T017 Write `SPEC.md` §3 Script VM per `contracts/vm-opcodes.md`, plus one vector file per opcode group `tests/vectors/script_{push,flow,stack,compare,arith,crypto,time}.hex`
 - [X] T018 Write `SPEC.md` §4 block header (88 B core + pow field), RFC 6962-style tagged Merkle tree, block hash, plus `tests/vectors/block.hex` and `tests/vectors/merkle.hex`
 - [X] T019 Write `SPEC.md` §5 issuance (R-1), LWMA-1 (R-3), standalone RandomX seed schedule (R-2), most-work chain selection, plus `tests/vectors/subsidy.hex` and `tests/vectors/lwma.hex`
-- [ ] T020 Write `SPEC.md` §6 envelope (`magic[4] | type u8 | length varint | payload | checksum[4]`, max payload 2 MiB) and network magics/ports, plus `tests/vectors/envelope.hex`
+- [X] T020 Write `SPEC.md` §6 envelope (`magic[4] | type u8 | length varint | payload | checksum[4]`, max payload 2 MiB) and network magics/ports, plus `tests/vectors/envelope.hex`
 
 ### Crypto (tests first)
 
@@ -103,10 +103,10 @@ change (constitution, Development Workflow & Quality Gates).
 
 ### Minimal node
 
-- [ ] T046 [P] Write failing tests `tests/unit/test_envelope.c` against `tests/vectors/envelope.hex` (bad magic/checksum/length rejected)
-- [ ] T047 Implement `lib/rupx-transport/envelope.c`
-- [ ] T048 Define transport interface `lib/rupx-transport/include/rupx/transport.h` exactly per `contracts/transport-plugin.md`
-- [ ] T049 Implement TCP plugin `lib/rupx-transport/tcp.c` (ports 7865 mainnet / 17865 testnet)
+- [X] T046 [P] Write failing tests `tests/unit/test_envelope.c` against `tests/vectors/envelope.hex` (bad magic/checksum/length rejected)
+- [X] T047 Implement `lib/rupx-transport/envelope.c`
+- [X] T048 Define transport interface `lib/rupx-transport/include/rupx/transport.h` exactly per `contracts/transport-plugin.md`
+- [X] T049 Implement TCP plugin `lib/rupx-transport/tcp.c` (ports 7865 mainnet / 17865 testnet)
 - [ ] T050 Implement append-only block store with fsync `src/rupxd/blockstore.c` and tests `tests/unit/test_blockstore.c`
 - [ ] T051 Implement LMDB UTXO set and block index `src/rupxd/utxodb.c` and tests `tests/unit/test_utxodb.c`
 - [ ] T052 Write crash-recovery test `tests/unit/test_recovery.c` (kill during write; restart yields consistent state; rebuild-from-blocks path)

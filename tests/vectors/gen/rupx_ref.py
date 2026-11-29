@@ -810,3 +810,32 @@ def mtp(timestamps, h):
 
 def seed_height(H):
     return 0 if H <= 2048 + 64 else (H - 64 - 1) & ~(2048 - 1)
+
+
+# §6 Envelope
+MAGIC = {"mainnet": b"RUPX", "testnet": b"rupt", "regtest": b"rupr"}
+MAX_PAYLOAD = 2 * 1024 * 1024
+
+
+def env_encode(net, typ, payload):
+    return MAGIC[net] + bytes([typ]) + varint_encode(len(payload)) + payload + sha256(payload)[:4]
+
+
+def env_decode(net, buf):
+    """Returns (type, payload, consumed) or raises Invalid (TRUNCATED = need more bytes)."""
+    if len(buf) < 4:
+        raise Invalid("TRUNCATED")
+    if buf[:4] != MAGIC[net]:
+        raise Invalid("BAD_MAGIC")
+    if len(buf) < 5:
+        raise Invalid("TRUNCATED")
+    typ = buf[4]
+    n, pos = varint_decode(buf, 5)
+    if n > MAX_PAYLOAD:
+        raise Invalid("TOO_LONG")
+    if len(buf) < pos + n + 4:
+        raise Invalid("TRUNCATED")
+    payload = buf[pos:pos + n]
+    if buf[pos + n:pos + n + 4] != sha256(payload)[:4]:
+        raise Invalid("BAD_CHECKSUM")
+    return typ, payload, pos + n + 4
