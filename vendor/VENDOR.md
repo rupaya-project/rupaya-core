@@ -14,9 +14,15 @@ updates this file (constitution: vendored, pinned, audited libraries only).
 ## SHA-256 source (task T003)
 
 Plain and double SHA-256 come from libsecp256k1's own implementation, `secp256k1/src/hash_impl.h`,
-rather than a separate download. It is audited as part of libsecp256k1. It is an **internal**
+rather than a separate download, via `secp256k1_sha256_initialize`, `_initialize_tagged`, `_write`,
+`_finalize` and `_clear`. It is audited as part of libsecp256k1. It is an **internal**
 file, not public API, so `lib/rupx-crypto/hash.c` includes it from this pinned commit only, and
-any secp256k1 upgrade must re-check it. Tagged hashes use the public `secp256k1_tagged_sha256`.
+any secp256k1 upgrade must re-check it. The bridge is `lib/rupx-crypto/sha256_vendor.c`, compiled
+with vendor flags. Tagged hashes use the streaming internal function rather than the one-shot
+public `secp256k1_tagged_sha256`, because the signature hash must be computed incrementally.
+
+The ASan and fuzz presets build libsecp256k1 with `SECP256K1_ASM=OFF` (its x86-64 inline assembly
+cannot be register-allocated under ASan at -O0); the portable C implementation is used there.
 
 ## Fetch and verification record (2026-11-29)
 

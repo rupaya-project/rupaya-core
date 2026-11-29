@@ -1,0 +1,31 @@
+# libsecp256k1, static, with only the modules RUPX needs. Its own tests/tools are not built here.
+set(BUILD_SHARED_LIBS OFF)
+set(SECP256K1_ENABLE_MODULE_SCHNORRSIG ON CACHE BOOL "" FORCE)
+set(SECP256K1_ENABLE_MODULE_EXTRAKEYS ON CACHE BOOL "" FORCE)
+set(SECP256K1_ENABLE_MODULE_ECDH ON CACHE BOOL "" FORCE)
+set(SECP256K1_ENABLE_MODULE_RECOVERY OFF CACHE BOOL "" FORCE)
+set(SECP256K1_ENABLE_MODULE_MUSIG OFF CACHE BOOL "" FORCE)
+set(SECP256K1_ENABLE_MODULE_ELLSWIFT OFF CACHE BOOL "" FORCE)
+set(SECP256K1_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+set(SECP256K1_BUILD_EXHAUSTIVE_TESTS OFF CACHE BOOL "" FORCE)
+set(SECP256K1_BUILD_BENCHMARK OFF CACHE BOOL "" FORCE)
+set(SECP256K1_BUILD_CTIME_TESTS OFF CACHE BOOL "" FORCE)
+set(SECP256K1_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+set(SECP256K1_INSTALL OFF CACHE BOOL "" FORCE)
+if(RUPX_MCU)
+  set(SECP256K1_ASM OFF CACHE STRING "" FORCE)
+endif()
+add_subdirectory(${CMAKE_SOURCE_DIR}/vendor/secp256k1 ${CMAKE_BINARY_DIR}/vendor/secp256k1 EXCLUDE_FROM_ALL)
+
+# The vendored SHA-256 uses libsecp256k1 internal headers, so it is compiled with vendor flags only.
+add_library(rupx_sha256_vendor OBJECT sha256_vendor.c)
+target_include_directories(rupx_sha256_vendor PRIVATE
+  ${CMAKE_SOURCE_DIR}/vendor/secp256k1/src include)
+
+add_library(rupx-crypto STATIC
+  error.c encoding.c hash.c schnorr.c $<TARGET_OBJECTS:rupx_sha256_vendor>)
+target_include_directories(rupx-crypto PUBLIC include)
+target_link_libraries(rupx-crypto PUBLIC secp256k1 PRIVATE rupx_warnings)
+if(RUPX_MCU)
+  target_compile_definitions(rupx-crypto PUBLIC RUPX_MCU_BUILD)
+endif()

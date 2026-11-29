@@ -42,3 +42,7 @@ allocation or sale.
 
 | SPEC.md rule | Principles served | Enforced by (code) | Tested by (vectors / tests) |
 |---|---|---|---|
+| §1.2 Varint: one valid encoding per value; non-minimal, truncated, overflowing encodings rejected | No gharar (every byte has one meaning) | `lib/rupx-crypto/encoding.c` | `tests/vectors/encoding.hex`, `tests/unit/test_encoding.c` |
+| §1.3 Byte strings: every length bounded by its context | No gharar | `lib/rupx-crypto/encoding.c` | `tests/unit/test_encoding.c` |
+| §1.4 Hashes: SHA-256, SHA-256d, domain-separated tagged hashes | No gharar (data in one context cannot be passed off as another) | `lib/rupx-crypto/hash.c`, `sha256_vendor.c` | `tests/vectors/hash.hex`, `tests/unit/test_hash.c` |
+| §1.5 Signatures: BIP340 Schnorr, exact verification | No gharar (ownership is provable by anyone) | `lib/rupx-crypto/schnorr.c` | `tests/vectors/bip340.hex`, `tests/unit/test_schnorr.c` |

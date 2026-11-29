@@ -60,7 +60,7 @@ independently.
 Each SPEC.md task below MUST also add its rules to `docs/shariah-rationale.md` in the same
 change (constitution, Development Workflow & Quality Gates).
 
-- [ ] T015 Write `SPEC.md` §1 (LEB128 varint, max 10 bytes, "MUST be minimal (non-minimal ⇒ invalid)"; BIP340-style tagged hashes) and `tests/vectors/encoding.hex`
+- [X] T015 Write `SPEC.md` §1 (LEB128 varint, max 10 bytes, "MUST be minimal (non-minimal ⇒ invalid)"; BIP340-style tagged hashes) and `tests/vectors/encoding.hex`
 - [ ] T016 Write `SPEC.md` §2 transaction format, txid/wtxid, BIP68-style relative-lock `sequence` encoding, sighash (`SIGHASH_ALL` only in v1; commits spent amounts and output types) per `contracts/wire-format.md`, plus `tests/vectors/tx.hex` and `tests/vectors/sighash.hex`
 - [ ] T017 Write `SPEC.md` §3 Script VM per `contracts/vm-opcodes.md`, plus one vector file per opcode group `tests/vectors/script_{push,flow,stack,compare,arith,crypto,time}.hex`
 - [ ] T018 Write `SPEC.md` §4 block header (88 B core + pow field), RFC 6962-style tagged Merkle tree, block hash, plus `tests/vectors/block.hex` and `tests/vectors/merkle.hex`
@@ -69,12 +69,12 @@ change (constitution, Development Workflow & Quality Gates).
 
 ### Crypto (tests first)
 
-- [ ] T021 [P] Write failing tests `tests/unit/test_encoding.c` against `tests/vectors/encoding.hex`
-- [ ] T022 [P] Write failing tests `tests/unit/test_hash.c` (SHA-256, double SHA-256, tagged hashes)
-- [ ] T023 [P] Write failing tests `tests/unit/test_schnorr.c` using the official BIP340 vectors
-- [ ] T024 Implement `lib/rupx-crypto/encoding.c` (varint, fixed ints, bounded readers that never read past buffer end)
-- [ ] T025 Implement `lib/rupx-crypto/hash.c` as a thin wrapper over vendored, audited code only: `secp256k1_tagged_sha256` for tagged hashes and the pinned SHA-256 vendored in T003 for plain/double SHA-256 (constitution: "No home-grown cryptographic primitives"); no heap
-- [ ] T026 Implement `lib/rupx-crypto/schnorr.c` wrapping libsecp256k1 BIP340 sign/verify
+- [X] T021 [P] Write failing tests `tests/unit/test_encoding.c` against `tests/vectors/encoding.hex`
+- [X] T022 [P] Write failing tests `tests/unit/test_hash.c` (SHA-256, double SHA-256, tagged hashes)
+- [X] T023 [P] Write failing tests `tests/unit/test_schnorr.c` using the official BIP340 vectors
+- [X] T024 Implement `lib/rupx-crypto/encoding.c` (varint, fixed ints, bounded readers that never read past buffer end)
+- [X] T025 Implement `lib/rupx-crypto/hash.c` as a thin wrapper over vendored, audited code only: `secp256k1_tagged_sha256` for tagged hashes and the pinned SHA-256 vendored in T003 for plain/double SHA-256 (constitution: "No home-grown cryptographic primitives"); no heap
+- [X] T026 Implement `lib/rupx-crypto/schnorr.c` wrapping libsecp256k1 BIP340 sign/verify
 
 ### Script VM (tests first)
 

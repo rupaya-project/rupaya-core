@@ -11,9 +11,47 @@ Design inputs: `specs/001-rupx-protocol-v1/` (spec, research, data model, contra
 
 ## §1 Encoding
 
-_To be written in T015._ Integers, canonical LEB128 varints, byte strings, tagged hashes.
+### §1.1 Fixed-width integers
 
-Vectors: `tests/vectors/encoding.hex`
+`u8`, `u32`, `u64` are unsigned and little-endian.
+
+### §1.2 Varint
+
+A `varint` is an unsigned integer in 0 … 2⁶⁴−1, encoded as unsigned LEB128: seven value bits per
+byte, least-significant group first, high bit set on every byte except the last.
+
+A decoder MUST reject:
+
+- `TRUNCATED`: input ends while the high bit of the last byte read is set.
+- `NONMINIMAL`: the encoding is longer than necessary, i.e. it has more than one byte and its
+  last byte is `0x00`.
+- `OVERFLOW`: the value does not fit in 64 bits, i.e. a 10th byte other than `0x00` or `0x01`
+  (so `0x00` there is caught as `NONMINIMAL`), or more than 10 bytes.
+
+Every valid value therefore has exactly one encoding. Encoders MUST produce it.
+
+### §1.3 Byte strings
+
+`bytes` = `varint length || data[length]`. Each context that uses `bytes` sets a maximum length;
+a longer length is invalid before any data is read.
+
+### §1.4 Hashes
+
+- `SHA256(m)`: FIPS 180-4 SHA-256.
+- `SHA256d(m)` = `SHA256(SHA256(m))`.
+- Tagged hash (BIP340 style), for an ASCII tag string `tag`:
+  `H_tag(m) = SHA256(SHA256(tag) || SHA256(tag) || m)`.
+
+Tags used by this protocol all begin `RUPX/` and are listed where they are used. Distinct tags
+keep hashes from one context from being valid in another.
+
+### §1.5 Signatures
+
+BIP340 Schnorr signatures over secp256k1 with 32-byte x-only public keys and 64-byte
+signatures, signing 32-byte messages. Verification is exactly BIP340 `Verify`.
+
+Vectors: `tests/vectors/encoding.hex` (varint), `tests/vectors/hash.hex` (SHA-256, SHA-256d,
+tagged), `tests/vectors/bip340.hex` (official BIP340 vectors)
 
 ## §2 Transactions
 

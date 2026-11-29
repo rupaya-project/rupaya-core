@@ -12,3 +12,7 @@ function(rupx_add_test name)
 endfunction()
 
 rupx_add_test(test_harness unit/test_harness.c)
+
+rupx_add_test(test_encoding unit/test_encoding.c LIBS rupx-crypto)
+rupx_add_test(test_hash unit/test_hash.c LIBS rupx-crypto)
+rupx_add_test(test_schnorr unit/test_schnorr.c LIBS rupx-crypto)
