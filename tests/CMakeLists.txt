@@ -64,3 +64,12 @@ rupx_add_test(test_qr unit/test_qr.c LIBS rupx-transport rupx-core)
 rupx_add_test(test_bundle unit/test_bundle.c LIBS rupx-transport)
 rupx_add_test(test_sms_codec unit/test_sms_codec.c LIBS rupx-transport rupx-core)
 rupx_add_test(test_smsgw unit/test_smsgw.c LIBS rupxd-lib rupx-pow)
+
+# The device harness built for the host (T106): the same checks and embedded vectors, run natively,
+# so CI checks them on every change even where no cross toolchain is installed.
+include(${CMAKE_SOURCE_DIR}/tests/mcu/vectors.cmake)
+add_executable(test_mcu_harness mcu/host_main.c mcu/checks.c ${RUPX_MCU_VECTORS_C})
+target_include_directories(test_mcu_harness PRIVATE ${CMAKE_SOURCE_DIR}/tests/mcu)
+target_link_libraries(test_mcu_harness PRIVATE rupx-core rupx-vm rupx-crypto rupx_warnings)
+add_test(NAME test_mcu_harness COMMAND test_mcu_harness)
+set_tests_properties(test_mcu_harness PROPERTIES PASS_REGULAR_EXPRESSION "ALL VECTORS PASS")

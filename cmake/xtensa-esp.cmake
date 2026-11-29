@@ -1,0 +1,23 @@
+# Bare-metal Xtensa with Espressif's GCC (crosstool-NG esp-16.2.0; set RUPX_XTENSA_TOOLCHAIN to its
+# bin/ directory). -DRUPX_XTENSA_CHIP=esp32 (default, LX6) or esp32s3 (LX7). Espressif's
+# per-chip wrappers (xtensa-<chip>-elf-gcc) select the chip config and its libgcc.
+set(CMAKE_SYSTEM_NAME Generic)
+set(CMAKE_SYSTEM_PROCESSOR xtensa)
+if(NOT RUPX_XTENSA_TOOLCHAIN)
+  set(RUPX_XTENSA_TOOLCHAIN "$ENV{HOME}/.local/rupx-toolchains/xtensa-esp-elf/bin")
+endif()
+set(RUPX_XTENSA_CHIP "esp32" CACHE STRING "esp32 or esp32s3")
+set(_p ${RUPX_XTENSA_TOOLCHAIN}/xtensa-${RUPX_XTENSA_CHIP}-elf-)
+set(CMAKE_C_COMPILER ${_p}gcc)
+set(CMAKE_ASM_COMPILER ${_p}gcc)
+set(CMAKE_AR ${_p}ar)
+set(CMAKE_RANLIB ${_p}ranlib)
+set(CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY)
+set(RUPX_MCU_ARCH xtensa)
+set(_rupx_flags "-mlongcalls -mtext-section-literals")
+set(CMAKE_C_FLAGS_INIT "${_rupx_flags} -ffreestanding -isystem ${CMAKE_CURRENT_LIST_DIR}/mcu-libc -ffunction-sections -fdata-sections")
+set(CMAKE_ASM_FLAGS_INIT "${_rupx_flags}")
+set(CMAKE_EXE_LINKER_FLAGS_INIT "${_rupx_flags} -nostdlib -Wl,--gc-sections")
+set(CMAKE_FIND_ROOT_PATH_MODE_PROGRAM NEVER)
+set(CMAKE_FIND_ROOT_PATH_MODE_LIBRARY ONLY)
+set(CMAKE_FIND_ROOT_PATH_MODE_INCLUDE ONLY)

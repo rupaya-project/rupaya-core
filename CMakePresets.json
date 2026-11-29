@@ -51,6 +51,42 @@
         "CMAKE_BUILD_TYPE": "MinSizeRel",
         "RUPX_MCU": "ON"
       }
+    },
+    {
+      "name": "mcu-m0",
+      "inherits": "mcu",
+      "displayName": "RP2040 / Cortex-M0+",
+      "binaryDir": "${sourceDir}/build-mcu-m0",
+      "cacheVariables": {
+        "RUPX_MCU_CPU": "cortex-m0plus"
+      }
+    },
+    {
+      "name": "mcu-rv32",
+      "inherits": "mcu",
+      "displayName": "32-bit RISC-V (rv32imac)",
+      "binaryDir": "${sourceDir}/build-mcu-rv32",
+      "toolchainFile": "${sourceDir}/cmake/riscv32-elf.cmake"
+    },
+    {
+      "name": "mcu-esp32",
+      "inherits": "mcu",
+      "displayName": "ESP32 (Xtensa LX6)",
+      "binaryDir": "${sourceDir}/build-mcu-esp32",
+      "toolchainFile": "${sourceDir}/cmake/xtensa-esp.cmake",
+      "cacheVariables": {
+        "RUPX_XTENSA_CHIP": "esp32"
+      }
+    },
+    {
+      "name": "mcu-esp32s3",
+      "inherits": "mcu",
+      "displayName": "ESP32-S3 (Xtensa LX7)",
+      "binaryDir": "${sourceDir}/build-mcu-esp32s3",
+      "toolchainFile": "${sourceDir}/cmake/xtensa-esp.cmake",
+      "cacheVariables": {
+        "RUPX_XTENSA_CHIP": "esp32s3"
+      }
     }
   ],
   "buildPresets": [
@@ -73,6 +109,22 @@
     {
       "name": "mcu",
       "configurePreset": "mcu"
+    },
+    {
+      "name": "mcu-m0",
+      "configurePreset": "mcu-m0"
+    },
+    {
+      "name": "mcu-rv32",
+      "configurePreset": "mcu-rv32"
+    },
+    {
+      "name": "mcu-esp32",
+      "configurePreset": "mcu-esp32"
+    },
+    {
+      "name": "mcu-esp32s3",
+      "configurePreset": "mcu-esp32s3"
     }
   ],
   "testPresets": [

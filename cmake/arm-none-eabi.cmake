@@ -5,6 +5,7 @@ set(CMAKE_SYSTEM_PROCESSOR arm)
 set(CMAKE_C_COMPILER arm-none-eabi-gcc)
 set(CMAKE_AR arm-none-eabi-ar)
 set(CMAKE_RANLIB arm-none-eabi-ranlib)
+set(RUPX_MCU_ARCH arm)
 # No OS to link test programs against during compiler checks.
 set(CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY)
 
@@ -17,8 +18,9 @@ else()
   message(FATAL_ERROR "Unsupported RUPX_MCU_CPU: ${RUPX_MCU_CPU}")
 endif()
 
-set(CMAKE_C_FLAGS_INIT "${_rupx_cpu_flags} -ffreestanding -ffunction-sections -fdata-sections")
-set(CMAKE_EXE_LINKER_FLAGS_INIT "-Wl,--gc-sections --specs=nosys.specs")
+set(CMAKE_C_FLAGS_INIT "${_rupx_cpu_flags} -ffreestanding -isystem ${CMAKE_CURRENT_LIST_DIR}/mcu-libc -ffunction-sections -fdata-sections")
+# -nostdlib: the image brings its own five string functions (tests/mcu/libc_min.c), nothing else.
+set(CMAKE_EXE_LINKER_FLAGS_INIT "${_rupx_cpu_flags} -nostdlib -Wl,--gc-sections")
 
 set(CMAKE_FIND_ROOT_PATH_MODE_PROGRAM NEVER)
 set(CMAKE_FIND_ROOT_PATH_MODE_LIBRARY ONLY)

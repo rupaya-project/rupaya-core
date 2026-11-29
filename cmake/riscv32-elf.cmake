@@ -1,0 +1,20 @@
+# Bare-metal 32-bit RISC-V for the RUPX_MCU build (rv32imac/ilp32: ESP32-C3/C6, CH32V, GD32VF103,
+# RP2350's Hazard3). A riscv64 bare-metal GCC with rv32 multilibs: Homebrew's riscv64-elf-gcc or
+# Debian/Ubuntu's riscv64-unknown-elf-gcc.
+set(CMAKE_SYSTEM_NAME Generic)
+set(CMAKE_SYSTEM_PROCESSOR riscv32)
+find_program(_rupx_rv_gcc NAMES riscv64-elf-gcc riscv64-unknown-elf-gcc REQUIRED)
+string(REGEX REPLACE "gcc$" "" _rupx_rv "${_rupx_rv_gcc}")
+set(CMAKE_C_COMPILER ${_rupx_rv}gcc)
+set(CMAKE_ASM_COMPILER ${_rupx_rv}gcc)
+set(CMAKE_AR ${_rupx_rv}ar)
+set(CMAKE_RANLIB ${_rupx_rv}ranlib)
+set(CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY)
+set(RUPX_MCU_ARCH riscv)
+set(_rupx_flags "-march=rv32imac -mabi=ilp32 -mcmodel=medany")
+set(CMAKE_C_FLAGS_INIT "${_rupx_flags} -ffreestanding -isystem ${CMAKE_CURRENT_LIST_DIR}/mcu-libc -ffunction-sections -fdata-sections")
+set(CMAKE_ASM_FLAGS_INIT "${_rupx_flags}")
+set(CMAKE_EXE_LINKER_FLAGS_INIT "${_rupx_flags} -nostdlib -Wl,--gc-sections")
+set(CMAKE_FIND_ROOT_PATH_MODE_PROGRAM NEVER)
+set(CMAKE_FIND_ROOT_PATH_MODE_LIBRARY ONLY)
+set(CMAKE_FIND_ROOT_PATH_MODE_INCLUDE ONLY)

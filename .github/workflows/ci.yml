@@ -44,13 +44,50 @@ jobs:
             "$f" -max_total_time=60 tests/fuzz/corpus/$(basename "$f") || exit 1
           done
 
+  # FR-033 / T106-T110: the device core on 32-bit microcontrollers, every vector run in QEMU.
+  # Images link with -nostdlib against tests/mcu/libc_min.c only, so any malloc/stdio use fails.
   mcu:
     runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { preset: mcu,         image: build-mcu/tests/mcu/rupx-mcu-stm32f405.elf,      tools: arm }
+          - { preset: mcu-m0,      image: build-mcu-m0/tests/mcu/rupx-mcu-stm32f405.elf,   tools: arm } # RP2040 code
+          - { preset: mcu-rv32,    image: build-mcu-rv32/tests/mcu/rupx-mcu-virt.elf,      tools: riscv }
+          - { preset: mcu-esp32,   image: build-mcu-esp32/tests/mcu/rupx-mcu-esp32.elf,    tools: xtensa }
+          - { preset: mcu-esp32s3, image: build-mcu-esp32s3/tests/mcu/rupx-mcu-esp32s3.elf, tools: xtensa }
+    env:
+      ESP_REL: esp-16.2.0_20261109
+      ESP_GCC: xtensa-esp-elf-16.2.0_20261109-x86_64-linux-gnu.tar.xz
+      ESP_GCC_SHA256: 085098d02d56c7b2c8942ccb3c934b610adb57aa5b687e3fc1fc4e26b8f2fe40
+      ESP_QEMU_REL: esp-develop-9.2.2-20261109
+      ESP_QEMU: qemu-xtensa-softmmu-esp_develop_9.2.2_20261109-x86_64-linux-gnu.tar.xz
+      ESP_QEMU_SHA256: fbc3bffa9fa71192847969a627a584aabe2e86d85bed4902a096ff06c2b8a815
     steps:
       - uses: actions/checkout@v4
-      - name: Install ARM toolchain
-        run: sudo apt-get update && sudo apt-get install -y gcc-arm-none-eabi libnewlib-arm-none-eabi
-      - name: Cross-compile crypto/VM/core (Cortex-M4)
-        run: cmake --preset mcu && cmake --build --preset mcu
-      - name: Cross-compile crypto/VM/core (Cortex-M0+)
-        run: cmake --preset mcu -B build-mcu-m0 -DRUPX_MCU_CPU=cortex-m0plus && cmake --build build-mcu-m0
+      - name: Install ARM toolchain and QEMU
+        if: matrix.tools == 'arm'
+        run: sudo apt-get update && sudo apt-get install -y gcc-arm-none-eabi qemu-system-arm
+      - name: Install RISC-V toolchain and QEMU
+        if: matrix.tools == 'riscv'
+        run: sudo apt-get update && sudo apt-get install -y gcc-riscv64-unknown-elf qemu-system-misc
+      - name: Install Espressif toolchain and QEMU (pinned, checksum-verified)
+        if: matrix.tools == 'xtensa'
+        run: |
+          sudo apt-get update && sudo apt-get install -y libsdl2-2.0-0 libslirp0 libpixman-1-0 libgcrypt20
+          mkdir -p "$HOME/esp" && cd "$HOME/esp"
+          curl -sSLfo gcc.tar.xz "https://github.com/espressif/crosstool-NG/releases/download/$ESP_REL/$ESP_GCC"
+          curl -sSLfo qemu.tar.xz "https://github.com/espressif/qemu/releases/download/$ESP_QEMU_REL/$ESP_QEMU"
+          echo "$ESP_GCC_SHA256  gcc.tar.xz" | sha256sum -c -
+          echo "$ESP_QEMU_SHA256  qemu.tar.xz" | sha256sum -c -
+          tar -xJf gcc.tar.xz && tar -xJf qemu.tar.xz
+          echo "RUPX_XTENSA_TOOLCHAIN=$HOME/esp/xtensa-esp-elf/bin" >> "$GITHUB_ENV"
+          echo "ESP_QEMU_DIR=$HOME/esp/qemu/bin" >> "$GITHUB_ENV"
+      - name: Build the device image
+        run: |
+          extra=""
+          [ -n "${RUPX_XTENSA_TOOLCHAIN:-}" ] && extra="-DRUPX_XTENSA_TOOLCHAIN=$RUPX_XTENSA_TOOLCHAIN"
+          cmake --preset ${{ matrix.preset }} $extra && cmake --build --preset ${{ matrix.preset }}
+      - name: Run every vector in QEMU (must print ALL VECTORS PASS)
+        run: tests/mcu/run_qemu.sh ${{ matrix.image }} 600

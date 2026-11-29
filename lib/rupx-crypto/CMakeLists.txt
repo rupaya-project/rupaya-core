@@ -14,6 +14,12 @@ set(SECP256K1_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
 set(SECP256K1_INSTALL OFF CACHE BOOL "" FORCE)
 if(RUPX_MCU)
   set(SECP256K1_ASM OFF CACHE STRING "" FORCE)
+  # Device sizes: an 8 KiB verification table instead of 1 MiB; no signing tables to speak of;
+  # our own two default callbacks instead of libsecp256k1's fprintf + abort.
+  set(SECP256K1_ECMULT_WINDOW_SIZE 8 CACHE STRING "" FORCE)
+  set(SECP256K1_ECMULT_GEN_KB 2 CACHE STRING "" FORCE)
+  set(SECP256K1_USE_EXTERNAL_DEFAULT_CALLBACKS ON CACHE BOOL "" FORCE)
+  set(SECP256K1_ENABLE_MODULE_ECDH OFF CACHE BOOL "" FORCE) # silent payments are host-only
 endif()
 add_subdirectory(${CMAKE_SOURCE_DIR}/vendor/secp256k1 ${CMAKE_BINARY_DIR}/vendor/secp256k1 EXCLUDE_FROM_ALL)
 
