@@ -146,6 +146,176 @@ def sighash_vectors():
     return lines
 
 
+SIGHASH = None  # set in script_vectors
+
+
+def keypair(n):
+    sk = (int.from_bytes(h(1000 + n), "big") % (R.SECP_N - 1) + 1).to_bytes(32, "big")
+    return sk, R.xonly_pubkey(sk)
+
+
+def sign(sk):
+    return R.schnorr_sign(SIGHASH, sk, bytes(32))
+
+
+def script_vectors():
+    """§3: returns {group: lines}. Each vector runs the Python VM to get its expected result."""
+    global SIGHASH
+    SIGHASH = h(500)
+    A = R.assemble
+    groups = {g: [f"# script/{g}: name | varint(locktime) varint(sequence) sighash[32] witness | 01 or ERR (SPEC.md §3)"]
+              for g in ("push", "flow", "stack", "compare", "arith", "crypto", "time")}
+
+    def vec(group, name, items, script, locktime=0, sequence=0, expect=None):
+        witness = list(items) + [script]
+        wser = R.ser_witness(witness)
+        inp = R.varint_encode(locktime) + R.varint_encode(sequence) + SIGHASH + wser
+        try:
+            R.vm_run(SIGHASH, locktime, sequence, witness, len(wser))
+            result = "01"
+        except R.Invalid as e:
+            result = "ERR:" + e.code
+        if expect is not None:
+            assert result == expect, f"{group}/{name}: reference gave {result}, intended {expect}"
+        groups[group].append(f"{name} | {inp.hex()} | {result}")
+
+    one = b"\x01"
+    # push
+    vec("push", "push1_true", [], A(one), expect="01")
+    vec("push", "op0_false", [], A("0"), expect="ERR:EVAL_FALSE")
+    vec("push", "op1negate_true", [], A("1NEGATE"), expect="01")
+    vec("push", "op16", [], A("16"), expect="01")
+    vec("push", "pushdata1", [], bytes([0x4C, 2]) + b"\x00\x01", expect="01")
+    vec("push", "pushdata2", [], bytes([0x4D, 3, 0]) + b"\x00\x00\x01", expect="01")
+    vec("push", "push_520", [], A(bytes(519) + one), expect="01")
+    vec("push", "push_521", [], A(bytes(520) + one), expect="ERR:PUSH_SIZE")
+    vec("push", "truncated_push", [], bytes([0x05, 1, 2]), expect="ERR:TRUNCATED")
+    vec("push", "truncated_pushdata2_len", [], bytes([0x4D, 1]), expect="ERR:TRUNCATED")
+    vec("push", "witness_item_521", [bytes(521)], A("DROP", "1"), expect="ERR:PUSH_SIZE")
+    vec("push", "witness_item_true", [one], b"", expect="01")
+    vec("push", "empty_script_empty_stack", [], b"", expect="ERR:CLEANSTACK")
+    # flow
+    vec("flow", "if_true", [one], A("IF", "1", "ELSE", "0", "ENDIF"), expect="01")
+    vec("flow", "if_false", [b""], A("IF", "0", "ELSE", "1", "ENDIF"), expect="01")
+    vec("flow", "notif", [b""], A("NOTIF", "1", "ENDIF"), expect="01")
+    vec("flow", "nested", [one, one], A("IF", "IF", "1", "ELSE", "0", "ENDIF", "ELSE", "0", "ENDIF"), expect="01")
+    vec("flow", "else_in_skipped_outer", [b""], A("IF", "0", "IF", "ELSE", "0", "ENDIF", "ELSE", "1", "ENDIF"), expect="01")
+    vec("flow", "minimalif_2", [b"\x02"], A("IF", "1", "ENDIF"), expect="ERR:MINIMALIF")
+    vec("flow", "minimalif_0x00", [b"\x00"], A("IF", "1", "ENDIF"), expect="ERR:MINIMALIF")
+    vec("flow", "endif_without_if", [], A("1", "ENDIF"), expect="ERR:UNBALANCED_IF")
+    vec("flow", "else_without_if", [], A("1", "ELSE"), expect="ERR:UNBALANCED_IF")
+    vec("flow", "if_without_endif", [one], A("IF", "1"), expect="ERR:UNBALANCED_IF")
+    vec("flow", "verify_false", [], A("0", "VERIFY", "1"), expect="ERR:VERIFY")
+    vec("flow", "verify_true", [], A("1", "VERIFY", "1"), expect="01")
+    vec("flow", "return", [], A("1", "RETURN"), expect="ERR:RETURN")
+    vec("flow", "return_in_skipped_branch", [b""], A("IF", "RETURN", "ENDIF", "1"), expect="01")
+    vec("flow", "bad_opcode_in_skipped_branch", [b""], A("IF", 0xFF, "ENDIF", "1"), expect="ERR:BAD_OPCODE")
+    vec("flow", "bad_opcode_0x50", [], A(0x50, "1"), expect="ERR:BAD_OPCODE")
+    vec("flow", "op_success_anywhere", [], A("0", "RETURN", 0xC0), expect="01")
+    vec("flow", "op_success_beats_bad_opcode", [], A(0xFF, 0xFE), expect="01")
+    vec("flow", "truncated_beats_op_success", [], bytes([0xC0, 0x05, 1]), expect="ERR:TRUNCATED")
+    vec("flow", "if_depth_32", [], A(*(["1", "IF"] * 32), "1", *(["ENDIF"] * 32)), expect="01")
+    vec("flow", "if_depth_33", [], A(*(["1", "IF"] * 33), "1", *(["ENDIF"] * 33)), expect="ERR:IF_DEPTH")
+    # stack
+    vec("stack", "dup_equal", [b"x"], A("DUP", "EQUAL"), expect="01")
+    vec("stack", "drop", [one, b"junk"], A("DROP"), expect="01")
+    vec("stack", "nip", [one, b""], A("NIP", "NOT"), expect="01")
+    vec("stack", "over", [b"a", b"b"], A("OVER", "PUSH1", b"a"[0], "EQUALVERIFY", "DROP", "DROP", "1"), expect="01")
+    vec("stack", "pick", [b"a", b"b", b"c"], A("2", "PICK", b"a", "EQUALVERIFY", "DROP", "DROP", "DROP", "1"), expect="01")
+    vec("stack", "pick_out_of_range", [b"a"], A("1", "PICK"), expect="ERR:STACK_UNDERFLOW")
+    vec("stack", "pick_negative", [b"a"], A("1NEGATE", "PICK"), expect="ERR:STACK_UNDERFLOW")
+    vec("stack", "rot", [b"a", b"b", b"c"], A("ROT", b"a", "EQUALVERIFY", "DROP", "DROP", "1"), expect="01")
+    vec("stack", "swap", [b"a", b"b"], A("SWAP", b"a", "EQUALVERIFY", "DROP", "1"), expect="01")
+    vec("stack", "size", [b"abc"], A("SIZE", "3", "EQUALVERIFY", "DROP", "1"), expect="01")
+    vec("stack", "depth", [b"a", b"b"], A("DEPTH", "2", "EQUALVERIFY", "DROP", "DROP", "1"), expect="01")
+    vec("stack", "altstack", [b"a"], A("TOALTSTACK", "1", "FROMALTSTACK", "DROP"), expect="01")
+    vec("stack", "fromalt_empty", [], A("FROMALTSTACK"), expect="ERR:STACK_UNDERFLOW")
+    vec("stack", "drop_empty", [], A("DROP"), expect="ERR:STACK_UNDERFLOW")
+    vec("stack", "cleanstack_two_items", [], A("1", "1"), expect="ERR:CLEANSTACK")
+    vec("stack", "stack_1000", [one], A(*(["DUP"] * 999), *(["DROP"] * 999)), expect="01")
+    vec("stack", "stack_1001", [one], A(*(["DUP"] * 1000)), expect="ERR:STACK_SIZE")
+    vec("stack", "alt_counts_toward_limit", [one], A(*(["DUP", "TOALTSTACK"] * 999), "DUP"), expect="ERR:STACK_SIZE")
+    # compare
+    vec("compare", "equal_false", [], A(b"a", b"b", "EQUAL", "NOT"), expect="01")
+    vec("compare", "equalverify_fail", [], A(b"a", b"b", "EQUALVERIFY", "1"), expect="ERR:EQUALVERIFY")
+    vec("compare", "numequal", [], A("5", "5", "NUMEQUAL"), expect="01")
+    vec("compare", "numequalverify_fail", [], A("5", "6", "NUMEQUALVERIFY", "1"), expect="ERR:NUMEQUALVERIFY")
+    vec("compare", "lessthan", [], A("2", "3", "LESSTHAN"), expect="01")
+    vec("compare", "greaterthan_false", [], A("2", "3", "GREATERTHAN", "NOT"), expect="01")
+    vec("compare", "within_low_inclusive", [], A("2", "2", "5", "WITHIN"), expect="01")
+    vec("compare", "within_high_exclusive", [], A("5", "2", "5", "WITHIN", "NOT"), expect="01")
+    vec("compare", "min_max", [], A("3", "7", "MIN", "3", "NUMEQUALVERIFY", "3", "7", "MAX", "7", "NUMEQUAL"), expect="01")
+    vec("compare", "boolandor", [], A("1", "0", "BOOLAND", "NOT", "1", "0", "BOOLOR", "BOOLAND"), expect="01")
+    vec("compare", "0notequal", [], A("16", "0NOTEQUAL"), expect="01")
+    vec("compare", "negative_zero_is_false", [b"\x80"], A("NOT"), expect="ERR:NUM_ENCODING")
+    vec("compare", "negative_zero_truth_false", [b"\x80"], b"", expect="ERR:EVAL_FALSE")
+    vec("compare", "trailing_zero_truth_false", [b"\x00\x00"], b"", expect="ERR:EVAL_FALSE")
+    # arith
+    vec("arith", "add", [], A("2", "3", "ADD", "5", "NUMEQUAL"), expect="01")
+    vec("arith", "sub_negative", [], A("2", "3", "SUB", "1NEGATE", "NUMEQUAL"), expect="01")
+    mx = R.num_encode(R.NUM_MAX)
+    vec("arith", "add_max_overflow", [], A(mx, "1", "ADD"), expect="ERR:NUM_OVERFLOW")
+    vec("arith", "sub_min_overflow", [], A(R.num_encode(-R.NUM_MAX), "1", "SUB"), expect="ERR:NUM_OVERFLOW")
+    vec("arith", "max_value_ok", [], A(mx, "0", "ADD", mx, "NUMEQUAL"), expect="01")
+    vec("arith", "nonminimal_number", [], A(b"\x01\x00", "1", "ADD"), expect="ERR:NUM_ENCODING")
+    vec("arith", "nine_byte_number", [], A(bytes(8) + one, "1", "ADD"), expect="ERR:NUM_ENCODING")
+    vec("arith", "needed_sign_byte_ok", [], A(b"\x80\x00", "1", "SUB", b"\x7f", "NUMEQUAL"), expect="01")
+    # crypto
+    vec("crypto", "sha256", [b"abc"], A("SHA256", R.sha256(b"abc"), "EQUAL"), expect="01")
+    vec("crypto", "hash256", [b"abc"], A("HASH256", R.sha256d(b"abc"), "EQUAL"), expect="01")
+    sk1, pk1 = keypair(1)
+    sk2, pk2 = keypair(2)
+    sk3, pk3 = keypair(3)
+    vec("crypto", "checksig_valid", [sign(sk1)], A(pk1, "CHECKSIG"), expect="01")
+    vec("crypto", "checksig_empty_sig", [b""], A(pk1, "CHECKSIG"), expect="ERR:EVAL_FALSE")
+    vec("crypto", "checksig_wrong_key", [sign(sk2)], A(pk1, "CHECKSIG"), expect="ERR:INVALID_SIG")
+    vec("crypto", "checksig_65_byte_sig", [sign(sk1) + b"\x00"], A(pk1, "CHECKSIG"), expect="ERR:INVALID_SIG")
+    vec("crypto", "checksig_33_byte_key", [sign(sk1)], A(b"\x02" + pk1, "CHECKSIG"), expect="ERR:BAD_PUBKEY")
+    vec("crypto", "checksigverify_empty", [b""], A(pk1, "CHECKSIGVERIFY", "1"), expect="ERR:CHECKSIGVERIFY")
+    vec("crypto", "checksigverify_valid", [sign(sk1)], A(pk1, "CHECKSIGVERIFY", "1"), expect="01")
+    multi = A(pk1, "CHECKSIG", pk2, "CHECKSIGADD", pk3, "CHECKSIGADD", "2", "NUMEQUAL")
+    vec("crypto", "multisig_2of3_keys12", [b"", sign(sk2), sign(sk1)], multi, expect="01")
+    vec("crypto", "multisig_2of3_keys13", [sign(sk3), b"", sign(sk1)], multi, expect="01")
+    vec("crypto", "multisig_2of3_only1", [b"", b"", sign(sk1)], multi, expect="ERR:EVAL_FALSE")
+    keys = [keypair(10 + i) for i in range(15)]
+    big = [keys[0][1], "CHECKSIG"]
+    for _, pk in keys[1:]:
+        big += [pk, "CHECKSIGADD"]
+    big += ["1", "NUMEQUAL"]
+    # 1-of-15 with one signer: 1 check at 50 + 14 empty at 1 fits the budget (analysis finding C1).
+    vec("crypto", "multisig_1of15_one_signer", [b""] * 14 + [sign(keys[0][0])], A(*big), expect="01")
+    # Re-checking one signature: each check adds 34 script bytes (+34 budget) but costs 51,
+    # so a cheap witness cannot buy unbounded verification work.
+    recheck = ["DUP"] * 9 + [pk1, "CHECKSIGVERIFY"] * 9 + [pk1, "CHECKSIG"]
+    vec("crypto", "budget_exceeded", [sign(sk1)], A(*recheck), expect="ERR:BUDGET")
+    vec("crypto", "budget_ok_two_checks", [sign(sk1)], A("DUP", pk1, "CHECKSIGVERIFY", pk1, "CHECKSIG"), expect="01")
+    # time
+    vec("time", "cltv_height_ok", [], A(R.num_encode(100), "CHECKLOCKTIMEVERIFY"), locktime=100, expect="01")
+    vec("time", "cltv_height_too_early", [], A(R.num_encode(101), "CHECKLOCKTIMEVERIFY"), locktime=100, expect="ERR:LOCKTIME")
+    vec("time", "cltv_type_mismatch", [], A(R.num_encode(100), "CHECKLOCKTIMEVERIFY"), locktime=1_900_000_000, expect="ERR:LOCKTIME")
+    vec("time", "cltv_time_ok", [], A(R.num_encode(1_800_000_000), "CHECKLOCKTIMEVERIFY"), locktime=1_900_000_000, expect="01")
+    vec("time", "cltv_negative", [], A("1NEGATE", "CHECKLOCKTIMEVERIFY"), locktime=100, expect="ERR:LOCKTIME")
+    vec("time", "cltv_empty_stack", [], A("CHECKLOCKTIMEVERIFY"), expect="ERR:STACK_UNDERFLOW")
+    vec("time", "csv_blocks_ok", [], A(R.num_encode(144), "CHECKSEQUENCEVERIFY"), sequence=144, expect="01")
+    vec("time", "csv_blocks_too_few", [], A(R.num_encode(145), "CHECKSEQUENCEVERIFY"), sequence=144, expect="ERR:SEQUENCE")
+    vec("time", "csv_unit_mismatch", [], A(R.num_encode(10), "CHECKSEQUENCEVERIFY"), sequence=(1 << 22) | 10, expect="ERR:SEQUENCE")
+    vec("time", "csv_time_ok", [], A(R.num_encode((1 << 22) | 10), "CHECKSEQUENCEVERIFY"), sequence=(1 << 22) | 20, expect="01")
+    vec("time", "csv_seq_disabled", [], A(R.num_encode(10), "CHECKSEQUENCEVERIFY"), sequence=(1 << 31) | 10, expect="ERR:SEQUENCE")
+    vec("time", "csv_arg_disabled_flag", [], A(R.num_encode(1 << 31), "CHECKSEQUENCEVERIFY"), sequence=0, expect="01")
+    vec("time", "csv_negative", [], A("1NEGATE", "CHECKSEQUENCEVERIFY"), sequence=0, expect="ERR:SEQUENCE")
+    # Inheritance template (data-model.md): owner any time; heirs 2-of-2 after N blocks.
+    owner_sk, owner = keypair(20)
+    h1_sk, h1 = keypair(21)
+    h2_sk, h2 = keypair(22)
+    N = R.num_encode(4320)  # ~6 days at 2-minute blocks
+    inherit = A("IF", owner, "CHECKSIG", "ELSE", N, "CHECKSEQUENCEVERIFY", "DROP",
+                h1, "CHECKSIG", h2, "CHECKSIGADD", "2", "NUMEQUAL", "ENDIF")
+    vec("time", "inheritance_owner", [sign(owner_sk), one], inherit, sequence=0, expect="01")
+    vec("time", "inheritance_heirs_after", [sign(h2_sk), sign(h1_sk), b""], inherit, sequence=4320, expect="01")
+    vec("time", "inheritance_heirs_too_early", [sign(h2_sk), sign(h1_sk), b""], inherit, sequence=4319, expect="ERR:SEQUENCE")
+    return groups
+
+
 def write(directory, name, lines):
     with open(os.path.join(directory, name), "w") as f:
         f.write(HEADER + "\n".join(lines) + "\n")
@@ -156,6 +326,8 @@ def main(directory):
     write(directory, "hash.hex", hash_vectors())
     write(directory, "tx.hex", tx_vectors())
     write(directory, "sighash.hex", sighash_vectors())
+    for group, lines in script_vectors().items():
+        write(directory, f"script_{group}.hex", lines)
 
 
 if __name__ == "__main__":

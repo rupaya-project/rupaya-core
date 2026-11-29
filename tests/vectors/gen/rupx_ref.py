@@ -193,3 +193,377 @@ def sighash(tx, spent, index):
     """§2.6: spent = list of (amount, type, payload), one per input."""
     m = bytes([0]) + ser_base(tx) + b"".join(ser_output(o) for o in spent) + varint_encode(index)
     return tagged_hash("RUPX/sig", m)
+
+
+# §1.5 BIP340 (pure Python, written from the BIP; independent of libsecp256k1)
+SECP_P = 2**256 - 2**32 - 977
+SECP_N = 0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEBAAEDCE6AF48A03BBFD25E8CD0364141
+SECP_G = (0x79BE667EF9DCBBAC55A06295CE870B07029BFCDB2DCE28D959F2815B16F81798,
+          0x483ADA7726A3C4655DA4FBFC0E1108A8FD17B448A68554199C47D08FFB10D4B8)
+assert (SECP_G[1] ** 2 - SECP_G[0] ** 3 - 7) % SECP_P == 0, "G not on curve"
+
+
+def _point_add(a, b):
+    if a is None:
+        return b
+    if b is None:
+        return a
+    if a[0] == b[0] and a[1] != b[1]:
+        return None
+    if a == b:
+        lam = 3 * a[0] * a[0] * pow(2 * a[1], SECP_P - 2, SECP_P) % SECP_P
+    else:
+        lam = (b[1] - a[1]) * pow(b[0] - a[0], SECP_P - 2, SECP_P) % SECP_P
+    x = (lam * lam - a[0] - b[0]) % SECP_P
+    return (x, (lam * (a[0] - x) - a[1]) % SECP_P)
+
+
+def _point_mul(pt, k):
+    r = None
+    while k:
+        if k & 1:
+            r = _point_add(r, pt)
+        pt = _point_add(pt, pt)
+        k >>= 1
+    return r
+
+
+def _lift_x(x):
+    if x >= SECP_P:
+        return None
+    y_sq = (pow(x, 3, SECP_P) + 7) % SECP_P
+    y = pow(y_sq, (SECP_P + 1) // 4, SECP_P)
+    if pow(y, 2, SECP_P) != y_sq:
+        return None
+    return (x, y if y % 2 == 0 else SECP_P - y)
+
+
+def _b32(x):
+    return x.to_bytes(32, "big")
+
+
+def xonly_pubkey(seckey):
+    return _b32(_point_mul(SECP_G, int.from_bytes(seckey, "big"))[0])
+
+
+def schnorr_sign(msg, seckey, aux):
+    d0 = int.from_bytes(seckey, "big")
+    if not 1 <= d0 < SECP_N:
+        raise ValueError("bad seckey")
+    P = _point_mul(SECP_G, d0)
+    d = d0 if P[1] % 2 == 0 else SECP_N - d0
+    t = bytes(a ^ b for a, b in zip(_b32(d), tagged_hash("BIP0340/aux", aux)))
+    k0 = int.from_bytes(tagged_hash("BIP0340/nonce", t + _b32(P[0]) + msg), "big") % SECP_N
+    if k0 == 0:
+        raise ValueError("k0 = 0")
+    R = _point_mul(SECP_G, k0)
+    k = k0 if R[1] % 2 == 0 else SECP_N - k0
+    e = int.from_bytes(tagged_hash("BIP0340/challenge", _b32(R[0]) + _b32(P[0]) + msg), "big") % SECP_N
+    return _b32(R[0]) + _b32((k + e * d) % SECP_N)
+
+
+def schnorr_verify(msg, pubkey, sig):
+    if len(pubkey) != 32 or len(sig) != 64 or len(msg) != 32:
+        return False
+    P = _lift_x(int.from_bytes(pubkey, "big"))
+    r, s = int.from_bytes(sig[:32], "big"), int.from_bytes(sig[32:], "big")
+    if P is None or r >= SECP_P or s >= SECP_N:
+        return False
+    e = int.from_bytes(tagged_hash("BIP0340/challenge", sig[:32] + pubkey + msg), "big") % SECP_N
+    R = _point_add(_point_mul(SECP_G, s), _point_mul(P, SECP_N - e))
+    return R is not None and R[1] % 2 == 0 and R[0] == r
+
+
+# §3 Script VM
+MAX_SCRIPT = 10_000
+MAX_PUSH = 520
+MAX_STACK = 1000
+MAX_IF_DEPTH = 32
+LOCKTIME_THRESHOLD = 500_000_000
+NUM_MAX = 2**63 - 1
+
+OP_NAMES = {
+    0x00: "0", 0x4c: "PUSHDATA1", 0x4d: "PUSHDATA2", 0x4f: "1NEGATE",
+    0x63: "IF", 0x64: "NOTIF", 0x67: "ELSE", 0x68: "ENDIF", 0x69: "VERIFY", 0x6a: "RETURN",
+    0x6b: "TOALTSTACK", 0x6c: "FROMALTSTACK", 0x74: "DEPTH", 0x75: "DROP", 0x76: "DUP",
+    0x77: "NIP", 0x78: "OVER", 0x79: "PICK", 0x7b: "ROT", 0x7c: "SWAP", 0x82: "SIZE",
+    0x87: "EQUAL", 0x88: "EQUALVERIFY", 0x91: "NOT", 0x92: "0NOTEQUAL", 0x93: "ADD", 0x94: "SUB",
+    0x9a: "BOOLAND", 0x9b: "BOOLOR", 0x9c: "NUMEQUAL", 0x9d: "NUMEQUALVERIFY",
+    0x9f: "LESSTHAN", 0xa0: "GREATERTHAN", 0xa3: "MIN", 0xa4: "MAX", 0xa5: "WITHIN",
+    0xa8: "SHA256", 0xaa: "HASH256", 0xac: "CHECKSIG", 0xad: "CHECKSIGVERIFY", 0xba: "CHECKSIGADD",
+    0xb1: "CHECKLOCKTIMEVERIFY", 0xb2: "CHECKSEQUENCEVERIFY",
+}
+for _i in range(1, 0x4c):
+    OP_NAMES[_i] = "PUSH%d" % _i
+for _i in range(1, 17):
+    OP_NAMES[0x50 + _i] = str(_i)
+OPS = {v: k for k, v in OP_NAMES.items()}
+SIG_OPS = (0xac, 0xad, 0xba)
+
+
+def num_encode(n):
+    if n == 0:
+        return b""
+    neg, m = n < 0, abs(n)
+    out = bytearray()
+    while m:
+        out.append(m & 0xFF)
+        m >>= 8
+    if out[-1] & 0x80:
+        out.append(0x80 if neg else 0x00)
+    elif neg:
+        out[-1] |= 0x80
+    return bytes(out)
+
+
+def num_decode(b):
+    if len(b) > 8:
+        raise Invalid("NUM_ENCODING")
+    if not b:
+        return 0
+    if b[-1] & 0x7F == 0 and (len(b) == 1 or not b[-2] & 0x80):
+        raise Invalid("NUM_ENCODING")
+    v = int.from_bytes(b, "little")
+    if b[-1] & 0x80:
+        return -(v & ~(0x80 << (8 * (len(b) - 1))))
+    return v
+
+
+def cast_bool(b):
+    for i, c in enumerate(b):
+        if c != 0:
+            return not (i == len(b) - 1 and c == 0x80)
+    return False
+
+
+def decode_script(script):
+    """§3.3 step 1: list of (opcode, push data or None)."""
+    ops, i = [], 0
+    while i < len(script):
+        op = script[i]
+        i += 1
+        if 0x01 <= op <= 0x4b:
+            n = op
+        elif op == 0x4c:
+            if i + 1 > len(script):
+                raise Invalid("TRUNCATED")
+            n, i = script[i], i + 1
+        elif op == 0x4d:
+            if i + 2 > len(script):
+                raise Invalid("TRUNCATED")
+            n, i = int.from_bytes(script[i:i + 2], "little"), i + 2
+        else:
+            ops.append((op, None))
+            continue
+        if i + n > len(script):
+            raise Invalid("TRUNCATED")
+        if n > MAX_PUSH:
+            raise Invalid("PUSH_SIZE")
+        ops.append((op, script[i:i + n]))
+        i += n
+    return ops
+
+
+def vm_run(sighash, locktime, sequence, witness_items, witness_len):
+    """§3. Returns True or raises Invalid. witness_items includes the script last."""
+    if not witness_items:
+        raise Invalid("SCRIPT_SIZE")
+    script = witness_items[-1]
+    if len(script) > MAX_SCRIPT:
+        raise Invalid("SCRIPT_SIZE")
+    ops = decode_script(script)
+    if any(0xC0 <= op <= 0xFE for op, _ in ops):
+        return True
+    if any(op not in OP_NAMES for op, _ in ops):
+        raise Invalid("BAD_OPCODE")
+    stack = list(witness_items[:-1])
+    if any(len(x) > MAX_PUSH for x in stack):
+        raise Invalid("PUSH_SIZE")
+    if len(stack) > MAX_STACK:
+        raise Invalid("STACK_SIZE")
+    alt, cond = [], []
+    budget = 50 + witness_len
+
+    def pop(s=stack):
+        if not s:
+            raise Invalid("STACK_UNDERFLOW")
+        return s.pop()
+
+    def popn():
+        return num_decode(pop())
+
+    def pushn(n):
+        if not -NUM_MAX <= n <= NUM_MAX:
+            raise Invalid("NUM_OVERFLOW")
+        stack.append(num_encode(n))
+
+    def check_sig(sig, pk):
+        if len(pk) != 32:
+            raise Invalid("BAD_PUBKEY")
+        if not sig:
+            return False
+        if len(sig) != 64 or not schnorr_verify(sighash, pk, sig):
+            raise Invalid("INVALID_SIG")
+        return True
+
+    for op, data in ops:
+        executing = all(cond)
+        if not executing and op not in (0x63, 0x64, 0x67, 0x68):
+            continue
+        if executing:
+            cost = 1
+            if op in SIG_OPS:
+                # The signature is below pk (and below n for CHECKSIGADD).
+                depth = 3 if op == 0xBA else 2
+                cost = 50 if len(stack) >= depth and stack[-depth] else 1
+            budget -= cost
+            if budget < 0:
+                raise Invalid("BUDGET")
+        if op in (0x63, 0x64):
+            if executing:
+                v = pop()
+                if v not in (b"", b"\x01"):
+                    raise Invalid("MINIMALIF")
+                b = v == b"\x01"
+                cond.append(b if op == 0x63 else not b)
+            else:
+                cond.append(False)
+            if len(cond) > MAX_IF_DEPTH:
+                raise Invalid("IF_DEPTH")
+            continue
+        if op == 0x67:
+            if not cond:
+                raise Invalid("UNBALANCED_IF")
+            # Only toggle if every outer branch is executing (Bitcoin semantics).
+            if all(cond[:-1]):
+                cond[-1] = not cond[-1]
+            continue
+        if op == 0x68:
+            if not cond:
+                raise Invalid("UNBALANCED_IF")
+            cond.pop()
+            continue
+        if data is not None:
+            stack.append(data)
+        elif op == 0x00:
+            stack.append(b"")
+        elif op == 0x4F:
+            pushn(-1)
+        elif 0x51 <= op <= 0x60:
+            pushn(op - 0x50)
+        elif op == 0x69:
+            if not cast_bool(pop()):
+                raise Invalid("VERIFY")
+        elif op == 0x6A:
+            raise Invalid("RETURN")
+        elif op == 0x6B:
+            alt.append(pop())
+        elif op == 0x6C:
+            stack.append(pop(alt))
+        elif op == 0x74:
+            pushn(len(stack))
+        elif op == 0x75:
+            pop()
+        elif op == 0x76:
+            x = pop(); stack += [x, x]
+        elif op == 0x77:
+            b, a = pop(), pop(); stack.append(b)
+        elif op == 0x78:
+            b, a = pop(), pop(); stack += [a, b, a]
+        elif op == 0x79:
+            n = popn()
+            if n < 0 or n >= len(stack):
+                raise Invalid("STACK_UNDERFLOW")
+            stack.append(stack[-1 - n])
+        elif op == 0x7B:
+            c, b, a = pop(), pop(), pop(); stack += [b, c, a]
+        elif op == 0x7C:
+            b, a = pop(), pop(); stack += [b, a]
+        elif op == 0x82:
+            x = pop(); stack.append(x); pushn(len(x))
+        elif op in (0x87, 0x88):
+            b, a = pop(), pop()
+            if op == 0x88:
+                if a != b:
+                    raise Invalid("EQUALVERIFY")
+            else:
+                stack.append(b"\x01" if a == b else b"")
+        elif op in (0x91, 0x92):
+            n = popn(); pushn(int(n == 0) if op == 0x91 else int(n != 0))
+        elif op in (0x93, 0x94, 0x9A, 0x9B, 0x9C, 0x9D, 0x9F, 0xA0, 0xA3, 0xA4):
+            b, a = popn(), popn()
+            r = {0x93: a + b, 0x94: a - b, 0x9A: int(a != 0 and b != 0), 0x9B: int(a != 0 or b != 0),
+                 0x9C: int(a == b), 0x9D: int(a == b), 0x9F: int(a < b), 0xA0: int(a > b),
+                 0xA3: min(a, b), 0xA4: max(a, b)}[op]
+            if op == 0x9D:
+                if not r:
+                    raise Invalid("NUMEQUALVERIFY")
+            else:
+                pushn(r)
+        elif op == 0xA5:
+            mx, mn, x = popn(), popn(), popn(); pushn(int(mn <= x < mx))
+        elif op == 0xA8:
+            stack.append(sha256(pop()))
+        elif op == 0xAA:
+            stack.append(sha256d(pop()))
+        elif op in (0xAC, 0xAD):
+            pk, sig = pop(), pop()
+            ok = check_sig(sig, pk)
+            if op == 0xAD:
+                if not ok:
+                    raise Invalid("CHECKSIGVERIFY")
+            else:
+                stack.append(b"\x01" if ok else b"")
+        elif op == 0xBA:
+            pk, n, sig = pop(), popn(), pop()
+            pushn(n + 1 if check_sig(sig, pk) else n)
+        elif op == 0xB1:
+            if not stack:
+                raise Invalid("STACK_UNDERFLOW")
+            t = num_decode(stack[-1])
+            same = (t < LOCKTIME_THRESHOLD) == (locktime < LOCKTIME_THRESHOLD)
+            if t < 0 or not same or t > locktime:
+                raise Invalid("LOCKTIME")
+        elif op == 0xB2:
+            if not stack:
+                raise Invalid("STACK_UNDERFLOW")
+            n = num_decode(stack[-1])
+            if n < 0:
+                raise Invalid("SEQUENCE")
+            if not n & (1 << 31):
+                if sequence & (1 << 31) or (n ^ sequence) & (1 << 22) or (sequence & 0xFFFF) < (n & 0xFFFF):
+                    raise Invalid("SEQUENCE")
+        if len(stack) + len(alt) > MAX_STACK:
+            raise Invalid("STACK_SIZE")
+        if any(len(x) > MAX_PUSH for x in stack[-1:]):
+            raise Invalid("PUSH_SIZE")
+    if cond:
+        raise Invalid("UNBALANCED_IF")
+    if len(stack) != 1:
+        raise Invalid("CLEANSTACK")
+    if not cast_bool(stack[0]):
+        raise Invalid("EVAL_FALSE")
+    return True
+
+
+def assemble(*parts):
+    """Build a script: ints are opcodes (use OPS['NAME']), bytes are minimal pushes."""
+    out = bytearray()
+    for p in parts:
+        if isinstance(p, int):
+            out.append(p)
+        elif isinstance(p, str):
+            out.append(OPS[p])
+        else:
+            n = len(p)
+            if n <= 0x4B:
+                out += bytes([n]) + p
+            elif n <= 0xFF:
+                out += bytes([0x4C, n]) + p
+            else:
+                out += bytes([0x4D]) + n.to_bytes(2, "little") + p
+    return bytes(out)
+
+
+def ser_witness(items):
+    return varint_encode(len(items)) + b"".join(varint_encode(len(x)) + x for x in items)

@@ -157,9 +157,132 @@ Vectors: `tests/vectors/tx.hex` (parse, txid, wtxid), `tests/vectors/sighash.hex
 
 ## §3 Script VM
 
-_To be written in T017._ Opcodes, costs, limits, success conditions.
+The VM runs once per `PAY_SCRIPT` input. It has no loops or jumps, so every script finishes in
+time bounded by its length. It cannot read the chain, the clock, other outputs, randomness or
+any outside data, and nothing in it can create coins.
 
-Vectors: `tests/vectors/script_*.hex`
+### §3.1 Context
+
+The VM receives only: the input's `sighash_i` (§2.6), the transaction's `locktime`, the input's
+`sequence`, and the input's witness (§2.1). The last witness item is the **script**; the others
+form the initial stack, in order, so the second-to-last item is on top. A witness with no items
+has no script and is `SCRIPT_SIZE`.
+
+### §3.2 Limits
+
+| Limit | Value | Error |
+|---|---|---|
+| Script size | ≤ 10,000 bytes | `SCRIPT_SIZE` |
+| Any stack item (initial or pushed) | ≤ 520 bytes | `PUSH_SIZE` |
+| Stack + alt-stack items | ≤ 1,000 after every opcode | `STACK_SIZE` |
+| IF nesting | ≤ 32 | `IF_DEPTH` |
+| Budget | 50 + byte length of the input's serialized witness | `BUDGET` |
+
+Each **executed** opcode costs 1, except a signature check (`CHECKSIG`, `CHECKSIGVERIFY`,
+`CHECKSIGADD`) costs 50 with a non-empty signature and 1 with an empty one. Opcodes skipped in
+an unexecuted IF branch cost nothing.
+
+### §3.3 Pre-scan
+
+Before execution, in this order:
+
+1. Script size is checked (§3.2), then the whole script is decoded from start to end into
+   opcodes and push data. A push that runs past the end of the script is `TRUNCATED`; a push
+   longer than 520 bytes is `PUSH_SIZE`.
+2. If any opcode is in `0xc0`–`0xfe` (`OP_SUCCESSx`), the input is valid immediately, whatever
+   else the script contains. This reserves those opcodes for future soft forks.
+3. Any opcode not listed in §3.5 (including `0xff`) is `BAD_OPCODE`, even in a branch that would
+   not run.
+4. Each initial stack item is checked against the 520-byte limit (`PUSH_SIZE`) and the item
+   count against the stack limit (`STACK_SIZE`).
+
+### §3.4 Values
+
+- **Numbers** are little-endian sign-magnitude, at most 8 bytes, minimally encoded: the empty
+  item is 0; the last byte's high bit is the sign; there is no trailing `0x00` (or `0x80`)
+  byte unless it is needed to hold the sign bit. Range: −(2⁶³−1) … 2⁶³−1. An item consumed as
+  a number that breaks these rules is `NUM_ENCODING`; a result outside the range is
+  `NUM_OVERFLOW`.
+- **Truth** (for `VERIFY`, `NOTIF`/`IF` excluded, and the final result): an item is false if
+  every byte is `0x00`, except that the last byte may be `0x80`; otherwise true.
+- `IF`/`NOTIF` require exactly the empty item (false) or `0x01` (true), else `MINIMALIF`.
+
+### §3.5 Opcodes
+
+Pops and pushes refer to the main stack; "top" is the last item. Popping from an empty stack is
+`STACK_UNDERFLOW`.
+
+| Hex | Name | Effect |
+|---|---|---|
+| `00` | `OP_0` | push empty |
+| `01`–`4b` | push n | push the next n bytes |
+| `4c` | `OP_PUSHDATA1` | next u8 = n; push the next n bytes |
+| `4d` | `OP_PUSHDATA2` | next u16 = n; push the next n bytes |
+| `4f` | `OP_1NEGATE` | push −1 |
+| `51`–`60` | `OP_1`…`OP_16` | push 1…16 |
+| `63` | `OP_IF` | pop; run the branch if true |
+| `64` | `OP_NOTIF` | pop; run the branch if false |
+| `67` | `OP_ELSE` | toggle the innermost branch (no IF open: `UNBALANCED_IF`) |
+| `68` | `OP_ENDIF` | close the innermost branch (no IF open: `UNBALANCED_IF`) |
+| `69` | `OP_VERIFY` | pop; false → `VERIFY` |
+| `6a` | `OP_RETURN` | fail with `RETURN` |
+| `6b` | `OP_TOALTSTACK` | pop; push to alt-stack |
+| `6c` | `OP_FROMALTSTACK` | pop alt-stack (empty: `STACK_UNDERFLOW`); push |
+| `74` | `OP_DEPTH` | push the number of main-stack items |
+| `75` | `OP_DROP` | pop |
+| `76` | `OP_DUP` | push a copy of top |
+| `77` | `OP_NIP` | remove the second-from-top |
+| `78` | `OP_OVER` | push a copy of second-from-top |
+| `79` | `OP_PICK` | pop n; push a copy of the item n below the new top (n < 0 or ≥ depth: `STACK_UNDERFLOW`) |
+| `7b` | `OP_ROT` | move the third-from-top to the top |
+| `7c` | `OP_SWAP` | swap the top two |
+| `82` | `OP_SIZE` | push the byte length of top (top stays) |
+| `87` | `OP_EQUAL` | pop b, a; push 1 if bytewise equal else empty |
+| `88` | `OP_EQUALVERIFY` | `EQUAL` then `VERIFY` (fails with `EQUALVERIFY`) |
+| `91` | `OP_NOT` | pop n; push 1 if n = 0 else 0 |
+| `92` | `OP_0NOTEQUAL` | pop n; push 0 if n = 0 else 1 |
+| `93` | `OP_ADD` | pop b, a; push a + b |
+| `94` | `OP_SUB` | pop b, a; push a − b |
+| `9a` | `OP_BOOLAND` | pop b, a; push 1 if both ≠ 0 else 0 |
+| `9b` | `OP_BOOLOR` | pop b, a; push 1 if either ≠ 0 else 0 |
+| `9c` | `OP_NUMEQUAL` | pop b, a; push 1 if a = b else 0 |
+| `9d` | `OP_NUMEQUALVERIFY` | `NUMEQUAL` then `VERIFY` (fails with `NUMEQUALVERIFY`) |
+| `9f` | `OP_LESSTHAN` | pop b, a; push 1 if a < b else 0 |
+| `a0` | `OP_GREATERTHAN` | pop b, a; push 1 if a > b else 0 |
+| `a3` | `OP_MIN` | pop b, a; push the smaller |
+| `a4` | `OP_MAX` | pop b, a; push the larger |
+| `a5` | `OP_WITHIN` | pop max, min, x; push 1 if min ≤ x < max else 0 |
+| `a8` | `OP_SHA256` | pop x; push SHA256(x) |
+| `aa` | `OP_HASH256` | pop x; push SHA256d(x) |
+| `ac` | `OP_CHECKSIG` | pop pk, sig; see below; push 1 or empty |
+| `ad` | `OP_CHECKSIGVERIFY` | pop pk, sig; see below; empty sig → `CHECKSIGVERIFY` |
+| `ba` | `OP_CHECKSIGADD` | pop pk, n, sig; see below; push n + 1 if signed, else n |
+| `b1` | `OP_CHECKLOCKTIMEVERIFY` | see below; top stays |
+| `b2` | `OP_CHECKSEQUENCEVERIFY` | see below; top stays |
+
+Number results push their minimal encoding (0 is the empty item).
+
+**Signature checks.** `pk` MUST be 32 bytes (`BAD_PUBKEY`). An empty `sig` means "not signed".
+A non-empty `sig` MUST be a 64-byte BIP340 signature valid for `pk` and `sighash_i`, otherwise
+the script fails with `INVALID_SIG` (an invalid signature never just pushes false).
+
+**`CHECKLOCKTIMEVERIFY`.** Top is a number `t` (not popped). Fails with `LOCKTIME` unless
+`t ≥ 0`, `t` and the transaction's `locktime` are both heights (< 500,000,000) or both times,
+and `t ≤ locktime`. With §2.5 this proves the chain has passed `t`.
+
+**`CHECKSEQUENCEVERIFY`.** Top is a number `n` (not popped). If `n < 0`: `SEQUENCE`. If bit 31
+of `n` is set: no effect. Otherwise fails with `SEQUENCE` unless the input's `sequence` has
+bit 31 clear, the same bit 22 (unit) as `n`, and `sequence & 0xffff ≥ n & 0xffff`. With §2.4
+this proves the spent output is at least that old.
+
+### §3.6 Result
+
+After the last opcode: an open IF is `UNBALANCED_IF`; the main stack MUST hold exactly one item
+(`CLEANSTACK`) and it MUST be true (`EVAL_FALSE`).
+
+Vectors: `tests/vectors/script_{push,flow,stack,compare,arith,crypto,time}.hex`. Input layout:
+`varint(locktime) || varint(sequence) || sighash[32] || witness` (the §2.1 per-input witness,
+script last); expected `01` (valid) or `ERR:<code>`.
 
 ## §4 Blocks
 

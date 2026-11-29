@@ -62,7 +62,7 @@ change (constitution, Development Workflow & Quality Gates).
 
 - [X] T015 Write `SPEC.md` §1 (LEB128 varint, max 10 bytes, "MUST be minimal (non-minimal ⇒ invalid)"; BIP340-style tagged hashes) and `tests/vectors/encoding.hex`
 - [X] T016 Write `SPEC.md` §2 transaction format, txid/wtxid, BIP68-style relative-lock `sequence` encoding, sighash (`SIGHASH_ALL` only in v1; commits spent amounts and output types) per `contracts/wire-format.md`, plus `tests/vectors/tx.hex` and `tests/vectors/sighash.hex`
-- [ ] T017 Write `SPEC.md` §3 Script VM per `contracts/vm-opcodes.md`, plus one vector file per opcode group `tests/vectors/script_{push,flow,stack,compare,arith,crypto,time}.hex`
+- [X] T017 Write `SPEC.md` §3 Script VM per `contracts/vm-opcodes.md`, plus one vector file per opcode group `tests/vectors/script_{push,flow,stack,compare,arith,crypto,time}.hex`
 - [ ] T018 Write `SPEC.md` §4 block header (88 B core + pow field), RFC 6962-style tagged Merkle tree, block hash, plus `tests/vectors/block.hex` and `tests/vectors/merkle.hex`
 - [ ] T019 Write `SPEC.md` §5 issuance (R-1), LWMA-1 (R-3), standalone RandomX seed schedule (R-2), most-work chain selection, plus `tests/vectors/subsidy.hex` and `tests/vectors/lwma.hex`
 - [ ] T020 Write `SPEC.md` §6 envelope (`magic[4] | type u8 | length varint | payload | checksum[4]`, max payload 2 MiB) and network magics/ports, plus `tests/vectors/envelope.hex`
@@ -78,9 +78,9 @@ change (constitution, Development Workflow & Quality Gates).
 
 ### Script VM (tests first)
 
-- [ ] T027 Write failing tests `tests/unit/test_vm.c` running all `tests/vectors/script_*.hex`
-- [ ] T028 Implement checked minimally-encoded signed 64-bit numbers in `lib/rupx-vm/num.c` ("≤ 8 bytes; any overflow … ⇒ failure")
-- [ ] T029 Implement interpreter `lib/rupx-vm/vm.c` with limits "script ≤ 10,000 B; push ≤ 520 B; stack + alt-stack ≤ 1,000 items; IF depth ≤ 32; budget = 50 + witness_bytes units per input", `OP_SUCCESSx` for `0xc0–0xfe`, caller-supplied memory only
+- [X] T027 Write failing tests `tests/unit/test_vm.c` running all `tests/vectors/script_*.hex`
+- [X] T028 Implement checked minimally-encoded signed 64-bit numbers in `lib/rupx-vm/num.c` ("≤ 8 bytes; any overflow … ⇒ failure")
+- [X] T029 Implement interpreter `lib/rupx-vm/vm.c` with limits "script ≤ 10,000 B; push ≤ 520 B; stack + alt-stack ≤ 1,000 items; IF depth ≤ 32; budget = 50 + witness_bytes units per input", `OP_SUCCESSx` for `0xc0–0xfe`, caller-supplied memory only
 
 ### Consensus core (tests first)
 
