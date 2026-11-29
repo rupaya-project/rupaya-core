@@ -13,6 +13,25 @@ typedef enum {
     /* §1.5 signatures */
     RUPX_ERR_INVALID_SIG,
     RUPX_ERR_INVALID_KEY,
+    /* §2 transactions */
+    RUPX_ERR_TRAILING_DATA,
+    RUPX_ERR_TX_TOO_LARGE,
+    RUPX_ERR_NO_INPUTS,
+    RUPX_ERR_NO_OUTPUTS,
+    RUPX_ERR_TOO_MANY,
+    RUPX_ERR_RANGE,
+    RUPX_ERR_AMOUNT_RANGE,
+    RUPX_ERR_NULL_DATA_AMOUNT,
+    RUPX_ERR_OUTPUT_TYPE,
+    RUPX_ERR_COINBASE_FORM,
+    RUPX_ERR_SCRIPT_HASH,
+    RUPX_ERR_MISSING_INPUT,
+    RUPX_ERR_DUPLICATE_INPUT,
+    RUPX_ERR_IMMATURE,
+    RUPX_ERR_OUTPUTS_EXCEED_INPUTS,
+    RUPX_ERR_LOCKED,
+    /* Implementation limit (not a consensus rule): caller-supplied arrays too small. */
+    RUPX_ERR_CAPACITY,
     RUPX_ERR_COUNT_ /* keep last */
 } rupx_err;
 

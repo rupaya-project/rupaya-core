@@ -20,3 +20,5 @@ Thumbs.db
 crash-*
 leak-*
 timeout-*
+__pycache__/
+*.pyc

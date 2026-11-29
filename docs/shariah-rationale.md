@@ -46,3 +46,11 @@ allocation or sale.
 | §1.3 Byte strings: every length bounded by its context | No gharar | `lib/rupx-crypto/encoding.c` | `tests/unit/test_encoding.c` |
 | §1.4 Hashes: SHA-256, SHA-256d, domain-separated tagged hashes | No gharar (data in one context cannot be passed off as another) | `lib/rupx-crypto/hash.c`, `sha256_vendor.c` | `tests/vectors/hash.hex`, `tests/unit/test_hash.c` |
 | §1.5 Signatures: BIP340 Schnorr, exact verification | No gharar (ownership is provable by anyone) | `lib/rupx-crypto/schnorr.c` | `tests/vectors/bip340.hex`, `tests/unit/test_schnorr.c` |
+| §2.1 Amounts never exceed total supply (10¹⁶ paisa) | No gharar; coins created only by work (no output can claim more than can exist) | `lib/rupx-core/tx.c` | `tests/vectors/tx.hex` (`amount_over_supply`) |
+| §2.1 `NULL_DATA` outputs carry 0 coins and are unspendable | No gharar (no hidden value) | `lib/rupx-core/tx.c` | `tests/vectors/tx.hex` (`null_data_*`) |
+| §2.1 Unknown output types rejected | No gharar (every output has a defined meaning) | `lib/rupx-core/tx.c` | `tests/vectors/tx.hex` (`unknown_output_type`) |
+| §2.2 Coinbase form: one input, height as index, bounded extra nonce | Coins created only by work (only the block's miner creates coins, once per block) | `lib/rupx-core/tx.c` | `tests/vectors/tx.hex` (`coinbase_*`) |
+| §2.3 txid excludes signatures | No gharar (a payment's identity cannot be altered after signing) | `lib/rupx-core/tx.c` | `tests/unit/test_tx.c` (`test_txid_ignores_signature`) |
+| §2.4–§2.5 Time locks compare against block height and median time only | No maysir (no external data or chance; locks are deterministic) | `lib/rupx-core/tx_validate.c` (T035) | `tests/unit/test_tx_validate.c` (T034) |
+| §2.6 Signature commits to every spent amount | No gharar (the signer knows exactly what is spent and the fee paid) | `lib/rupx-core/sighash.c` | `tests/vectors/sighash.hex` (`spent_amount_committed`) |
+| §2.8 Outputs never exceed inputs; sums overflow-checked | No riba; coins created only by work (a transaction cannot create value) | `lib/rupx-core/tx_validate.c` (T035) | `tests/unit/test_tx_validate.c` (T034) |

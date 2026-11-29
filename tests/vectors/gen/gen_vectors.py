@@ -59,6 +59,93 @@ def hash_vectors():
     return lines
 
 
+def h(n):
+    """Deterministic 32-byte filler."""
+    return R.sha256(b"rupx-vector-%d" % n)
+
+
+def base_tx():
+    return {"version": 1,
+            "inputs": [(h(1), 0, 0xFFFFFFFF)],
+            "outputs": [(1_000_000, R.PAY_KEY, h(2)), (2_500, R.PAY_SCRIPT, h(3))],
+            "locktime": 0,
+            "witnesses": [[bytes(64)]]}
+
+
+def tx_vectors():
+    lines = ["# tx parse: name | full serialization | txid || wtxid, or ERR:<code> (SPEC.md §2.1-§2.3)"]
+
+    def ok(name, tx):
+        raw = R.ser_full(tx)
+        parsed = R.parse_tx(raw)
+        assert R.ser_full(parsed) == raw
+        lines.append(f"{name} | {raw.hex()} | {(R.txid(parsed) + R.wtxid(parsed)).hex()}")
+
+    def bad(name, raw):
+        try:
+            R.parse_tx(raw)
+            raise AssertionError(name + " unexpectedly valid")
+        except R.Invalid as e:
+            lines.append(f"{name} | {raw.hex()} | ERR:{e.code}")
+
+    t = base_tx()
+    ok("standard_1in_2out", t)
+    t2 = base_tx(); t2["witnesses"] = [[bytes([0xAB]) * 64]]
+    ok("same_tx_other_signature", t2)  # same txid, different wtxid
+    ok("null_data", dict(base_tx(), outputs=[(0, R.NULL_DATA, b"rupaya"), (5, R.PAY_KEY, h(4))]))
+    ok("null_data_80", dict(base_tx(), outputs=[(0, R.NULL_DATA, bytes(80))]))
+    ok("max_amount", dict(base_tx(), outputs=[(R.MAX_SUPPLY, R.PAY_KEY, h(5))]))
+    ok("multi_input", dict(base_tx(), inputs=[(h(6), 1, 10), (h(7), 300, 0x400010)],
+                            witnesses=[[bytes(64)], [b"\x01", b"script"]]))
+    ok("locktime_time", dict(base_tx(), locktime=1_900_000_000, version=7))
+    ok("coinbase", dict(base_tx(), inputs=[(R.ZERO32, 12345, 0)], witnesses=[[b"extranonce"]]))
+    ok("coinbase_no_witness", dict(base_tx(), inputs=[(R.ZERO32, 0, 0)], witnesses=[[]]))
+
+    raw = R.ser_full(base_tx())
+    bad("trailing_byte", raw + b"\x00")
+    bad("truncated", raw[:-1])
+    bad("no_inputs", R.varint_encode(1) + R.varint_encode(0))
+    bad("no_outputs", R.ser_full(dict(base_tx(), outputs=[]))[:R.ser_base(dict(base_tx(), outputs=[])).__len__()] + b"\x01\x40" + bytes(64))
+    bad("amount_over_supply", R.ser_full(dict(base_tx(), outputs=[(R.MAX_SUPPLY + 1, R.PAY_KEY, h(5))])))
+    bad("null_data_nonzero", R.ser_full(dict(base_tx(), outputs=[(1, R.NULL_DATA, b"x")])))
+    bad("null_data_81", R.ser_full(dict(base_tx(), outputs=[(0, R.NULL_DATA, bytes(81))])))
+    bad("unknown_output_type", R.ser_full(dict(base_tx(), outputs=[(1, 3, h(5))])))
+    bad("prev_index_range", R.ser_full(dict(base_tx(), inputs=[(h(1), 2**32, 0)])))
+    bad("sequence_range", R.ser_full(dict(base_tx(), inputs=[(h(1), 0, 2**32)])))
+    bad("nonminimal_version", b"\x81\x00" + raw[1:])
+    bad("coinbase_two_inputs", R.ser_full(dict(base_tx(), inputs=[(R.ZERO32, 1, 0), (h(1), 0, 0)],
+                                                witnesses=[[], []])))
+    bad("coinbase_nonzero_sequence", R.ser_full(dict(base_tx(), inputs=[(R.ZERO32, 1, 1)], witnesses=[[]])))
+    bad("coinbase_big_extranonce", R.ser_full(dict(base_tx(), inputs=[(R.ZERO32, 1, 0)], witnesses=[[bytes(101)]])))
+    bad("zero_prev_in_second_input", R.ser_full(dict(base_tx(), inputs=[(h(1), 0, 0), (R.ZERO32, 0, 0)],
+                                                      witnesses=[[], []])))
+    bad("witness_item_too_long", R.ser_full(dict(base_tx(), witnesses=[[bytes(10_001)]])))
+    bad("too_many_witness_items", R.ser_full(dict(base_tx(), witnesses=[[b""] * 101])))
+    return lines
+
+
+def sighash_vectors():
+    lines = ["# sighash: name | varint(len tx) tx || { amount type payload } per input || varint(i) | 32 bytes (SPEC.md §2.6)"]
+    t = dict(base_tx(), inputs=[(h(6), 1, 10), (h(7), 300, 0xFFFFFFFF)], witnesses=[[bytes(64)], [bytes(64)]])
+    spent = [(5_000_000, R.PAY_KEY, h(8)), (7, R.PAY_SCRIPT, h(9))]
+    raw = R.ser_full(t)
+    for i in range(2):
+        inp = R.varint_encode(len(raw)) + raw + b"".join(R.ser_output(o) for o in spent) + R.varint_encode(i)
+        lines.append(f"two_inputs_index_{i} | {inp.hex()} | {R.sighash(t, spent, i).hex()}")
+    # Changing only a signature must not change the sighash.
+    t2 = dict(t, witnesses=[[bytes([1]) * 64], [bytes([2]) * 64]])
+    raw2 = R.ser_full(t2)
+    inp = R.varint_encode(len(raw2)) + raw2 + b"".join(R.ser_output(o) for o in spent) + R.varint_encode(0)
+    assert R.sighash(t2, spent, 0) == R.sighash(t, spent, 0)
+    lines.append(f"signature_independent | {inp.hex()} | {R.sighash(t2, spent, 0).hex()}")
+    # Changing a spent amount must change it (offline fee verification).
+    spent2 = [(5_000_001, R.PAY_KEY, h(8)), spent[1]]
+    inp = R.varint_encode(len(raw)) + raw + b"".join(R.ser_output(o) for o in spent2) + R.varint_encode(0)
+    assert R.sighash(t, spent2, 0) != R.sighash(t, spent, 0)
+    lines.append(f"spent_amount_committed | {inp.hex()} | {R.sighash(t, spent2, 0).hex()}")
+    return lines
+
+
 def write(directory, name, lines):
     with open(os.path.join(directory, name), "w") as f:
         f.write(HEADER + "\n".join(lines) + "\n")
@@ -67,6 +154,8 @@ def write(directory, name, lines):
 def main(directory):
     write(directory, "encoding.hex", encoding_vectors())
     write(directory, "hash.hex", hash_vectors())
+    write(directory, "tx.hex", tx_vectors())
+    write(directory, "sighash.hex", sighash_vectors())
 
 
 if __name__ == "__main__":

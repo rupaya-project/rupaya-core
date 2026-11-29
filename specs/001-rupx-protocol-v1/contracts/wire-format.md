@@ -45,10 +45,10 @@ locktime varint
 | Part | Bytes |
 |---|---|
 | version, n_in, n_out, locktime | 4 |
-| input (32 + 1 + 1) | 34 |
+| input (32 + index 1 + sequence 1) | 34 |
 | outputs 2 × (amount ≤ 9 + type 1 + key 32) | ≤ 84 |
 | witness (n_items 1 + len 1 + sig 64) | 66 |
-| **Total** | **≤ 188** |
+| **Total** | **≤ 188** (190 with a 5-byte sequence; wallets use sequence 0) |
 
 Envelope overhead 10 B ⇒ ≤ 198 B: one QR (version ≤ 10, 8-bit, ECC-M) and 2 concatenated
 binary SMS (2 × 134 B).

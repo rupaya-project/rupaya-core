@@ -61,7 +61,7 @@ Each SPEC.md task below MUST also add its rules to `docs/shariah-rationale.md` i
 change (constitution, Development Workflow & Quality Gates).
 
 - [X] T015 Write `SPEC.md` §1 (LEB128 varint, max 10 bytes, "MUST be minimal (non-minimal ⇒ invalid)"; BIP340-style tagged hashes) and `tests/vectors/encoding.hex`
-- [ ] T016 Write `SPEC.md` §2 transaction format, txid/wtxid, BIP68-style relative-lock `sequence` encoding, sighash (`SIGHASH_ALL` only in v1; commits spent amounts and output types) per `contracts/wire-format.md`, plus `tests/vectors/tx.hex` and `tests/vectors/sighash.hex`
+- [X] T016 Write `SPEC.md` §2 transaction format, txid/wtxid, BIP68-style relative-lock `sequence` encoding, sighash (`SIGHASH_ALL` only in v1; commits spent amounts and output types) per `contracts/wire-format.md`, plus `tests/vectors/tx.hex` and `tests/vectors/sighash.hex`
 - [ ] T017 Write `SPEC.md` §3 Script VM per `contracts/vm-opcodes.md`, plus one vector file per opcode group `tests/vectors/script_{push,flow,stack,compare,arith,crypto,time}.hex`
 - [ ] T018 Write `SPEC.md` §4 block header (88 B core + pow field), RFC 6962-style tagged Merkle tree, block hash, plus `tests/vectors/block.hex` and `tests/vectors/merkle.hex`
 - [ ] T019 Write `SPEC.md` §5 issuance (R-1), LWMA-1 (R-3), standalone RandomX seed schedule (R-2), most-work chain selection, plus `tests/vectors/subsidy.hex` and `tests/vectors/lwma.hex`
@@ -84,10 +84,10 @@ change (constitution, Development Workflow & Quality Gates).
 
 ### Consensus core (tests first)
 
-- [ ] T030 [P] Write failing tests `tests/unit/test_tx.c` (parse/serialize round-trip, txid, wtxid, rejection of non-minimal varints and trailing bytes)
-- [ ] T031 Implement `lib/rupx-core/tx.c` parse/serialize/txid/wtxid; output types `0x00 PAY_KEY` (32 B), `0x01 PAY_SCRIPT` (32 B), `0x02 NULL_DATA` (≤ 80 B, amount must be 0)
-- [ ] T032 [P] Write failing tests `tests/unit/test_sighash.c` against `tests/vectors/sighash.hex`
-- [ ] T033 Implement `lib/rupx-core/sighash.c`
+- [X] T030 [P] Write failing tests `tests/unit/test_tx.c` (parse/serialize round-trip, txid, wtxid, rejection of non-minimal varints and trailing bytes)
+- [X] T031 Implement `lib/rupx-core/tx.c` parse/serialize/txid/wtxid; output types `0x00 PAY_KEY` (32 B), `0x01 PAY_SCRIPT` (32 B), `0x02 NULL_DATA` (≤ 80 B, amount must be 0)
+- [X] T032 [P] Write failing tests `tests/unit/test_sighash.c` against `tests/vectors/sighash.hex`
+- [X] T033 Implement `lib/rupx-core/sighash.c`
 - [ ] T034 [P] Write failing tests `tests/unit/test_tx_validate.c` (duplicate inputs, Σinputs ≥ Σoutputs, amount range 0…10¹⁶ with overflow checks, coinbase maturity 180 blocks, locktime/sequence rules)
 - [ ] T035 Implement `lib/rupx-core/tx_validate.c` with a caller-supplied UTXO lookup interface `lib/rupx-core/include/rupx/utxo_view.h` (no I/O in core)
 - [ ] T036 [P] Write failing tests `tests/unit/test_block.c` (header encoding, Merkle root, wtxid commitment in coinbase `NULL_DATA`, block ≤ 1,000,000 bytes, coinbase height)
