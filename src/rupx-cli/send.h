@@ -1,0 +1,26 @@
+/* Coin selection, silent-payment outputs and signing (T068). */
+#ifndef RUPX_SEND_H
+#define RUPX_SEND_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+#include "wallet.h"
+
+#define RUPX_DEFAULT_FEERATE 20 /* paisa/byte; relay floor is 10 */
+#define RUPX_DUST 1000          /* change below this goes to the fee */
+#define RUPX_MAX_SEND_INPUTS 64 /* silent-payment input limit (rupx_sp_tweak) */
+
+typedef struct {
+    uint8_t B_scan[33], B_spend[33];
+    uint64_t amount;
+} rupx_recipient;
+
+/* Build and sign a payment at the next block height (tip + 1). On success the inputs are
+ * PENDING, a SIGNED_OFFLINE history entry holds the raw tx, and *raw points into it. */
+int rupx_wallet_send(rupx_wallet *w, const rupx_recipient *to, size_t n_to, uint64_t fee_rate, uint32_t tip,
+                     const uint8_t **raw, size_t *raw_len, uint8_t txid[32], uint64_t *fee_out);
+
+uint64_t rupx_wallet_balance(const rupx_wallet *w, uint32_t tip, uint64_t *spendable, uint64_t *pending);
+
+#endif

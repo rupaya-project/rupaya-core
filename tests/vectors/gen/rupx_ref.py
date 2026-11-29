@@ -900,3 +900,112 @@ def sp_receive(b_scan, b_spend, tweak, B_spend, output_keys):
             return found
         found.append((k, x, _b32((int.from_bytes(b_spend, "big") + t) % SECP_N)))
         k += 1
+
+
+# §9.1 Wallet keys and addresses
+import hmac as _hmac
+
+BECH32M_CONST = 0x2BC830A3
+CHARSET = "qpzry9x8gf2tvdw0s3jn54khce6mua7l"
+HRP = {"mainnet": "rupx", "testnet": "trupx", "regtest": "rrupx"}
+
+
+def _polymod(values):
+    gen = [0x3B6A57B2, 0x26508E6D, 0x1EA119FA, 0x3D4233DD, 0x2A1462B3]
+    chk = 1
+    for v in values:
+        b = chk >> 25
+        chk = (chk & 0x1FFFFFF) << 5 ^ v
+        for i in range(5):
+            chk ^= gen[i] if (b >> i) & 1 else 0
+    return chk
+
+
+def _hrp_expand(hrp):
+    return [ord(c) >> 5 for c in hrp] + [0] + [ord(c) & 31 for c in hrp]
+
+
+def bech32m_encode(hrp, data5):
+    poly = _polymod(_hrp_expand(hrp) + data5 + [0] * 6) ^ BECH32M_CONST
+    return hrp + "1" + "".join(CHARSET[d] for d in data5 + [(poly >> 5 * (5 - i)) & 31 for i in range(6)])
+
+
+def bech32m_decode(s, max_len=1023):
+    """Returns (hrp, data5) or raises Invalid."""
+    if len(s) > max_len or any(ord(c) < 33 or ord(c) > 126 for c in s) or (s.lower() != s and s.upper() != s):
+        raise Invalid("BAD_ADDRESS")
+    s = s.lower()
+    pos = s.rfind("1")
+    if pos < 1 or pos + 7 > len(s):
+        raise Invalid("BAD_ADDRESS")
+    hrp, data = s[:pos], s[pos + 1:]
+    if any(c not in CHARSET for c in data):
+        raise Invalid("BAD_ADDRESS")
+    d = [CHARSET.index(c) for c in data]
+    if _polymod(_hrp_expand(hrp) + d) != BECH32M_CONST:
+        raise Invalid("BAD_ADDRESS")
+    return hrp, d[:-6]
+
+
+def convertbits(data, frm, to, pad=True):
+    acc = bits = 0
+    out = []
+    for v in data:
+        acc = (acc << frm) | v
+        bits += frm
+        while bits >= to:
+            bits -= to
+            out.append((acc >> bits) & ((1 << to) - 1))
+    if pad and bits:
+        out.append((acc << (to - bits)) & ((1 << to) - 1))
+    elif not pad and (bits >= frm or (acc << (to - bits)) & ((1 << to) - 1)):
+        raise Invalid("BAD_ADDRESS")
+    return out
+
+
+def sp_address(net, B_scan33, B_spend33):
+    return bech32m_encode(HRP[net], convertbits(b"\x00" + B_scan33 + B_spend33, 8, 5))
+
+
+def bip32_master(seed):
+    I = _hmac.new(b"Bitcoin seed", seed, hashlib.sha512).digest()
+    return I[:32], I[32:]
+
+
+def bip32_hardened(k, c, index):
+    I = _hmac.new(c, b"\x00" + k + (index | 0x80000000).to_bytes(4, "big"), hashlib.sha512).digest()
+    il = int.from_bytes(I[:32], "big")
+    child = (il + int.from_bytes(k, "big")) % SECP_N
+    assert il < SECP_N and child != 0
+    return _b32(child), I[32:]
+
+
+def derive(seed, path):
+    k, c = bip32_master(seed)
+    for i in path:
+        k, c = bip32_hardened(k, c, i)
+    return k
+
+
+COIN_TYPE = 7865
+PATH_SPEND = [352, COIN_TYPE, 0, 0, 0]
+PATH_SCAN = [352, COIN_TYPE, 0, 1, 0]
+PATH_MINING = [352, COIN_TYPE, 0, 2, 0]
+
+
+def bip39_wordlist(vendor_c):
+    """English wordlist from vendored trezor-crypto bip39_english.c (data, not code)."""
+    import re as _re
+    words = _re.findall(r'"([a-z]+)"', open(vendor_c).read())
+    assert len(words) == 2048
+    return words
+
+
+def bip39_mnemonic(entropy, words):
+    bits = int.from_bytes(entropy, "big") << (len(entropy) // 4) | (sha256(entropy)[0] >> (8 - len(entropy) // 4))
+    n = (len(entropy) * 8 + len(entropy) // 4) // 11
+    return " ".join(words[(bits >> (11 * (n - 1 - i))) & 2047] for i in range(n))
+
+
+def bip39_seed(mnemonic, passphrase=""):
+    return hashlib.pbkdf2_hmac("sha512", mnemonic.encode(), ("mnemonic" + passphrase).encode(), 2048)

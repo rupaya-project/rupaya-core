@@ -78,6 +78,11 @@ typedef enum {
     RUPX_ERR_MEMPOOL_FULL,
     /* §9 silent payments (wallet protocol) */
     RUPX_ERR_SP_NOT_ELIGIBLE,
+    /* Wallet */
+    RUPX_ERR_BAD_ADDRESS,
+    RUPX_ERR_BAD_MNEMONIC,
+    RUPX_ERR_BAD_PASSPHRASE,
+    RUPX_ERR_INSUFFICIENT_FUNDS,
     /* Implementation limit (not a consensus rule): caller-supplied arrays too small. */
     RUPX_ERR_CAPACITY,
     RUPX_ERR_COUNT_ /* keep last */

@@ -1,6 +1,9 @@
 /* rupx-cli: talk to a local rupxd over its RPC socket.
  *   rupx-cli [-regtest|-testnet] [-datadir=DIR] [-rpc=SOCKET] <method> [args...]
  *   rupx-cli ... generate <n> <payout x-only pubkey hex>   (mines n blocks; regtest/testnet)
+ *   rupx-cli ... wallet create|restore "<24 words>" [birth]|address|mineaddress|sync|balance|history|coins
+ *   rupx-cli ... send <address> <amount RUPX> [fee_rate] [--offline]
+ * The wallet file is <datadir>/wallet.dat; its passphrase comes from RUPX_WALLET_PASSPHRASE or a prompt.
  * Prints the node's JSON reply. */
 #define _POSIX_C_SOURCE 200809L
 #include <stdio.h>
@@ -84,6 +87,17 @@ int main(int argc, char **argv) {
             snprintf(datadir, sizeof datadir, "%s/.rupaya/%s", home ? home : ".", net);
         }
         snprintf(rpc_path, sizeof rpc_path, "%s/rpc.sock", datadir);
+    }
+    if (strcmp(argv[i], "wallet") == 0 || strcmp(argv[i], "send") == 0) {
+        char wpath[700];
+        rupx_net n = strcmp(net, "testnet") == 0 ? RUPX_NET_TESTNET : RUPX_NET_REGTEST;
+        if (!datadir[0]) {
+            const char *home = getenv("HOME");
+            snprintf(datadir, sizeof datadir, "%s/.rupaya/%s", home ? home : ".", net);
+        }
+        snprintf(wpath, sizeof wpath, "%s/wallet.dat", datadir);
+        return argv[i][0] == 'w' ? rupx_cli_wallet(n, wpath, argc - i - 1, argv + i + 1)
+                                 : rupx_cli_send(n, wpath, argc - i - 1, argv + i + 1);
     }
     if (strcmp(argv[i], "generate") == 0) {
         if (argc - i != 3) {

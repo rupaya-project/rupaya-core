@@ -1,0 +1,176 @@
+#include "send.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "memzero.h"
+#include "rupx/error.h"
+#include "rupx/schnorr.h"
+#include "rupx/silentpay.h"
+#include "rupx/tx.h"
+#include "rupx/tx_validate.h"
+
+static int mature(const rupx_wcoin *c, uint32_t tip) {
+    return !c->is_coinbase || (uint64_t)c->height + RUPX_COINBASE_MATURITY <= (uint64_t)tip + 1;
+}
+
+uint64_t rupx_wallet_balance(const rupx_wallet *w, uint32_t tip, uint64_t *spendable, uint64_t *pending) {
+    uint64_t total = 0;
+    size_t i;
+    *spendable = *pending = 0;
+    for (i = 0; i < w->n_coins; i++) {
+        const rupx_wcoin *c = &w->coins[i];
+        if (c->state == RUPX_COIN_UNSPENT) {
+            total += c->amount;
+            if (mature(c, tip)) *spendable += c->amount;
+        } else if (c->state == RUPX_COIN_PENDING) {
+            *pending += c->amount;
+        }
+    }
+    return total;
+}
+
+/* Upper bound on the serialized size (5-byte sequences, 9-byte amounts): the fee never undershoots. */
+static uint64_t size_bound(size_t n_in, size_t n_out) {
+    return 1 + 1 + n_in * (32 + 5 + 5) + 1 + n_out * (9 + 1 + 32) + 1 + n_in * (1 + 1 + 64);
+}
+
+static int coin_secret(const rupx_wallet *w, const rupx_wcoin *c, uint8_t d[32]) {
+    if (c->kind == RUPX_COIN_MINING) {
+        memcpy(d, w->keys.mining, 32);
+        return RUPX_OK;
+    }
+    return rupx_sp_spend_key(w->keys.spend, c->tweak, d);
+}
+
+static int random32(uint8_t out[32]) {
+    FILE *f = fopen("/dev/urandom", "rb");
+    size_t n = f ? fread(out, 1, 32, f) : 0;
+    if (f) fclose(f);
+    return n == 32;
+}
+
+int rupx_wallet_send(rupx_wallet *w, const rupx_recipient *to, size_t n_to, uint64_t fee_rate, uint32_t tip,
+                     const uint8_t **raw, size_t *raw_len, uint8_t txid[32], uint64_t *fee_out) {
+    rupx_wcoin *sel[RUPX_MAX_SEND_INPUTS];
+    rupx_recipient outs[17];
+    uint8_t secrets[RUPX_MAX_SEND_INPUTS][32], ops[RUPX_MAX_SEND_INPUTS][36], keys[RUPX_MAX_SEND_INPUTS][32];
+    uint8_t ih[32], tweak[33], *buf = NULL;
+    uint64_t total_out = 0, total_in = 0, fee = 0;
+    size_t n_sel = 0, n_out, i, j, cap;
+    rupx_writer wr;
+    rupx_whist *h;
+    int err = RUPX_OK;
+
+    if (n_to == 0 || n_to > 16) return RUPX_ERR_RANGE;
+    for (i = 0; i < n_to; i++) {
+        if (to[i].amount == 0 || to[i].amount > RUPX_MAX_SUPPLY) return RUPX_ERR_AMOUNT_RANGE;
+        total_out += to[i].amount;
+    }
+    /* Largest mature unspent coins first, until amount + fee (with change) is covered. */
+    while (n_sel < RUPX_MAX_SEND_INPUTS) {
+        rupx_wcoin *best = NULL;
+        for (i = 0; i < w->n_coins; i++) {
+            rupx_wcoin *c = &w->coins[i];
+            int taken = 0;
+            for (j = 0; j < n_sel; j++) taken |= sel[j] == c;
+            if (!taken && c->state == RUPX_COIN_UNSPENT && mature(c, tip) && (!best || c->amount > best->amount)) best = c;
+        }
+        if (!best) break;
+        sel[n_sel++] = best;
+        total_in += best->amount;
+        fee = fee_rate * size_bound(n_sel, n_to + 1);
+        if (total_in >= total_out + fee) break;
+    }
+    if (total_in < total_out + fee) return RUPX_ERR_INSUFFICIENT_FUNDS;
+
+    memcpy(outs, to, n_to * sizeof *to);
+    n_out = n_to;
+    if (total_in - total_out - fee >= RUPX_DUST) { /* change to our own silent-payment address */
+        memcpy(outs[n_out].B_scan, w->keys.B_scan, 33);
+        memcpy(outs[n_out].B_spend, w->keys.B_spend, 33);
+        outs[n_out++].amount = total_in - total_out - fee;
+    } else {
+        fee = total_in - total_out; /* dust change becomes fee */
+    }
+
+    for (i = 0; i < n_sel; i++) {
+        if ((err = coin_secret(w, sel[i], secrets[i]))) goto done;
+        memcpy(keys[i], sel[i]->x, 32);
+        memcpy(ops[i], sel[i]->txid, 32);
+        ops[i][32] = (uint8_t)sel[i]->index; ops[i][33] = (uint8_t)(sel[i]->index >> 8);
+        ops[i][34] = (uint8_t)(sel[i]->index >> 16); ops[i][35] = (uint8_t)(sel[i]->index >> 24);
+    }
+    if ((err = rupx_sp_tweak((const uint8_t(*)[36])ops, n_sel, (const uint8_t(*)[32])keys, n_sel, ih, tweak))) goto done;
+
+    cap = (size_t)size_bound(n_sel, n_out) + 16;
+    if (!(buf = malloc(cap))) { err = RUPX_ERR_IO; goto done; }
+    rupx_writer_init(&wr, buf, cap);
+    rupx_write_varint(&wr, 1);
+    rupx_write_varint(&wr, n_sel);
+    for (i = 0; i < n_sel; i++) {
+        rupx_write_raw(&wr, sel[i]->txid, 32);
+        rupx_write_varint(&wr, sel[i]->index);
+        rupx_write_varint(&wr, 0); /* sequence 0: no relative lock, 1 byte */
+    }
+    rupx_write_varint(&wr, n_out);
+    for (i = 0; i < n_out; i++) {
+        uint8_t S[33], x[32], tk[32];
+        uint32_t k = 0;
+        for (j = 0; j < i; j++) k += memcmp(outs[j].B_scan, outs[i].B_scan, 33) == 0; /* §9.3 per-recipient k */
+        if ((err = rupx_sp_shared_send((const uint8_t(*)[32])secrets, n_sel, ih, outs[i].B_scan, S)) ||
+            (err = rupx_sp_output(S, k, outs[i].B_spend, x, tk)))
+            goto done;
+        rupx_write_varint(&wr, outs[i].amount);
+        rupx_write_u8(&wr, RUPX_PAY_KEY);
+        rupx_write_raw(&wr, x, 32);
+    }
+    rupx_write_varint(&wr, 0);
+    for (i = 0; i < n_sel; i++) {
+        uint8_t zero[64] = {0};
+        rupx_write_varint(&wr, 1);
+        rupx_write_bytes(&wr, zero, 64);
+    }
+    if (wr.err) { err = RUPX_ERR_BUFFER_FULL; goto done; }
+
+    {
+        static rupx_txin tin[RUPX_MAX_SEND_INPUTS];
+        static rupx_txout tout[17];
+        rupx_txout spent[RUPX_MAX_SEND_INPUTS];
+        rupx_tx tx;
+        if ((err = rupx_tx_parse(&tx, buf, wr.len, tin, RUPX_MAX_SEND_INPUTS, tout, 17))) goto done;
+        for (i = 0; i < n_sel; i++) {
+            spent[i].amount = sel[i]->amount;
+            spent[i].type = RUPX_PAY_KEY;
+            spent[i].payload = sel[i]->x;
+            spent[i].payload_len = 32;
+        }
+        for (i = 0; i < n_sel; i++) {
+            uint8_t sh[32], sig[64], pk[32], aux[32];
+            rupx_sighash(&tx, spent, i, sh);
+            if (!random32(aux) || (err = rupx_schnorr_sign(sig, pk, sh, secrets[i], aux))) { err = err ? err : RUPX_ERR_IO; goto done; }
+            if (memcmp(pk, sel[i]->x, 32) != 0) { err = RUPX_ERR_INVALID_KEY; goto done; } /* key must own the coin */
+            memcpy(buf + tx.base_len + i * 66 + 2, sig, 64);
+        }
+        rupx_txid(&tx, txid);
+    }
+
+    if (!(h = rupx_wallet_add_hist(w))) { err = RUPX_ERR_IO; goto done; }
+    memcpy(h->txid, txid, 32);
+    h->state = RUPX_PAY_SIGNED_OFFLINE;
+    h->outgoing = 1;
+    h->delta = -(int64_t)(total_out + fee);
+    h->fee = fee;
+    h->raw = buf;
+    h->raw_len = wr.len;
+    buf = NULL;
+    for (i = 0; i < n_sel; i++) sel[i]->state = RUPX_COIN_PENDING;
+    *raw = h->raw;
+    *raw_len = h->raw_len;
+    *fee_out = fee;
+done:
+    memzero(secrets, sizeof secrets);
+    free(buf);
+    return err;
+}

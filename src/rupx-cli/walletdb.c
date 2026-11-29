@@ -1,0 +1,262 @@
+/* Encrypted wallet file. Layout (all of the header is authenticated as associated data):
+ *   "RPXWLT01" | u8 net | salt[16] | u32 iterations | nonce[12] | u32 ct_len | ct | tag[16]
+ * key = PBKDF2-HMAC-SHA512(passphrase, salt, iterations)[0..32); AEAD = ChaCha20-Poly1305 (RFC 7539).
+ * Fresh salt and nonce on every save; the file is replaced atomically (write, fsync, rename). */
+#define _POSIX_C_SOURCE 200809L
+#include <fcntl.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+
+#include "memzero.h"
+#include "pbkdf2.h"
+#include "rfc7539.h"
+#include "rupx/encoding.h"
+#include "rupx/error.h"
+#include "wallet.h"
+
+#define HDR_LEN (8 + 1 + 16 + 4 + 12 + 4)
+
+/* trezor's rfc7539_init reads key and nonce as 32-bit words, so pass 4-byte-aligned copies. */
+static void aead_init(chacha20poly1305_ctx *aead, const uint8_t key[32], const uint8_t *nonce) {
+    uint32_t k32[8], n32[3];
+    memcpy(k32, key, 32);
+    memcpy(n32, nonce, 12);
+    rfc7539_init(aead, (const uint8_t *)k32, (const uint8_t *)n32);
+    memzero(k32, sizeof k32);
+}
+static const char MAGIC[8] = {'R', 'P', 'X', 'W', 'L', 'T', '0', '1'};
+
+int rupx_wallet_init(rupx_wallet *w, rupx_net net, const uint8_t entropy[32], uint32_t birth_height) {
+    memset(w, 0, sizeof *w);
+    w->net = net;
+    w->birth_height = birth_height;
+    w->scan_height = birth_height ? birth_height - 1 : 0;
+    return rupx_keys_from_entropy(entropy, &w->keys);
+}
+
+void rupx_wallet_free(rupx_wallet *w) {
+    size_t i;
+    for (i = 0; i < w->n_hist; i++) free(w->hist[i].raw);
+    free(w->hist);
+    free(w->coins);
+    rupx_keys_wipe(&w->keys);
+    memset(w, 0, sizeof *w);
+}
+
+static void *grow(void *arr, size_t *cap, size_t elem) {
+    size_t ncap = *cap ? *cap * 2 : 16;
+    void *n = realloc(arr, ncap * elem);
+    if (n) *cap = ncap;
+    return n;
+}
+
+rupx_wcoin *rupx_wallet_add_coin(rupx_wallet *w) {
+    if (w->n_coins == w->cap_coins) {
+        rupx_wcoin *n = grow(w->coins, &w->cap_coins, sizeof *n);
+        if (!n) return NULL;
+        w->coins = n;
+    }
+    memset(&w->coins[w->n_coins], 0, sizeof w->coins[0]);
+    return &w->coins[w->n_coins++];
+}
+
+rupx_whist *rupx_wallet_add_hist(rupx_wallet *w) {
+    if (w->n_hist == w->cap_hist) {
+        rupx_whist *n = grow(w->hist, &w->cap_hist, sizeof *n);
+        if (!n) return NULL;
+        w->hist = n;
+    }
+    memset(&w->hist[w->n_hist], 0, sizeof w->hist[0]);
+    return &w->hist[w->n_hist++];
+}
+
+rupx_whist *rupx_wallet_find_hist(rupx_wallet *w, const uint8_t txid[32]) {
+    size_t i;
+    for (i = 0; i < w->n_hist; i++)
+        if (memcmp(w->hist[i].txid, txid, 32) == 0) return &w->hist[i];
+    return NULL;
+}
+
+rupx_wcoin *rupx_wallet_find_coin(rupx_wallet *w, const uint8_t txid[32], uint32_t index) {
+    size_t i;
+    for (i = 0; i < w->n_coins; i++)
+        if (w->coins[i].index == index && memcmp(w->coins[i].txid, txid, 32) == 0) return &w->coins[i];
+    return NULL;
+}
+
+static int random_bytes(uint8_t *out, size_t n) {
+    FILE *f = fopen("/dev/urandom", "rb");
+    size_t got = f ? fread(out, 1, n, f) : 0;
+    if (f) fclose(f);
+    return got == n ? RUPX_OK : RUPX_ERR_IO;
+}
+
+static size_t plaintext_size(const rupx_wallet *w) {
+    size_t n = 32 + 4 + 4 + 32 + 10 + w->n_coins * (32 + 4 + 8 + 1 + 32 + 32 + 4 + 1 + 1) + 10, i;
+    for (i = 0; i < w->n_hist; i++) n += 32 + 1 + 1 + 4 + 8 + 8 + 10 + w->hist[i].raw_len;
+    return n;
+}
+
+int rupx_wallet_save(const rupx_wallet *w, const char *path, const char *passphrase) {
+    size_t cap = plaintext_size(w), i;
+    uint8_t *pt = malloc(cap), *ct = malloc(cap), hdr[HDR_LEN], key[64], tag[16];
+    char tmp[600];
+    rupx_writer pw, hw;
+    chacha20poly1305_ctx aead;
+    int fd = -1, err = RUPX_ERR_IO;
+    if (!pt || !ct) goto done;
+
+    rupx_writer_init(&pw, pt, cap);
+    rupx_write_raw(&pw, w->keys.entropy, 32);
+    rupx_write_u32(&pw, w->birth_height);
+    rupx_write_u32(&pw, w->scan_height);
+    rupx_write_raw(&pw, w->scan_hash, 32);
+    rupx_write_varint(&pw, w->n_coins);
+    for (i = 0; i < w->n_coins; i++) {
+        const rupx_wcoin *c = &w->coins[i];
+        rupx_write_raw(&pw, c->txid, 32);
+        rupx_write_u32(&pw, c->index);
+        rupx_write_u64(&pw, c->amount);
+        rupx_write_u8(&pw, c->kind);
+        rupx_write_raw(&pw, c->tweak, 32);
+        rupx_write_raw(&pw, c->x, 32);
+        rupx_write_u32(&pw, c->height);
+        rupx_write_u8(&pw, c->is_coinbase);
+        rupx_write_u8(&pw, c->state);
+    }
+    rupx_write_varint(&pw, w->n_hist);
+    for (i = 0; i < w->n_hist; i++) {
+        const rupx_whist *h = &w->hist[i];
+        rupx_write_raw(&pw, h->txid, 32);
+        rupx_write_u8(&pw, h->state);
+        rupx_write_u8(&pw, h->outgoing);
+        rupx_write_u32(&pw, h->height);
+        rupx_write_u64(&pw, (uint64_t)h->delta);
+        rupx_write_u64(&pw, h->fee);
+        rupx_write_bytes(&pw, h->raw, h->raw_len);
+    }
+    if (pw.err) goto done;
+
+    rupx_writer_init(&hw, hdr, sizeof hdr);
+    rupx_write_raw(&hw, (const uint8_t *)MAGIC, 8);
+    rupx_write_u8(&hw, (uint8_t)w->net);
+    if (random_bytes(hdr + 9, 16)) goto done;
+    hw.len += 16;
+    rupx_write_u32(&hw, RUPX_WALLET_KDF_ITERS);
+    if (random_bytes(hdr + hw.len, 12)) goto done;
+    hw.len += 12;
+    rupx_write_u32(&hw, (uint32_t)pw.len);
+
+    pbkdf2_hmac_sha512((const uint8_t *)passphrase, strlen(passphrase), hdr + 9, 16, RUPX_WALLET_KDF_ITERS, key, 64);
+    aead_init(&aead, key, hdr + 29);
+    rfc7539_auth(&aead, hdr, HDR_LEN);
+    chacha20poly1305_encrypt(&aead, pt, ct, pw.len);
+    rfc7539_finish(&aead, HDR_LEN, (int64_t)pw.len, tag);
+
+    snprintf(tmp, sizeof tmp, "%s.tmp", path);
+    if ((fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC, 0600)) < 0) goto done;
+    if (write(fd, hdr, HDR_LEN) != HDR_LEN || write(fd, ct, pw.len) != (ssize_t)pw.len || write(fd, tag, 16) != 16 ||
+        fsync(fd) != 0)
+        goto done;
+    close(fd);
+    fd = -1;
+    if (rename(tmp, path) != 0) goto done;
+    err = RUPX_OK;
+done:
+    if (fd >= 0) close(fd);
+    if (pt) memzero(pt, cap);
+    memzero(key, sizeof key);
+    memzero(&aead, sizeof aead);
+    free(pt);
+    free(ct);
+    return err;
+}
+
+int rupx_wallet_load(rupx_wallet *w, const char *path, const char *passphrase) {
+    FILE *f = fopen(path, "rb");
+    uint8_t hdr[HDR_LEN], key[64], tag[16], want[16], *ct = NULL, *pt = NULL;
+    uint32_t iters, ct_len;
+    rupx_reader r;
+    chacha20poly1305_ctx aead;
+    uint64_t n, i;
+    uint8_t diff = 0, net, entropy[32];
+    int err = RUPX_ERR_IO;
+    if (!f) return RUPX_ERR_IO;
+    if (fread(hdr, 1, HDR_LEN, f) != HDR_LEN || memcmp(hdr, MAGIC, 8) != 0) goto done;
+    rupx_reader_init(&r, hdr + 8, HDR_LEN - 8);
+    rupx_read_u8(&r, &net);
+    r.pos += 16;
+    rupx_read_u32(&r, &iters);
+    r.pos += 12;
+    rupx_read_u32(&r, &ct_len);
+    if (net > 2 || iters == 0 || ct_len > (64u << 20) || !(ct = malloc(ct_len ? ct_len : 1)) || !(pt = malloc(ct_len ? ct_len : 1)))
+        goto done;
+    if (fread(ct, 1, ct_len, f) != ct_len || fread(tag, 1, 16, f) != 16) goto done;
+    pbkdf2_hmac_sha512((const uint8_t *)passphrase, strlen(passphrase), hdr + 9, 16, iters, key, 64);
+    aead_init(&aead, key, hdr + 29);
+    rfc7539_auth(&aead, hdr, HDR_LEN);
+    chacha20poly1305_decrypt(&aead, ct, pt, ct_len);
+    rfc7539_finish(&aead, HDR_LEN, ct_len, want);
+    for (i = 0; i < 16; i++) diff |= (uint8_t)(tag[i] ^ want[i]); /* constant time */
+    if (diff) {
+        err = RUPX_ERR_BAD_PASSPHRASE;
+        goto done;
+    }
+
+    rupx_reader_init(&r, pt, ct_len);
+    rupx_read_raw(&r, entropy, 32);
+    if ((err = rupx_wallet_init(w, (rupx_net)net, entropy, 0))) goto done;
+    rupx_read_u32(&r, &w->birth_height);
+    rupx_read_u32(&r, &w->scan_height);
+    rupx_read_raw(&r, w->scan_hash, 32);
+    rupx_read_varint(&r, &n);
+    for (i = 0; i < n && !r.err; i++) {
+        rupx_wcoin *c = rupx_wallet_add_coin(w);
+        if (!c) { err = RUPX_ERR_IO; goto done; }
+        rupx_read_raw(&r, c->txid, 32);
+        rupx_read_u32(&r, &c->index);
+        rupx_read_u64(&r, &c->amount);
+        rupx_read_u8(&r, &c->kind);
+        rupx_read_raw(&r, c->tweak, 32);
+        rupx_read_raw(&r, c->x, 32);
+        rupx_read_u32(&r, &c->height);
+        rupx_read_u8(&r, &c->is_coinbase);
+        rupx_read_u8(&r, &c->state);
+    }
+    rupx_read_varint(&r, &n);
+    for (i = 0; i < n && !r.err; i++) {
+        rupx_whist *h = rupx_wallet_add_hist(w);
+        uint64_t delta;
+        const uint8_t *raw;
+        size_t raw_len;
+        if (!h) { err = RUPX_ERR_IO; goto done; }
+        rupx_read_raw(&r, h->txid, 32);
+        rupx_read_u8(&r, &h->state);
+        rupx_read_u8(&r, &h->outgoing);
+        rupx_read_u32(&r, &h->height);
+        rupx_read_u64(&r, &delta);
+        h->delta = (int64_t)delta;
+        rupx_read_u64(&r, &h->fee);
+        if (rupx_read_bytes(&r, RUPX_MAX_TX_SIZE_WALLET, &raw, &raw_len) == RUPX_OK && raw_len) {
+            if (!(h->raw = malloc(raw_len))) { err = RUPX_ERR_IO; goto done; }
+            memcpy(h->raw, raw, raw_len);
+            h->raw_len = raw_len;
+        }
+    }
+    err = r.err ? RUPX_ERR_IO : RUPX_OK;
+done:
+    if (f) fclose(f);
+    if (pt) memzero(pt, ct_len);
+    memzero(key, sizeof key);
+    memzero(entropy, sizeof entropy);
+    free(pt);
+    free(ct);
+    return err;
+}
+
+const char *rupx_pay_state_name(uint8_t state) {
+    static const char *const names[] = {"SIGNED_OFFLINE", "SEEN_BY_NETWORK", "CONFIRMED", "FAILED"};
+    return state < 4 ? names[state] : "UNKNOWN";
+}

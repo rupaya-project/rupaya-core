@@ -29,7 +29,15 @@ target_link_libraries(rupx-crypto PUBLIC secp256k1 PRIVATE rupx_warnings)
 if(RUPX_MCU)
   target_compile_definitions(rupx-crypto PUBLIC RUPX_MCU_BUILD)
 else()
-  target_sources(rupx-crypto PRIVATE silentpay.c) # wallet protocol: host only
+  target_sources(rupx-crypto PRIVATE silentpay.c bech32m.c) # wallet protocol: host only
+  # trezor-crypto subset for wallets (BIP39, SHA-512/HMAC/PBKDF2, ChaCha20-Poly1305): vendor flags.
+  set(TZ ${CMAKE_SOURCE_DIR}/vendor/trezor-crypto)
+  add_library(rupx_trezor STATIC ${TZ}/bip39.c ${TZ}/bip39_english.c ${TZ}/sha2.c ${TZ}/hmac.c ${TZ}/pbkdf2.c
+    ${TZ}/memzero.c ${TZ}/consteq.c ${TZ}/fault_handler_noop.c ${TZ}/chacha20poly1305/chacha20poly1305.c
+    ${TZ}/chacha20poly1305/chacha_merged.c ${TZ}/chacha20poly1305/poly1305-donna.c ${TZ}/chacha20poly1305/rfc7539.c)
+  target_include_directories(rupx_trezor PUBLIC ${TZ} ${TZ}/chacha20poly1305)
+  target_compile_definitions(rupx_trezor PUBLIC USE_BIP39_CACHE=0)
+  target_compile_options(rupx_trezor PRIVATE -w)
 endif()
 
 # RandomX proof of work: host/node only (needs >= 256 MiB and C++), never in RUPX_MCU builds.

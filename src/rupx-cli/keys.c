@@ -1,0 +1,119 @@
+#include "keys.h"
+
+#include <string.h>
+
+#include "bip39.h"
+#include "hmac.h"
+#include "memzero.h"
+#include "rupx/bech32m.h"
+#include "rupx/error.h"
+#include "rupx/silentpay.h"
+#include "secp256k1.h"
+
+static const char *const HRP[3] = {"rupx", "trupx", "rrupx"};
+
+static secp256k1_context *ctx(void) {
+    static secp256k1_context *c;
+    if (!c) c = secp256k1_context_create(SECP256K1_CONTEXT_NONE);
+    return c;
+}
+
+/* BIP32 hardened child: I = HMAC-SHA512(c, 0x00 || k || ser32(i | 2^31)); k' = IL + k mod n. */
+static int hardened(uint8_t k[32], uint8_t c[32], uint32_t i) {
+    uint8_t msg[37], I[64];
+    int ok;
+    msg[0] = 0;
+    memcpy(msg + 1, k, 32);
+    i |= 0x80000000u;
+    msg[33] = (uint8_t)(i >> 24); msg[34] = (uint8_t)(i >> 16); msg[35] = (uint8_t)(i >> 8); msg[36] = (uint8_t)i;
+    hmac_sha512(c, 32, msg, sizeof msg, I);
+    ok = secp256k1_ec_seckey_verify(ctx(), I) && secp256k1_ec_seckey_tweak_add(ctx(), k, I); /* IL < n, k' != 0 */
+    memcpy(c, I + 32, 32);
+    memzero(msg, sizeof msg);
+    memzero(I, sizeof I);
+    return ok ? RUPX_OK : RUPX_ERR_INVALID_KEY; /* probability ~2^-127 */
+}
+
+static int derive(const uint8_t seed[64], const uint32_t *path, size_t n, uint8_t out[32]) {
+    static const char key[] = "Bitcoin seed"; /* standard BIP32 master key, for hardware wallets */
+    uint8_t I[64], c[32];
+    size_t j;
+    int err = RUPX_OK;
+    hmac_sha512((const uint8_t *)key, sizeof key - 1, seed, 64, I);
+    memcpy(out, I, 32);
+    memcpy(c, I + 32, 32);
+    if (!secp256k1_ec_seckey_verify(ctx(), out)) err = RUPX_ERR_INVALID_KEY;
+    for (j = 0; j < n && !err; j++) err = hardened(out, c, path[j]);
+    memzero(I, sizeof I);
+    memzero(c, sizeof c);
+    return err;
+}
+
+int rupx_keys_mnemonic(const uint8_t entropy[32], char *out, size_t cap) {
+    const char *m = mnemonic_from_data(entropy, 32);
+    int ok = m && strlen(m) < cap;
+    if (ok) strcpy(out, m);
+    mnemonic_clear();
+    return ok ? RUPX_OK : RUPX_ERR_BUFFER_FULL;
+}
+
+int rupx_keys_from_entropy(const uint8_t entropy[32], rupx_wallet_keys *k) {
+    static const uint32_t spend[5] = {352, RUPX_COIN_TYPE, 0, 0, 0}, scan[5] = {352, RUPX_COIN_TYPE, 0, 1, 0},
+                          mining[5] = {352, RUPX_COIN_TYPE, 0, 2, 0};
+    char phrase[512];
+    uint8_t seed[64];
+    int err;
+    memcpy(k->entropy, entropy, 32);
+    if ((err = rupx_keys_mnemonic(entropy, phrase, sizeof phrase))) return err;
+    mnemonic_to_seed(phrase, "", seed, NULL); /* BIP39 seed, empty passphrase in v1 */
+    memzero(phrase, sizeof phrase);
+    err = derive(seed, spend, 5, k->spend);
+    if (!err) err = derive(seed, scan, 5, k->scan);
+    if (!err) err = derive(seed, mining, 5, k->mining);
+    memzero(seed, sizeof seed);
+    if (!err) err = rupx_sp_pubkey(k->spend, k->B_spend);
+    if (!err) err = rupx_sp_pubkey(k->scan, k->B_scan);
+    if (!err) err = rupx_sp_xonly(k->mining, k->mining_x);
+    return err;
+}
+
+int rupx_keys_from_mnemonic(const char *mnemonic, rupx_wallet_keys *k) {
+    uint8_t bits[33];
+    size_t words = 1;
+    const char *p;
+    int err;
+    for (p = mnemonic; *p; p++) words += *p == ' ';
+    if (words != 24 || !mnemonic_check(mnemonic) || mnemonic_to_bits(mnemonic, bits) != 264) return RUPX_ERR_BAD_MNEMONIC;
+    err = rupx_keys_from_entropy(bits, k);
+    memzero(bits, sizeof bits);
+    return err;
+}
+
+void rupx_keys_wipe(rupx_wallet_keys *k) {
+    memzero(k, sizeof *k);
+}
+
+int rupx_address_encode(rupx_net net, const uint8_t B_scan[33], const uint8_t B_spend[33], char *out, size_t cap) {
+    uint8_t payload[67];
+    payload[0] = 0x00; /* version 0 */
+    memcpy(payload + 1, B_scan, 33);
+    memcpy(payload + 34, B_spend, 33);
+    return rupx_bech32m_encode(HRP[net], payload, sizeof payload, out, cap);
+}
+
+int rupx_address_decode(rupx_net net, const char *addr, uint8_t B_scan[33], uint8_t B_spend[33]) {
+    char hrp[16];
+    uint8_t payload[80];
+    size_t len;
+    if (rupx_bech32m_decode(addr, RUPX_BECH32M_MAX_LEN, hrp, sizeof hrp, payload, sizeof payload, &len) ||
+        strcmp(hrp, HRP[net]) != 0 || len != 67 || payload[0] != 0x00)
+        return RUPX_ERR_BAD_ADDRESS;
+    memcpy(B_scan, payload + 1, 33);
+    memcpy(B_spend, payload + 34, 33);
+    {
+        secp256k1_pubkey p; /* both must be real curve points */
+        if (!secp256k1_ec_pubkey_parse(ctx(), &p, B_scan, 33) || !secp256k1_ec_pubkey_parse(ctx(), &p, B_spend, 33))
+            return RUPX_ERR_BAD_ADDRESS;
+    }
+    return RUPX_OK;
+}

@@ -9,6 +9,7 @@ updates this file (constitution: vendored, pinned, audited libraries only).
 | `secp256k1/` | libsecp256k1 | https://github.com/bitcoin-core/secp256k1 | v0.6.0 | `0cdc758a56360bf58a851fe91085a327ec97685a` | MIT | BIP340 Schnorr, ECDH (silent payments), `secp256k1_tagged_sha256`, SHA-256 |
 | `randomx/` | RandomX | https://github.com/tevador/RandomX | v1.2.1 | `102f8acf90a7649ada410de5499a7ec62e49e1da` | BSD-3-Clause | Proof of work (node only, never in MCU builds) |
 | `lmdb/` | LMDB (`libraries/liblmdb` only) | https://github.com/LMDB/lmdb | LMDB_0.9.33 | `3a29a24777c82a0165de813ae696a5068b5add30` | OpenLDAP Public License 2.8 | UTXO set and block index (node only) |
+| `trezor-crypto/` | trezor-firmware `crypto/` (subset) | https://github.com/trezor/trezor-firmware | core/v2.13.1 | `4289e23b317e98ab6a5e8237723e0cd57f44934c` | MIT | BIP39 + English wordlist, SHA-512, HMAC, PBKDF2, ChaCha20-Poly1305 (wallet only) |
 | `qrencode/` | libqrencode | https://github.com/fukuchi/libqrencode | v4.1.1 | `715e29fd4cd71b6e452ae0f4e36d917b43122ce8` | LGPL-2.1-or-later | QR encoding (wallet only) |
 
 ## SHA-256 source (task T003)
@@ -34,6 +35,20 @@ cannot be register-allocated under ASan at -O0); the portable C implementation i
 - libsecp256k1 built with schnorrsig, extrakeys and ECDH enabled and passed its own test suite;
   RandomX built (`randomx` target). LMDB and libqrencode are not yet built (first used in
   Phase 2 storage and US3 QR tasks).
+
+## trezor-crypto subset (Phase 3)
+
+Fetched by sparse checkout of `crypto/` only. Copied: `bip39.[ch]`, `bip39_english.c`, `sha2.[ch]`,
+`hmac.[ch]`, `pbkdf2.[ch]`, `memzero.[ch]`, `consteq.[ch]`, `fault_handler.h`,
+`fault_handler_noop.c`, `options.h`, `rand.h` (header only; nothing we call uses it),
+`byte_order.h`, `chacha20poly1305/`, `LICENSE`, `AUTHORS`, and the test sources
+`tests/test_check.c` and `tests/test_check_segwit.h` (only as the source of extracted vectors:
+`tests/vectors/gen/extract_trezor.py`). Built with `USE_BIP39_CACHE=0` and vendor flags.
+
+Not used: trezor's `segwit_addr.c`, because it enforces the 90-character segwit limit and RUPX
+silent-payment addresses are ~119 characters (as BIP352 addresses are). bech32m is a checksum
+encoding, not a cryptographic primitive, so `lib/rupx-crypto/bech32m.c` implements it directly and
+is tested against the official BIP173/BIP350 checksum vectors extracted from trezor's tests.
 
 ## Licensing notes
 

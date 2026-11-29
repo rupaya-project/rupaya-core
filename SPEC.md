@@ -497,6 +497,12 @@ a fresh, unlinkable `PAY_KEY` output.
   33-byte compressed points.
 - Address = bech32m(hrp, `0x00 || B_scan || B_spend`) with hrp `rupx` (mainnet), `trupx`
   (testnet), `rrupx` (regtest). Version `0x00` is the only version in v1. No labels in v1.
+  Addresses are ~119 characters; as in BIP352, bech32m's 90-character limit is raised to 1,023.
+- Key derivation: a BIP39 24-word phrase (256-bit entropy, empty BIP39 passphrase in v1) gives
+  the seed; standard BIP32 hardened derivation (master key "Bitcoin seed") gives
+  `b_spend` at `m/352'/7865'/0'/0'/0`, `b_scan` at `m/352'/7865'/0'/1'/0`, and a mining key at
+  `m/352'/7865'/0'/2'/0` (coinbase outputs cannot be silent payments: they have no inputs).
+  7865 is an unregistered SLIP-44 coin type.
 
 ### §9.2 Eligible inputs and the input hash
 
@@ -525,4 +531,5 @@ a fresh, unlinkable `PAY_KEY` output.
   whether some `PAY_KEY` output equals `x(P_k)`; it stops at the first k with no match.
 - The spending key of a found output is `d = b_spend + t_k mod n` (BIP340 signing handles odd y).
 
-Vectors: `tests/vectors/silentpay.hex`
+Vectors: `tests/vectors/silentpay.hex`, `tests/vectors/wallet_keys.hex`, `tests/vectors/bip39.hex`,
+`tests/vectors/bech32m.hex`

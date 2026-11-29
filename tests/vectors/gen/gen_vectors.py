@@ -609,6 +609,24 @@ def silentpay_vectors():
     return lines
 
 
+def wallet_key_vectors(directory):
+    """Entropy -> 24 words -> BIP39 seed (no passphrase) -> BIP32 keys -> regtest address (SPEC §9.1)."""
+    words = R.bip39_wordlist(os.path.join(directory, "..", "..", "vendor", "trezor-crypto", "bip39_english.c"))
+    lines = ["# wallet keys: name | entropy[32] | spend_sk[32] scan_sk[32] mining_sk[32] || regtest address utf-8"]
+    for i, ent in enumerate([bytes(32), bytes([0xFF]) * 32, h(6000), h(6001)]):
+        mn = R.bip39_mnemonic(ent, words)
+        assert len(mn.split()) == 24
+        seed = R.bip39_seed(mn)
+        spend, scan, mining = (R.derive(seed, p) for p in (R.PATH_SPEND, R.PATH_SCAN, R.PATH_MINING))
+        Bscan = R.ser33(R._point_mul(R.SECP_G, int.from_bytes(scan, "big")))
+        Bspend = R.ser33(R._point_mul(R.SECP_G, int.from_bytes(spend, "big")))
+        addr = R.sp_address("regtest", Bscan, Bspend)
+        hrp, d = R.bech32m_decode(addr)
+        assert hrp == "rrupx" and bytes(R.convertbits(d, 5, 8, False)) == b"\x00" + Bscan + Bspend
+        lines.append(f"keys_{i} | {ent.hex()} | {(spend + scan + mining).hex()}{addr.encode().hex()}")
+    return lines
+
+
 def write(directory, name, lines):
     with open(os.path.join(directory, name), "w") as f:
         f.write(HEADER + "\n".join(lines) + "\n")
@@ -627,6 +645,7 @@ def main(directory):
     write(directory, "lwma.hex", lwma_vectors())
     write(directory, "envelope.hex", envelope_vectors())
     write(directory, "silentpay.hex", silentpay_vectors())
+    write(directory, "wallet_keys.hex", wallet_key_vectors(directory))
     for group, lines in script_vectors().items():
         write(directory, f"script_{group}.hex", lines)
 
