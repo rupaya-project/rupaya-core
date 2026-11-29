@@ -216,8 +216,9 @@ merge-mining, and confirm difficulty adapts to large, sudden hashrate swings.
 - **FR-006**: The genesis block MUST be unspendable and MUST commit to a verifiable public
   reference from its launch day.
 - **FR-007**: There MUST be no pre-mine, developer fee, founder allocation, or sale.
-- **FR-008**: Fees MUST equal inputs minus outputs and go entirely to the block producer; a
-  minimum fee rate MUST be enforced to deter spam.
+- **FR-008**: Fees MUST equal inputs minus outputs and go entirely to the block producer.
+  Consensus requires only a fee ≥ 0; each node MUST enforce a configurable minimum fee rate as
+  relay policy to deter spam (no central party sets it).
 
 **Islamic principles**
 
@@ -309,6 +310,9 @@ merge-mining, and confirm difficulty adapts to large, sudden hashrate swings.
 - **SC-009**: Zero crashes across ≥1 billion fuzzed inputs to every parser before mainnet.
 - **SC-010**: Public testnet runs ≥3 months and an independent security audit closes with no
   unresolved critical findings before mainnet.
+- **SC-011**: On the SC-006 device, initial sync of one year of chain (262,800 blocks), with
+  every header's proof of work verified, completes within 24 hours, shows progress, and resumes
+  after interruption without restarting.
 
 ## Assumptions
 

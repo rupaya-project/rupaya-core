@@ -10,7 +10,7 @@ Build a clean-room, money-only, fixed-supply proof-of-work cryptocurrency. A wri
 specification (`SPEC.md`) with test vectors is the authority; a portable C99 reference
 implementation follows it. Five units: `rupx-crypto`, `rupx-vm` (≈40-opcode loop-free script VM),
 `rupx-core` (pure consensus), `rupx-transport` (capability-declaring transport plugins), and
-`rupx-node` (storage, mempool, peers, RPC), plus a reference CLI wallet. RandomX PoW, standalone or
+`rupxd` (the node daemon: storage, mempool, peers, RPC; called "rupx-node" in early design), plus a reference CLI wallet. RandomX PoW, standalone or
 merge-mined with Monero; 2-minute blocks; flat 2-year fair mint to exactly 100,000,000 RUPX;
 silent-payment stealth addresses; internet + offline transports at launch.
 
@@ -20,7 +20,8 @@ silent-payment stealth addresses; internet + offline transports at launch.
 node, transport, wallet. A second implementation (Rust) is a later, separate feature.
 
 **Primary Dependencies** (vendored, pinned, no network fetch at build):
-- libsecp256k1 (BIP340 Schnorr, ECDH for silent payments)
+- libsecp256k1 (BIP340 Schnorr, ECDH for silent payments, `secp256k1_tagged_sha256`)
+- A pinned, audited standalone SHA-256 (plain and double SHA-256); no home-grown primitives
 - RandomX reference library (PoW; node-side only — not built for microcontrollers)
 - LMDB (UTXO set and indexes; crash-safe copy-on-write)
 - libqrencode (QR encode, wallet only); QR decode delegated to platform camera apps / zbar
@@ -34,8 +35,9 @@ silent-payment tweak index. State is rebuildable by re-validating block files.
 libFuzzer + AFL++ harnesses; ASan/UBSan; deterministic network simulator with virtual clock;
 QEMU + real-hardware runs for the microcontroller target.
 
-**Target Platform**: Linux (x86_64, ARM64, ARMv7), macOS, Windows (MinGW), Android (NDK, light
-wallet); core+VM also on bare-metal Cortex-M4 (e.g. STM32F4) and RP2040.
+**Target Platform**: Linux (x86_64, ARM64, ARMv7), macOS, Android (NDK, light wallet);
+core+VM also on bare-metal Cortex-M4 (e.g. STM32F4) and RP2040. Windows is deferred to after v1
+(needs a socket/RPC portability shim); core+VM already build anywhere with a C99 compiler.
 
 **Project Type**: Protocol specification + C library set + daemon + CLI wallet.
 

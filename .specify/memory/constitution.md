@@ -87,7 +87,7 @@ Rationale: Rupaya must keep working through firewalls, shutdowns, and war.
 - Every change MUST be reviewed by at least one developer other than the author.
 - CI MUST run: unit tests, spec test vectors, fuzz smoke runs, sanitizers (ASan/UBSan),
   microcontroller cross-compile of core+VM, and the supply-cap test.
-- Non-consensus units (`rupx-transport`, `rupx-node`) MAY evolve freely but MUST NOT be
+- Non-consensus units (`rupx-transport`, `rupxd`) MAY evolve freely but MUST NOT be
   required by `rupx-core` or `rupx-vm`.
 
 ## Governance
@@ -100,4 +100,4 @@ are soft forks activated by miner version-bit signalling and voluntary node adop
 person or body holds authority to force or block them. All reviews MUST check compliance
 with this constitution.
 
-**Version**: 1.0.0 | **Ratified**: 2026-11-29 | **Last Amended**: 2026-11-29
+**Version**: 1.0.1 | **Ratified**: 2026-11-29 | **Last Amended**: 2026-11-29

@@ -36,7 +36,9 @@ Expected: sums subsidy over heights 0…600,000 → `10000000000000000` paisa; h
 ```
 
 Expected: recipient wallet shows `SEEN_BY_NETWORK`, then `CONFIRMED(1)` after one block; the
-output key on chain differs for two sends to the same address.
+output key on chain differs for two sends to the same address. Usability check (SC-005): a
+first-time user, given only the release and `docs/`, creates a wallet and receives a payment in
+under 5 minutes without entering personal information.
 
 ## 3. Offline payment by QR / file / SMS (US-3, SC-002, SC-003)
 

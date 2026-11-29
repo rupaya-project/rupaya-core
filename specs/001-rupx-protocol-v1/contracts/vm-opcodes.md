@@ -49,9 +49,12 @@ budget = 50 + witness_bytes units per input; numbers are signed 64-bit, minimall
 | a5 | OP_WITHIN | 1 | |
 | a8 | OP_SHA256 | 10 | |
 | aa | OP_HASH256 | 10 | double SHA-256 |
-| ac | OP_CHECKSIG | 50 | BIP340 verify against sighash; empty sig ⇒ push false |
-| ad | OP_CHECKSIGVERIFY | 50 | |
-| ba | OP_CHECKSIGADD | 50 | k-of-n accumulation (tapscript semantics) |
+| ac | OP_CHECKSIG | 50 / 1 | BIP340 verify against sighash; empty sig ⇒ push false |
+| ad | OP_CHECKSIGVERIFY | 50 / 1 | |
+| ba | OP_CHECKSIGADD | 50 / 1 | k-of-n accumulation (tapscript semantics) |
+
+Signature-check cost is 50 when the signature is non-empty and 1 when it is empty (no
+verification performed). This keeps large k-of-n scripts with few signers within budget.
 | b1 | OP_CHECKLOCKTIMEVERIFY | 1 | absolute lock vs tx locktime |
 | b2 | OP_CHECKSEQUENCEVERIFY | 1 | relative lock vs input sequence |
 

@@ -62,7 +62,16 @@ pow_type u8 | auxpow (if pow_type = 1)
 
 `auxpow = monero_header bytes | coinbase_tx bytes | coinbase_branch | mm_tag_branch | seed_hash[32]`
 
+## Relative locks (input `sequence`)
+
+BIP68-style: if bit 31 is set, no relative lock. Otherwise bit 22 selects the unit (0 = blocks,
+1 = 512-second units) and bits 0–15 hold the value. `OP_CHECKSEQUENCEVERIFY` compares against
+these fields with matching units only.
+
 ## Signature hash
+
+Only `SIGHASH_ALL` (0x00) is valid in v1; any other type ⇒ invalid signature. Other types may be
+added by soft fork.
 
 `sighash = H_"RUPX/sig"(sighash_type u8 || txid-preimage fields || spent amounts || spent output
 types+payloads || input index)`; default type `ALL` (0x00). Committing to spent amounts lets

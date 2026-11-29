@@ -64,7 +64,9 @@ Format: Decision / Rationale / Alternatives considered.
 
 - **Decision**: Bitcoin-script-derived, loop-free, ≈40 opcodes (contracts/vm-opcodes.md).
   Checked signed 64-bit arithmetic (operands ≤ 8 bytes; overflow ⇒ fail). Budget: each input has
-  50 + (witness bytes) units; opcode costs fixed; CHECKSIG costs 50. Stack ≤ 1,000 items.
+  50 + (witness bytes) units; opcode costs fixed; a signature check costs 50 when the signature is
+  non-empty and 1 when empty (a 1-of-15 multisig — ~600 witness bytes, 1 real check + 14 empty —
+  costs ~70 of a ~650 budget). Stack ≤ 1,000 items.
   Output templates: `PAY_KEY` (x-only key) and `PAY_SCRIPT` (32-byte tagged hash of a script
   revealed at spend time).
 - **Rationale**: Well understood semantics, bounded execution (FR-012), tiny interpreter.
@@ -115,6 +117,10 @@ Format: Decision / Rationale / Alternatives considered.
   RandomX light mode (256 MiB), and verify payments via Merkle proofs. MCU builds include
   `rupx-crypto` (without RandomX), `rupx-vm`, and the transaction-validation part of `rupx-core`;
   they validate transactions and scripts, not PoW.
+- **Initial sync**: No checkpoints are allowed (constitution I), so every node verifies every
+  header's PoW. Full nodes and light clients verify headers in parallel across all cores in light
+  mode, persist progress, and resume after interruption; target SC-011. A sampling scheme
+  (FlyClient-style) is a possible later, non-consensus optimisation for very weak devices.
 - **Rationale**: RandomX needs ≥256 MiB, impossible on MCUs; tx/script validation is the part
   that matters for hardware wallets and offline verifiers.
 
