@@ -62,7 +62,7 @@ allocation or sale.
 | §4.2 Merkle tree with domain-separated leaves and nodes, no duplication | No gharar (a block's contents have exactly one commitment) | `lib/rupx-core/block.c` | `tests/vectors/merkle.hex` |
 | §4.3 Witness commitment in the coinbase | No gharar (every signature in a block is fixed by its header) | `lib/rupx-core/block.c` | `tests/vectors/block.hex` (`signature_swapped_after_commit`) |
 | §4.3 Exactly one coinbase, first in the block | Coins created only by work (new coins enter only through the miner's single coinbase) | `lib/rupx-core/block.c` | `tests/vectors/block.hex` (`two_coinbases`, `coinbase_not_first`) |
-| §4.4 Coinbase outputs ≤ subsidy + fees | No riba; coins created only by work | node block connection (T051) | node tests (T051–T052) |
+| §4.4 Coinbase outputs ≤ subsidy + fees | No riba; coins created only by work | `src/rupxd/chainstate.c` (`connect_block`) | `tests/unit/test_utxodb.c` (over-paying coinbase rejected and rolled back) |
 | §5.1 Flat issuance for 525,600 blocks, then zero; total exactly 10¹⁶ paisa | Coins created only by work; no gharar (the entire supply is known in advance) | `lib/rupx-core/consensus.c` | `tests/vectors/subsidy.hex`, `tests/unit/test_subsidy.c` |
 | §5.3 LWMA-1 difficulty from on-chain timestamps only | No maysir (difficulty is a deterministic function of the chain) | `lib/rupx-core/consensus.c` | `tests/vectors/lwma.hex` |
 | §5.4 RandomX proof of work, CPU-friendly | Coins created only by work (real computational effort, open to ordinary computers) | `lib/rupx-crypto/pow.c` | `tests/vectors/randomx.hex` |

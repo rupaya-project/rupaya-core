@@ -71,6 +71,11 @@ typedef enum {
     /* Transports (not consensus) */
     RUPX_ERR_IO,
     RUPX_ERR_BAD_CONFIG,
+    /* Mempool relay policy (not consensus) */
+    RUPX_ERR_MEMPOOL_CONFLICT,
+    RUPX_ERR_FEE_TOO_LOW,
+    RUPX_ERR_ALREADY_KNOWN,
+    RUPX_ERR_MEMPOOL_FULL,
     /* Implementation limit (not a consensus rule): caller-supplied arrays too small. */
     RUPX_ERR_CAPACITY,
     RUPX_ERR_COUNT_ /* keep last */

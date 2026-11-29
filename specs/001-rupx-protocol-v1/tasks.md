@@ -107,16 +107,16 @@ change (constitution, Development Workflow & Quality Gates).
 - [X] T047 Implement `lib/rupx-transport/envelope.c`
 - [X] T048 Define transport interface `lib/rupx-transport/include/rupx/transport.h` exactly per `contracts/transport-plugin.md`
 - [X] T049 Implement TCP plugin `lib/rupx-transport/tcp.c` (ports 7865 mainnet / 17865 testnet)
-- [ ] T050 Implement append-only block store with fsync `src/rupxd/blockstore.c` and tests `tests/unit/test_blockstore.c`
-- [ ] T051 Implement LMDB UTXO set and block index `src/rupxd/utxodb.c` and tests `tests/unit/test_utxodb.c`
-- [ ] T052 Write crash-recovery test `tests/unit/test_recovery.c` (kill during write; restart yields consistent state; rebuild-from-blocks path)
-- [ ] T053 Implement mempool `src/rupxd/mempool.c` (relay floor 10 paisa/byte, 300 MB cap, lowest-feerate eviction)
-- [ ] T054 Implement peer protocol `src/rupxd/peers.c` (VERSION, PING/PONG, INV, GETDATA, GETHEADERS, HEADERS, TX, BLOCK; misbehaviour scoring and bans)
-- [ ] T055 Implement headers-first sync `src/rupxd/sync.c`
-- [ ] T056 Implement local RPC (Unix socket, JSON lines) `src/rupxd/rpc.c`
-- [ ] T057 Implement daemon entry `src/rupxd/main.c` with `-mainnet/-testnet/-regtest`, magics per `contracts/wire-format.md`
-- [ ] T058 Implement single-thread regtest miner and `generate` command in `src/rupx-cli/mine.c` and `src/rupx-cli/main.c`
-- [ ] T059 [P] Write fuzz harnesses `tests/fuzz/fuzz_tx.c`, `tests/fuzz/fuzz_block.c`, `tests/fuzz/fuzz_script.c`, `tests/fuzz/fuzz_envelope.c`
+- [X] T050 Implement append-only block store with fsync `src/rupxd/blockstore.c` and tests `tests/unit/test_blockstore.c`
+- [X] T051 Implement LMDB UTXO set and block index `src/rupxd/utxodb.c` and tests `tests/unit/test_utxodb.c`
+- [X] T052 Write crash-recovery test `tests/unit/test_recovery.c` (kill during write; restart yields consistent state; rebuild-from-blocks path)
+- [X] T053 Implement mempool `src/rupxd/mempool.c` (relay floor 10 paisa/byte, 300 MB cap, lowest-feerate eviction)
+- [X] T054 Implement peer protocol `src/rupxd/peers.c` (VERSION, PING/PONG, INV, GETDATA, GETHEADERS, HEADERS, TX, BLOCK; misbehaviour scoring and bans)
+- [X] T055 Implement headers-first sync `src/rupxd/sync.c`
+- [X] T056 Implement local RPC (Unix socket, JSON lines) `src/rupxd/rpc.c`
+- [X] T057 Implement daemon entry `src/rupxd/main.c` with `-mainnet/-testnet/-regtest`, magics per `contracts/wire-format.md`
+- [X] T058 Implement single-thread regtest miner and `generate` command in `src/rupx-cli/mine.c` and `src/rupx-cli/main.c`
+- [X] T059 [P] Write fuzz harnesses `tests/fuzz/fuzz_tx.c`, `tests/fuzz/fuzz_block.c`, `tests/fuzz/fuzz_script.c`, `tests/fuzz/fuzz_envelope.c`
 
 **Checkpoint**: A regtest node mines, validates, stores and relays blocks over TCP; all vectors pass.
 

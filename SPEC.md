@@ -383,6 +383,8 @@ previous block:
   `sum += target(i) / (k · N)` (integer division per block).
 - `next = t · sum`; if that exceeds `pow_limit` (or 2²⁵⁶−1), `next = pow_limit`. The header
   carries `encode(next)` (§5.2).
+- **Regtest only:** every block's target is `pow_limit` (no retargeting), so local test networks
+  can mine many blocks per second without difficulty running away.
 
 **Median-time-past** `MTP(h)` = the median (element `⌊len/2⌋` of the sorted list) of the
 timestamps of blocks `max(0, h−10) … h`.
@@ -447,8 +449,31 @@ magic[4] | type u8 | length varint | payload[length] | checksum[4]
 | `0x05` | GETDATA | | `0x0b` | PEERS |
 | `0x06` | GETHEADERS | | | |
 
-Payload formats are specified with the peer protocol (task T054). `TX` and `BLOCK` payloads are
-the §2.1 and §4.3 serializations.
+### §6.4 Payloads
+
+Peer-protocol rules are not consensus: nodes that disagree here still agree on the chain.
+
+| Type | Payload |
+|---|---|
+| VERSION | `u32 protocol (=1) \| u64 services (=0) \| u64 time \| varint height \| bytes user_agent (≤ 64) \| u64 nonce` |
+| PING, PONG | `u64 nonce` (PONG echoes PING's nonce) |
+| INV, GETDATA | `varint n (≤ 1,000) \| { u8 kind (1 = tx, 2 = block) \| hash[32] } × n` (tx: txid) |
+| GETHEADERS | `varint n (≤ 32) \| locator hash[32] × n \| stop hash[32]` (zero stop = no limit) |
+| HEADERS | `varint n (≤ 2,000) \| header (89 bytes, §4.1) × n` |
+| TX | a §2.1 transaction |
+| BLOCK | a §4.3 block |
+| CMPCT_BLOCK | reserved (task T091); ignored for now |
+| PEERS | `varint n (≤ 1,000) \| bytes address (≤ 64) × n`, e.g. `1.2.3.4:7865`, `xyz.onion:7865` |
+
+**Handshake.** Each side sends VERSION first; a peer is ready once its VERSION arrives. A
+VERSION carrying our own nonce is a connection to ourselves and is closed.
+
+**Locator.** Hashes of the active chain at heights tip, tip−1, … tip−9, then steps doubling
+(tip−11, tip−15, …), always ending with genesis. The responder replies with up to 2,000 headers
+following the first locator hash it knows.
+
+**Misbehaviour.** A peer's score rises by 100 for an invalid block, transaction or header, and by
+20 for a malformed message. At 100 it is disconnected and ignored for 24 hours.
 
 Vectors: `tests/vectors/envelope.hex`
 

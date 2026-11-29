@@ -1,0 +1,341 @@
+/* Local RPC over a Unix socket. One request per connection: a JSON array of strings, e.g.
+ * ["getblockhash","5"], newline-terminated; reply {"result":...} or {"error":"NAME"}.
+ * The socket file is created 0600: only the node's own user can control it. */
+#define _POSIX_C_SOURCE 200809L
+#include <errno.h>
+#include <fcntl.h>
+#include <poll.h>
+#include <stdarg.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/socket.h>
+#include <sys/stat.h>
+#include <sys/un.h>
+#include <unistd.h>
+
+#include "miner.h"
+#include "node.h"
+#include "rupx/error.h"
+
+#define MAX_REQUEST (2 * RUPX_MAX_BLOCK_SIZE + 4096) /* submitblock carries a hex block */
+#define MAX_ARGS 8
+
+typedef struct {
+    char *buf;
+    size_t len, cap;
+} sbuf;
+
+static void sb_printf(sbuf *b, const char *fmt, ...) {
+    va_list ap;
+    int n;
+    for (;;) {
+        va_start(ap, fmt);
+        n = vsnprintf(b->buf + b->len, b->cap - b->len, fmt, ap);
+        va_end(ap);
+        if (n >= 0 && (size_t)n < b->cap - b->len) {
+            b->len += (size_t)n;
+            return;
+        }
+        {
+            size_t ncap = b->cap * 2 + (size_t)(n > 0 ? n : 64);
+            char *nb = realloc(b->buf, ncap);
+            if (!nb) return;
+            b->buf = nb;
+            b->cap = ncap;
+        }
+    }
+}
+
+static void sb_hex(sbuf *b, const uint8_t *p, size_t n) {
+    static const char hx[] = "0123456789abcdef";
+    size_t i;
+    if (b->cap - b->len < 2 * n + 1) {
+        size_t ncap = b->len + 2 * n + 64;
+        char *nb = realloc(b->buf, ncap);
+        if (!nb) return;
+        b->buf = nb;
+        b->cap = ncap;
+    }
+    for (i = 0; i < n; i++) {
+        b->buf[b->len++] = hx[p[i] >> 4];
+        b->buf[b->len++] = hx[p[i] & 15];
+    }
+    b->buf[b->len] = '\0';
+}
+
+static long unhex(const char *s, uint8_t *out, size_t cap) {
+    size_t n = strlen(s), i;
+    if (n % 2 || n / 2 > cap) return -1;
+    for (i = 0; i < n; i += 2) {
+        int hi, lo;
+        char c1 = s[i], c2 = s[i + 1];
+        hi = c1 >= '0' && c1 <= '9' ? c1 - '0' : c1 >= 'a' && c1 <= 'f' ? c1 - 'a' + 10 : c1 >= 'A' && c1 <= 'F' ? c1 - 'A' + 10 : -1;
+        lo = c2 >= '0' && c2 <= '9' ? c2 - '0' : c2 >= 'a' && c2 <= 'f' ? c2 - 'a' + 10 : c2 >= 'A' && c2 <= 'F' ? c2 - 'A' + 10 : -1;
+        if (hi < 0 || lo < 0) return -1;
+        out[i / 2] = (uint8_t)(hi << 4 | lo);
+    }
+    return (long)(n / 2);
+}
+
+/* Parse ["a","b",...] in place; only \" and \\ escapes. Returns argc or -1. */
+static int parse_request(char *s, char **argv) {
+    int argc = 0;
+    while (*s == ' ') s++;
+    if (*s++ != '[') return -1;
+    for (;;) {
+        char *out;
+        while (*s == ' ' || *s == ',') s++;
+        if (*s == ']') return argc;
+        if (*s++ != '"' || argc == MAX_ARGS) return -1;
+        argv[argc++] = out = s;
+        while (*s && *s != '"') {
+            if (*s == '\\' && (s[1] == '"' || s[1] == '\\')) s++;
+            *out++ = *s++;
+        }
+        if (*s != '"') return -1;
+        *out = '\0';
+        s++;
+    }
+}
+
+static void reply_error(sbuf *b, int err) {
+    sb_printf(b, "{\"error\":\"%s\"}", rupx_err_name(err));
+}
+
+static void m_getinfo(rupx_node *n, sbuf *b) {
+    static const char *const names[3] = {"mainnet", "testnet", "regtest"};
+    size_t ready = 0, i;
+    for (i = 0; i < n->n_peers; i++) ready += n->peers[i].ready != 0;
+    sb_printf(b, "{\"result\":{\"network\":\"%s\",\"height\":%u,\"tip\":\"", names[n->net], n->cs.tip_height);
+    sb_hex(b, rupx_cs_tip(&n->cs)->ce.hash, 32);
+    sb_printf(b, "\",\"peers\":%zu,\"mempool\":%zu,\"utxos\":%llu}}", ready, n->mp.count,
+              (unsigned long long)rupx_cs_coin_count(&n->cs));
+}
+
+static void m_getblockhash(rupx_node *n, sbuf *b, const char *arg) {
+    char *end;
+    unsigned long h = strtoul(arg, &end, 10);
+    rupx_node_entry *e = *end ? NULL : rupx_cs_at(&n->cs, (uint32_t)h);
+    if (!e) {
+        reply_error(b, RUPX_ERR_RANGE);
+        return;
+    }
+    sb_printf(b, "{\"result\":\"");
+    sb_hex(b, e->ce.hash, 32);
+    sb_printf(b, "\"}");
+}
+
+static void m_getblock(rupx_node *n, sbuf *b, const char *arg) {
+    uint8_t hash[32];
+    rupx_node_entry *e;
+    size_t len;
+    if (unhex(arg, hash, 32) != 32 || !(e = rupx_cs_find(&n->cs, hash)) ||
+        rupx_cs_read_block(&n->cs, e, n->rx, RUPX_MAX_BLOCK_SIZE, &len) != RUPX_OK) {
+        reply_error(b, RUPX_ERR_MISSING_INPUT);
+        return;
+    }
+    sb_printf(b, "{\"result\":\"");
+    sb_hex(b, n->rx, len);
+    sb_printf(b, "\"}");
+}
+
+static void m_sendrawtransaction(rupx_node *n, sbuf *b, const char *arg) {
+    uint8_t txid[32];
+    long len = unhex(arg, n->rx, RUPX_MAX_TX_SIZE);
+    int err;
+    if (len < 0) {
+        reply_error(b, RUPX_ERR_BAD_CONFIG);
+        return;
+    }
+    if ((err = rupx_mempool_accept(&n->mp, n->rx, (size_t)len, txid))) {
+        reply_error(b, err);
+        return;
+    }
+    rupx_node_relay_inv(n, NULL, 1, txid);
+    sb_printf(b, "{\"result\":\"");
+    sb_hex(b, txid, 32);
+    sb_printf(b, "\"}");
+}
+
+static void m_getrawmempool(rupx_node *n, sbuf *b) {
+    rupx_mp_entry *e;
+    sb_printf(b, "{\"result\":[");
+    for (e = n->mp.head; e; e = e->next) {
+        sb_printf(b, "%s\"", e == n->mp.head ? "" : ",");
+        sb_hex(b, e->txid, 32);
+        sb_printf(b, "\"");
+    }
+    sb_printf(b, "]}");
+}
+
+static void m_getblocktemplate(rupx_node *n, sbuf *b, const char *arg) {
+    uint8_t payout[32], seed[32];
+    const uint8_t **txs = NULL;
+    size_t *lens = NULL, count = 0, total = 0, len;
+    uint64_t fees = 0;
+    rupx_mp_entry *e;
+    int err;
+    if (unhex(arg, payout, 32) != 32) {
+        reply_error(b, RUPX_ERR_BAD_CONFIG);
+        return;
+    }
+    txs = malloc((n->mp.count + 1) * sizeof *txs);
+    lens = malloc((n->mp.count + 1) * sizeof *lens);
+    if (!txs || !lens) goto oom;
+    /* Arrival order keeps parents before children; stop at the first that would overflow. */
+    for (e = n->mp.head; e; e = e->next) {
+        if (total + e->len > RUPX_MAX_BLOCK_SIZE - 4096) break;
+        txs[count] = e->raw;
+        lens[count++] = e->len;
+        total += e->len;
+        fees += e->fee;
+    }
+    if ((err = rupx_template_build(&n->cs, payout, txs, lens, count, fees, n->rx, RUPX_MAX_BLOCK_SIZE, &len))) {
+        reply_error(b, err);
+        goto done;
+    }
+    rupx_cs_seed_key(rupx_cs_tip(&n->cs), n->cs.tip_height + 1, seed);
+    sb_printf(b, "{\"result\":{\"height\":%u,\"txs\":%zu,\"fees\":%llu,\"seed\":\"", n->cs.tip_height + 1, count,
+              (unsigned long long)fees);
+    sb_hex(b, seed, 32);
+    sb_printf(b, "\",\"block\":\"");
+    sb_hex(b, n->rx, len);
+    sb_printf(b, "\"}}");
+    goto done;
+oom:
+    reply_error(b, RUPX_ERR_IO);
+done:
+    free(txs);
+    free(lens);
+}
+
+static void m_submitblock(rupx_node *n, sbuf *b, const char *arg) {
+    rupx_node_entry *e, *old = rupx_cs_tip(&n->cs);
+    long len = unhex(arg, n->rx, RUPX_MAX_BLOCK_SIZE);
+    int err;
+    if (len < 0) {
+        reply_error(b, RUPX_ERR_BAD_CONFIG);
+        return;
+    }
+    if ((err = rupx_cs_accept_block(&n->cs, n->rx, (size_t)len, &e))) {
+        reply_error(b, err);
+        return;
+    }
+    if (rupx_cs_tip(&n->cs) != old) rupx_node_relay_inv(n, NULL, 2, rupx_cs_tip(&n->cs)->ce.hash);
+    sb_printf(b, "{\"result\":{\"height\":%u,\"tip\":\"", n->cs.tip_height);
+    sb_hex(b, rupx_cs_tip(&n->cs)->ce.hash, 32);
+    sb_printf(b, "\"}}");
+}
+
+static void m_getpeerinfo(rupx_node *n, sbuf *b) {
+    size_t i;
+    sb_printf(b, "{\"result\":[");
+    for (i = 0; i < n->n_peers; i++)
+        sb_printf(b, "%s{\"addr\":\"%s\",\"ready\":%d,\"height\":%u,\"score\":%d,\"banned\":%d}", i ? "," : "",
+                  n->peers[i].addr, n->peers[i].ready, n->peers[i].height, n->peers[i].score,
+                  n->peers[i].banned_until > n->now());
+    sb_printf(b, "]}");
+}
+
+static void dispatch(rupx_node *n, int argc, char **argv, sbuf *b) {
+    const char *m = argc > 0 ? argv[0] : "";
+#define NEED(k) if (argc != (k) + 1) { reply_error(b, RUPX_ERR_BAD_CONFIG); return; }
+    if (strcmp(m, "getinfo") == 0) { NEED(0); m_getinfo(n, b); }
+    else if (strcmp(m, "getbestblockhash") == 0) {
+        NEED(0);
+        sb_printf(b, "{\"result\":\"");
+        sb_hex(b, rupx_cs_tip(&n->cs)->ce.hash, 32);
+        sb_printf(b, "\"}");
+    }
+    else if (strcmp(m, "getblockhash") == 0) { NEED(1); m_getblockhash(n, b, argv[1]); }
+    else if (strcmp(m, "getblock") == 0) { NEED(1); m_getblock(n, b, argv[1]); }
+    else if (strcmp(m, "sendrawtransaction") == 0) { NEED(1); m_sendrawtransaction(n, b, argv[1]); }
+    else if (strcmp(m, "getrawmempool") == 0) { NEED(0); m_getrawmempool(n, b); }
+    else if (strcmp(m, "getblocktemplate") == 0) { NEED(1); m_getblocktemplate(n, b, argv[1]); }
+    else if (strcmp(m, "submitblock") == 0) { NEED(1); m_submitblock(n, b, argv[1]); }
+    else if (strcmp(m, "getpeerinfo") == 0) { NEED(0); m_getpeerinfo(n, b); }
+    else if (strcmp(m, "addnode") == 0) {
+        NEED(1);
+        if (rupx_node_connect(n, argv[1]) == RUPX_OK) sb_printf(b, "{\"result\":\"connecting\"}");
+        else reply_error(b, RUPX_ERR_IO);
+    }
+    else if (strcmp(m, "stop") == 0) { NEED(0); n->stop = 1; sb_printf(b, "{\"result\":\"stopping\"}"); }
+    else sb_printf(b, "{\"error\":\"UNKNOWN_METHOD\"}");
+#undef NEED
+}
+
+int rupx_rpc_open(rupx_node *n, const char *path) {
+    struct sockaddr_un a;
+    int flags;
+    if (strlen(path) >= sizeof a.sun_path) return RUPX_ERR_BAD_CONFIG;
+    snprintf(n->rpc_path, sizeof n->rpc_path, "%s", path);
+    unlink(path);
+    if ((n->rpc_fd = socket(AF_UNIX, SOCK_STREAM, 0)) < 0) return RUPX_ERR_IO;
+    memset(&a, 0, sizeof a);
+    a.sun_family = AF_UNIX;
+    memcpy(a.sun_path, path, strlen(path) + 1);
+    {
+        mode_t old = umask(0177); /* socket file 0600 (sockets start at 0777): local user only */
+        int rc = bind(n->rpc_fd, (struct sockaddr *)&a, sizeof a);
+        umask(old);
+        if (rc != 0 || listen(n->rpc_fd, 8) != 0) return RUPX_ERR_IO;
+    }
+    flags = fcntl(n->rpc_fd, F_GETFL, 0);
+    fcntl(n->rpc_fd, F_SETFL, flags | O_NONBLOCK);
+    return RUPX_OK;
+}
+
+int rupx_rpc_step(rupx_node *n) {
+    int fd = accept(n->rpc_fd, NULL, NULL), argc;
+    char *req, *argv[MAX_ARGS];
+    size_t len = 0;
+    sbuf out = {NULL, 0, 0};
+    if (fd < 0) return 0;
+    if (!(req = malloc(MAX_REQUEST + 1))) {
+        close(fd);
+        return 0;
+    }
+    /* Read one line (2 s budget so a stuck client cannot stall the node for long). */
+    for (;;) {
+        struct pollfd p;
+        ssize_t r;
+        p.fd = fd;
+        p.events = POLLIN;
+        if (len == MAX_REQUEST || poll(&p, 1, 2000) != 1) break;
+        if ((r = read(fd, req + len, MAX_REQUEST - len)) <= 0) break;
+        len += (size_t)r;
+        if (memchr(req + len - (size_t)r, '\n', (size_t)r)) break;
+    }
+    req[len] = '\0';
+    out.cap = 256;
+    out.buf = malloc(out.cap);
+    if (out.buf) {
+        out.buf[0] = '\0';
+        if ((argc = parse_request(req, argv)) < 0)
+            sb_printf(&out, "{\"error\":\"BAD_REQUEST\"}");
+        else
+            dispatch(n, argc, argv, &out);
+        sb_printf(&out, "\n");
+        {
+            size_t done = 0;
+            while (done < out.len) {
+                ssize_t w = write(fd, out.buf + done, out.len - done);
+                if (w <= 0) break;
+                done += (size_t)w;
+            }
+        }
+    }
+    free(out.buf);
+    free(req);
+    close(fd);
+    return 1;
+}
+
+void rupx_rpc_close(rupx_node *n) {
+    if (n->rpc_fd >= 0) {
+        close(n->rpc_fd);
+        unlink(n->rpc_path);
+    }
+    n->rpc_fd = -1;
+}

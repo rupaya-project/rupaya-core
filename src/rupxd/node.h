@@ -1,0 +1,68 @@
+/* The node: chain state + mempool + transports + peers + RPC, driven by rupx_node_step. */
+#ifndef RUPXD_NODE_H
+#define RUPXD_NODE_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+#include "chainstate.h"
+#include "mempool.h"
+#include "rupx/transport.h"
+
+#define RUPX_MAX_PEERS 128
+#define RUPX_MAX_ADDRS 1000
+#define RUPX_BAN_SCORE 100
+#define RUPX_BAN_SECONDS 86400
+
+typedef struct {
+    char addr[64];
+    int ready;            /* its VERSION has arrived */
+    int sent_version;
+    int score;
+    uint64_t banned_until;
+    uint32_t height;      /* as announced in VERSION */
+} rupx_peer;
+
+typedef struct rupx_node {
+    rupx_net net;
+    rupx_chainstate cs;
+    rupx_mempool mp;
+    rupx_transport tcp;
+    rupx_peer peers[RUPX_MAX_PEERS];
+    size_t n_peers;
+    char addrs[RUPX_MAX_ADDRS][64]; /* addresses learned from PEERS messages */
+    size_t n_addrs;
+    uint64_t nonce;
+    uint8_t *rx;          /* receive buffer */
+    uint8_t *tx;          /* send buffer */
+    int rpc_fd;
+    char rpc_path[512];
+    int stop;
+    uint64_t (*now)(void);
+} rupx_node;
+
+/* listen: "ip:port" or NULL. rpc_path: Unix socket path or NULL. */
+int rupx_node_open(rupx_node *n, rupx_net net, const char *datadir, const char *listen, const char *rpc_path);
+void rupx_node_close(rupx_node *n);
+int rupx_node_connect(rupx_node *n, const char *addr);
+/* Process pending network and RPC input; returns the number of messages handled. */
+int rupx_node_step(rupx_node *n);
+
+/* Internals shared by peers.c, sync.c and rpc.c. */
+rupx_peer *rupx_node_peer(rupx_node *n, const char *addr, int create);
+int rupx_node_send(rupx_node *n, rupx_peer *p, uint8_t type, const uint8_t *payload, size_t len);
+void rupx_node_misbehave(rupx_node *n, rupx_peer *p, int score);
+void rupx_node_relay_inv(rupx_node *n, const rupx_peer *except, uint8_t kind, const uint8_t hash[32]);
+void rupx_node_handle(rupx_node *n, rupx_peer *p, uint8_t type, const uint8_t *payload, size_t len);
+/* sync.c */
+void rupx_sync_send_getheaders(rupx_node *n, rupx_peer *p, rupx_node_entry *from);
+void rupx_sync_on_getheaders(rupx_node *n, rupx_peer *p, const uint8_t *payload, size_t len);
+void rupx_sync_on_headers(rupx_node *n, rupx_peer *p, const uint8_t *payload, size_t len);
+void rupx_sync_on_block(rupx_node *n, rupx_peer *p, const uint8_t *payload, size_t len);
+void rupx_sync_request_blocks(rupx_node *n, rupx_peer *p);
+/* rpc.c */
+int rupx_rpc_open(rupx_node *n, const char *path);
+int rupx_rpc_step(rupx_node *n);
+void rupx_rpc_close(rupx_node *n);
+
+#endif

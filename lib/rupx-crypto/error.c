@@ -14,6 +14,7 @@ static const char *const names[] = {
     "POW_TYPE", "BAD_TARGET", "BAD_POW", "BAD_PREV", "TIME_TOO_OLD", "TIME_TOO_NEW",
     "BAD_COINBASE_AMOUNT",
     "BAD_MAGIC", "BAD_CHECKSUM", "IO", "BAD_CONFIG",
+    "MEMPOOL_CONFLICT", "FEE_TOO_LOW", "ALREADY_KNOWN", "MEMPOOL_FULL",
     "CAPACITY",
 };
 

@@ -1,0 +1,106 @@
+/* rupx-cli: talk to a local rupxd over its RPC socket.
+ *   rupx-cli [-regtest|-testnet] [-datadir=DIR] [-rpc=SOCKET] <method> [args...]
+ *   rupx-cli ... generate <n> <payout x-only pubkey hex>   (mines n blocks; regtest/testnet)
+ * Prints the node's JSON reply. */
+#define _POSIX_C_SOURCE 200809L
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/socket.h>
+#include <sys/un.h>
+#include <unistd.h>
+
+#include "mine.h"
+
+static char rpc_path[600];
+
+/* Send ["arg0","arg1",...] and return the reply (malloc'd) or NULL. */
+char *rupx_cli_call(int argc, const char *const *argv) {
+    struct sockaddr_un a;
+    int fd, i;
+    size_t cap = 1 << 16, len = 0;
+    char *reply;
+    if ((fd = socket(AF_UNIX, SOCK_STREAM, 0)) < 0) return NULL;
+    memset(&a, 0, sizeof a);
+    a.sun_family = AF_UNIX;
+    snprintf(a.sun_path, sizeof a.sun_path, "%s", rpc_path);
+    if (connect(fd, (struct sockaddr *)&a, sizeof a) != 0) {
+        close(fd);
+        return NULL;
+    }
+    {
+        FILE *f = fdopen(dup(fd), "w");
+        if (!f) { close(fd); return NULL; }
+        fputc('[', f);
+        for (i = 0; i < argc; i++) {
+            const char *s;
+            fprintf(f, "%s\"", i ? "," : "");
+            for (s = argv[i]; *s; s++) {
+                if (*s == '"' || *s == '\\') fputc('\\', f);
+                fputc(*s, f);
+            }
+            fputc('"', f);
+        }
+        fputs("]\n", f);
+        fclose(f);
+    }
+    if (!(reply = malloc(cap))) { close(fd); return NULL; }
+    for (;;) {
+        ssize_t r;
+        if (len + 1 >= cap) {
+            char *nr = realloc(reply, cap *= 2);
+            if (!nr) break;
+            reply = nr;
+        }
+        if ((r = read(fd, reply + len, cap - len - 1)) <= 0) break;
+        len += (size_t)r;
+    }
+    reply[len] = '\0';
+    close(fd);
+    return reply;
+}
+
+int main(int argc, char **argv) {
+    const char *net = "regtest";
+    char datadir[512] = "";
+    int i = 1;
+    for (; i < argc && argv[i][0] == '-'; i++) {
+        if (strcmp(argv[i], "-regtest") == 0) net = "regtest";
+        else if (strcmp(argv[i], "-testnet") == 0) net = "testnet";
+        else if (strncmp(argv[i], "-datadir=", 9) == 0) snprintf(datadir, sizeof datadir, "%s", argv[i] + 9);
+        else if (strncmp(argv[i], "-rpc=", 5) == 0) snprintf(rpc_path, sizeof rpc_path, "%s", argv[i] + 5);
+        else {
+            fprintf(stderr, "unknown option: %s\n", argv[i]);
+            return 2;
+        }
+    }
+    if (i >= argc) {
+        fprintf(stderr, "usage: rupx-cli [-regtest|-testnet] [-datadir=DIR] [-rpc=SOCKET] <method> [args...]\n");
+        return 2;
+    }
+    if (!rpc_path[0]) {
+        if (!datadir[0]) {
+            const char *home = getenv("HOME");
+            snprintf(datadir, sizeof datadir, "%s/.rupaya/%s", home ? home : ".", net);
+        }
+        snprintf(rpc_path, sizeof rpc_path, "%s/rpc.sock", datadir);
+    }
+    if (strcmp(argv[i], "generate") == 0) {
+        if (argc - i != 3) {
+            fprintf(stderr, "usage: rupx-cli generate <n> <payout pubkey hex>\n");
+            return 2;
+        }
+        return rupx_cli_generate(atoi(argv[i + 1]), argv[i + 2]);
+    }
+    {
+        char *reply = rupx_cli_call(argc - i, (const char *const *)argv + i);
+        if (!reply) {
+            fprintf(stderr, "rupx-cli: cannot reach rupxd at %s\n", rpc_path);
+            return 1;
+        }
+        fputs(reply, stdout);
+        i = strstr(reply, "\"error\"") != NULL;
+        free(reply);
+        return i;
+    }
+}

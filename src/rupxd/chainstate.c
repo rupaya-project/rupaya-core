@@ -1,0 +1,690 @@
+#define _POSIX_C_SOURCE 200809L
+#include "chainstate.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <time.h>
+
+#include "genesis.h"
+#include "rupx/consensus.h"
+#include "rupx/error.h"
+#include "rupx/hash.h"
+#include "rupx/pow.h"
+
+#define POOL_TXS 25000   /* a 1 MB block holds fewer: the smallest transaction is > 40 bytes */
+#define POOL_IO 30000    /* inputs/outputs are >= 34 bytes each */
+#define PREV(e) ((rupx_node_entry *)(e)->ce.prev)
+#define INDEX_VAL_LEN (RUPX_HEADER_LEN + 1 + 8 + 4)
+
+static const uint8_t TIP_KEY[32] = {'t', 'i', 'p'}; /* meta key for the active tip hash */
+
+static uint64_t wall_clock(void) {
+    return (uint64_t)time(NULL);
+}
+
+/* ---- skip list (as in Bitcoin Core's CBlockIndex::GetAncestor) ---- */
+static uint32_t invert_lowest_one(uint32_t n) { return n & (n - 1); }
+static uint32_t skip_height(uint32_t h) {
+    if (h < 2) return 0;
+    return (h & 1) ? invert_lowest_one(invert_lowest_one(h - 1)) + 1 : invert_lowest_one(h);
+}
+
+rupx_node_entry *rupx_cs_ancestor(rupx_node_entry *e, uint32_t height) {
+    uint32_t hw;
+    if (!e || height > e->ce.height) return NULL;
+    hw = e->ce.height;
+    while (hw > height) {
+        uint32_t hs = skip_height(hw), hsp = skip_height(hw - 1);
+        if (e->skip && (hs == height || (hs > height && !(hsp + 2 < hs && hsp >= height)))) {
+            e = e->skip;
+            hw = hs;
+        } else {
+            e = PREV(e);
+            hw--;
+        }
+    }
+    return e;
+}
+
+/* ---- hash table ---- */
+static size_t bucket_of(const rupx_chainstate *cs, const uint8_t hash[32]) {
+    uint64_t k;
+    memcpy(&k, hash, 8);
+    return (size_t)(k & (cs->nbuckets - 1));
+}
+
+rupx_node_entry *rupx_cs_find(const rupx_chainstate *cs, const uint8_t hash[32]) {
+    rupx_node_entry *e;
+    for (e = cs->buckets[bucket_of(cs, hash)]; e; e = e->hnext)
+        if (memcmp(e->ce.hash, hash, 32) == 0) return e;
+    return NULL;
+}
+
+static int insert(rupx_chainstate *cs, rupx_node_entry *e) {
+    size_t b;
+    if (cs->count >= cs->nbuckets) { /* grow ×2 and rehash */
+        size_t i, n = cs->nbuckets * 2;
+        rupx_node_entry **nb = calloc(n, sizeof *nb);
+        if (!nb) return RUPX_ERR_IO;
+        for (i = 0; i < cs->nbuckets; i++)
+            while (cs->buckets[i]) {
+                rupx_node_entry *x = cs->buckets[i];
+                uint64_t k;
+                cs->buckets[i] = x->hnext;
+                memcpy(&k, x->ce.hash, 8);
+                x->hnext = nb[k & (n - 1)];
+                nb[k & (n - 1)] = x;
+            }
+        free(cs->buckets);
+        cs->buckets = nb;
+        cs->nbuckets = n;
+    }
+    b = bucket_of(cs, e->ce.hash);
+    e->hnext = cs->buckets[b];
+    cs->buckets[b] = e;
+    cs->count++;
+    return RUPX_OK;
+}
+
+rupx_node_entry *rupx_cs_tip(const rupx_chainstate *cs) {
+    return cs->active[cs->tip_height];
+}
+
+rupx_node_entry *rupx_cs_at(const rupx_chainstate *cs, uint32_t height) {
+    return height <= cs->tip_height ? cs->active[height] : NULL;
+}
+
+static int set_active(rupx_chainstate *cs, uint32_t height, rupx_node_entry *e) {
+    if (height >= cs->active_cap) {
+        size_t n = cs->active_cap ? cs->active_cap * 2 : 1024;
+        rupx_node_entry **na;
+        while (n <= height) n *= 2;
+        if (!(na = realloc(cs->active, n * sizeof *na))) return RUPX_ERR_IO;
+        cs->active = na;
+        cs->active_cap = n;
+    }
+    cs->active[height] = e;
+    cs->tip_height = height;
+    return RUPX_OK;
+}
+
+/* ---- index persistence ---- */
+static int persist_entry(rupx_chainstate *cs, MDB_txn *txn, const rupx_node_entry *e) {
+    uint8_t v[INDEX_VAL_LEN];
+    rupx_writer w;
+    rupx_writer_init(&w, v, sizeof v);
+    rupx_write_raw(&w, e->header, RUPX_HEADER_LEN);
+    rupx_write_u8(&w, e->status);
+    rupx_write_u64(&w, e->offset);
+    rupx_write_u32(&w, e->len);
+    return rupx_db_put(&cs->db, txn, cs->db.index, e->ce.hash, v, w.len);
+}
+
+static int persist_entry_now(rupx_chainstate *cs, const rupx_node_entry *e) {
+    MDB_txn *txn;
+    int err;
+    if ((err = rupx_db_begin(&cs->db, 1, &txn))) return err;
+    if ((err = persist_entry(cs, txn, e))) {
+        rupx_db_abort(txn);
+        return err;
+    }
+    return rupx_db_commit(txn);
+}
+
+static rupx_node_entry *new_entry(const uint8_t header[RUPX_HEADER_LEN]) {
+    rupx_node_entry *e = calloc(1, sizeof *e);
+    rupx_reader r;
+    rupx_block_header h;
+    if (!e) return NULL;
+    memcpy(e->header, header, RUPX_HEADER_LEN);
+    rupx_reader_init(&r, e->header, RUPX_HEADER_LEN);
+    rupx_header_read(&r, &h);
+    rupx_block_hash(&h, e->ce.hash);
+    e->ce.target = h.target;
+    e->timestamp = h.timestamp;
+    return e;
+}
+
+static void link_entry(rupx_node_entry *e, rupx_node_entry *prev) {
+    e->ce.prev = prev ? &prev->ce : NULL;
+    e->ce.height = prev ? prev->ce.height + 1 : 0;
+    e->skip = prev ? rupx_cs_ancestor(prev, skip_height(e->ce.height)) : NULL;
+    rupx_chain_add_work(&e->ce);
+}
+
+/* ---- consensus helpers over the index ---- */
+uint64_t rupx_cs_mtp(rupx_node_entry *e) {
+    uint64_t ts[RUPX_MTP_WINDOW];
+    size_t n = 0, i;
+    rupx_node_entry *x;
+    for (x = e; x && n < RUPX_MTP_WINDOW; x = PREV(x)) n++;
+    for (x = e, i = n; i-- > 0; x = PREV(x)) ts[i] = x->timestamp;
+    return rupx_mtp(ts, (uint32_t)(n - 1));
+}
+
+uint32_t rupx_cs_next_target(const rupx_chainstate *cs, rupx_node_entry *prev) {
+    uint64_t ts[RUPX_LWMA_N + 1];
+    uint32_t tg[RUPX_LWMA_N + 1];
+    size_t n = 0, i;
+    rupx_node_entry *x;
+    if (cs->net == RUPX_NET_REGTEST) return cs->pow_limit; /* §5.3: regtest never retargets */
+    for (x = prev; x && n < RUPX_LWMA_N + 1; x = PREV(x)) n++;
+    for (x = prev, i = n; i-- > 0; x = PREV(x)) {
+        ts[i] = x->timestamp;
+        tg[i] = x->ce.target;
+    }
+    return rupx_lwma_next(ts, tg, n, cs->pow_limit);
+}
+
+void rupx_cs_seed_key(rupx_node_entry *prev, uint32_t height, uint8_t key[32]) {
+    memcpy(key, rupx_cs_ancestor(prev, rupx_seed_height(height))->ce.hash, 32);
+}
+
+/* ---- headers (§4.4 steps 1–3) ---- */
+int rupx_cs_accept_header(rupx_chainstate *cs, const uint8_t header[RUPX_HEADER_LEN], rupx_node_entry **out) {
+    rupx_reader r;
+    rupx_block_header h;
+    rupx_node_entry *prev, *e;
+    uint8_t hash[32], key[32], pow[32];
+    rupx_u256 target;
+    uint32_t height;
+
+    rupx_reader_init(&r, header, RUPX_HEADER_LEN);
+    rupx_header_read(&r, &h);
+    if (h.pow_type != 0) return RUPX_ERR_POW_TYPE; /* §5.5: merge-mining not yet specified (T117) */
+    rupx_block_hash(&h, hash);
+    if ((e = rupx_cs_find(cs, hash))) {
+        *out = e;
+        return (e->status & RUPX_ENTRY_FAILED) ? RUPX_ERR_BAD_PREV : RUPX_OK;
+    }
+    if (!(prev = rupx_cs_find(cs, h.prev_hash)) || (prev->status & RUPX_ENTRY_FAILED)) return RUPX_ERR_BAD_PREV;
+    height = prev->ce.height + 1;
+    if (h.timestamp <= rupx_cs_mtp(prev)) return RUPX_ERR_TIME_TOO_OLD;
+    if (h.timestamp > cs->now() + RUPX_FUTURE_TIME_LIMIT) return RUPX_ERR_TIME_TOO_NEW;
+    if (h.target != rupx_cs_next_target(cs, prev)) return RUPX_ERR_BAD_TARGET;
+    if (rupx_compact_decode(h.target, &target) != RUPX_OK) return RUPX_ERR_BAD_TARGET;
+    rupx_cs_seed_key(prev, height, key);
+    if (rupx_pow_hash(key, 32, h.core, RUPX_HEADER_CORE_LEN, pow) != 0) return RUPX_ERR_IO;
+    if (!rupx_pow_meets_target(pow, &target)) return RUPX_ERR_BAD_POW;
+
+    if (!(e = new_entry(header))) return RUPX_ERR_IO;
+    link_entry(e, prev);
+    e->status = RUPX_ENTRY_HEADER;
+    if (insert(cs, e) || persist_entry_now(cs, e)) return RUPX_ERR_IO;
+    if (rupx_chain_better(&e->ce, &cs->best_header->ce)) cs->best_header = e;
+    *out = e;
+    return RUPX_OK;
+}
+
+/* ---- UTXO view over an LMDB transaction ---- */
+typedef struct {
+    rupx_chainstate *cs;
+    MDB_txn *txn;
+} view_ctx;
+
+static int view_get_coin(void *p, const uint8_t txid[32], uint32_t index, rupx_coin *out) {
+    view_ctx *v = p;
+    return rupx_db_get_coin(&v->cs->db, v->txn, txid, index, out);
+}
+
+static uint64_t view_mtp(void *p, uint32_t height) {
+    view_ctx *v = p;
+    rupx_node_entry *e = rupx_cs_at(v->cs, height);
+    return e ? rupx_cs_mtp(e) : 0;
+}
+
+int rupx_cs_read_block(rupx_chainstate *cs, const rupx_node_entry *e, uint8_t *buf, size_t cap, size_t *len) {
+    if (!(e->status & RUPX_ENTRY_DATA)) return RUPX_ERR_MISSING_INPUT;
+    return rupx_blockstore_read(&cs->bs, e->offset, buf, cap, len);
+}
+
+static int load_block(rupx_chainstate *cs, const rupx_node_entry *e, rupx_block *b) {
+    size_t len;
+    int err;
+    if ((err = rupx_cs_read_block(cs, e, cs->blockbuf, RUPX_MAX_BLOCK_SIZE, &len))) return err;
+    return rupx_block_parse(b, cs->blockbuf, len, cs->txs, POOL_TXS, cs->ins, POOL_IO, cs->outs, POOL_IO);
+}
+
+static int undo_append(rupx_chainstate *cs, size_t *used, const uint8_t txid[32], uint32_t index,
+                       const rupx_coin *c) {
+    uint8_t rec[32 + 4 + 64];
+    size_t n;
+    memcpy(rec, txid, 32);
+    rec[32] = (uint8_t)index; rec[33] = (uint8_t)(index >> 8); rec[34] = (uint8_t)(index >> 16); rec[35] = (uint8_t)(index >> 24);
+    n = rupx_coin_serialize(c, rec + 37, sizeof rec - 37);
+    rec[36] = (uint8_t)n;
+    if (*used + 37 + n > cs->undo_cap) {
+        size_t cap = cs->undo_cap * 2 + 37 + n;
+        uint8_t *nu = realloc(cs->undo, cap);
+        if (!nu) return RUPX_ERR_IO;
+        cs->undo = nu;
+        cs->undo_cap = cap;
+    }
+    memcpy(cs->undo + *used, rec, 37 + n);
+    *used += 37 + n;
+    return RUPX_OK;
+}
+
+static int put_outputs(rupx_chainstate *cs, MDB_txn *txn, const rupx_tx *tx, uint32_t height) {
+    uint8_t txid[32];
+    size_t o;
+    rupx_txid(tx, txid);
+    for (o = 0; o < tx->n_out; o++) {
+        rupx_coin c;
+        if (tx->out[o].type == RUPX_NULL_DATA) continue; /* never enters the UTXO set */
+        c.amount = tx->out[o].amount;
+        c.type = tx->out[o].type;
+        memcpy(c.payload, tx->out[o].payload, 32);
+        c.payload_len = 32;
+        c.height = height;
+        c.is_coinbase = tx->is_coinbase;
+        if (rupx_db_put_coin(&cs->db, txn, txid, (uint32_t)o, &c)) return RUPX_ERR_IO;
+    }
+    return RUPX_OK;
+}
+
+/* §4.4 steps 4–6 for the block whose parent is the current tip. */
+static int connect_block(rupx_chainstate *cs, rupx_node_entry *e) {
+    rupx_block b;
+    MDB_txn *txn;
+    view_ctx vc;
+    rupx_utxo_view view;
+    uint64_t fees = 0, cb_total = 0;
+    size_t i, k, undo_used = 0;
+    uint32_t height = e->ce.height;
+    int err;
+
+    if ((err = load_block(cs, e, &b))) return err;
+    if (b.txs[0].in[0].prev_index != height) return RUPX_ERR_BAD_COINBASE;
+    if ((err = rupx_db_begin(&cs->db, 1, &txn))) return err;
+    vc.cs = cs;
+    vc.txn = txn;
+    view.get_coin = view_get_coin;
+    view.mtp = view_mtp;
+    view.ctx = &vc;
+
+    if ((err = put_outputs(cs, txn, &b.txs[0], height))) goto fail;
+    for (i = 1; i < b.n_tx; i++) {
+        const rupx_tx *tx = &b.txs[i];
+        uint64_t fee;
+        if (tx->n_in > RUPX_MAX_TX_IO) { err = RUPX_ERR_TOO_MANY; goto fail; }
+        if ((err = rupx_tx_validate(tx, &view, height, cs->coins, cs->spent, cs->ws, &fee))) goto fail;
+        fees += fee;
+        if (fees > RUPX_MAX_SUPPLY) { err = RUPX_ERR_AMOUNT_RANGE; goto fail; }
+        for (k = 0; k < tx->n_in; k++) {
+            if ((err = undo_append(cs, &undo_used, tx->in[k].prev_txid, tx->in[k].prev_index, &cs->coins[k])) ||
+                (err = rupx_db_del_coin(&cs->db, txn, tx->in[k].prev_txid, tx->in[k].prev_index)))
+                goto fail;
+        }
+        if ((err = put_outputs(cs, txn, tx, height))) goto fail;
+    }
+    for (k = 0; k < b.txs[0].n_out; k++) {
+        cb_total += b.txs[0].out[k].amount;
+        if (cb_total > RUPX_MAX_SUPPLY) { err = RUPX_ERR_BAD_COINBASE_AMOUNT; goto fail; }
+    }
+    if (cb_total > rupx_subsidy(height) + fees) { err = RUPX_ERR_BAD_COINBASE_AMOUNT; goto fail; }
+
+    if (rupx_db_put(&cs->db, txn, cs->db.undo, e->ce.hash, cs->undo, undo_used) ||
+        rupx_db_put(&cs->db, txn, cs->db.meta, TIP_KEY, e->ce.hash, 32)) {
+        err = RUPX_ERR_IO;
+        goto fail;
+    }
+    if ((err = rupx_db_commit(txn))) return err;
+    if ((err = set_active(cs, height, e))) return err;
+    if (cs->on_connect) cs->on_connect(cs->hook_ctx, &b);
+    return RUPX_OK;
+fail:
+    rupx_db_abort(txn);
+    return err;
+}
+
+static int disconnect_tip(rupx_chainstate *cs) {
+    rupx_node_entry *e = rupx_cs_tip(cs);
+    rupx_block b;
+    MDB_txn *txn;
+    const void *undo;
+    size_t undo_len, pos, i, o;
+    int err;
+
+    if (e->ce.height == 0) return RUPX_ERR_BAD_PREV;
+    if ((err = load_block(cs, e, &b)) || (err = rupx_db_begin(&cs->db, 1, &txn))) return err;
+    for (i = b.n_tx; i-- > 0;) {
+        uint8_t txid[32];
+        rupx_txid(&b.txs[i], txid);
+        for (o = 0; o < b.txs[i].n_out; o++)
+            if (b.txs[i].out[o].type != RUPX_NULL_DATA) rupx_db_del_coin(&cs->db, txn, txid, (uint32_t)o);
+    }
+    if (!rupx_db_get(&cs->db, txn, cs->db.undo, e->ce.hash, &undo, &undo_len)) {
+        rupx_db_abort(txn);
+        return RUPX_ERR_IO;
+    }
+    for (pos = 0; pos + 37 <= undo_len;) {
+        const uint8_t *rec = (const uint8_t *)undo + pos;
+        uint32_t index = (uint32_t)rec[32] | (uint32_t)rec[33] << 8 | (uint32_t)rec[34] << 16 | (uint32_t)rec[35] << 24;
+        rupx_coin c;
+        if (rupx_coin_deserialize(rec + 37, rec[36], &c) || rupx_db_put_coin(&cs->db, txn, rec, index, &c)) {
+            rupx_db_abort(txn);
+            return RUPX_ERR_IO;
+        }
+        pos += 37 + rec[36];
+    }
+    if (rupx_db_del(&cs->db, txn, cs->db.undo, e->ce.hash) ||
+        rupx_db_put(&cs->db, txn, cs->db.meta, TIP_KEY, PREV(e)->ce.hash, 32)) {
+        rupx_db_abort(txn);
+        return RUPX_ERR_IO;
+    }
+    if ((err = rupx_db_commit(txn))) return err;
+    cs->tip_height = e->ce.height - 1;
+    if (cs->on_disconnect) cs->on_disconnect(cs->hook_ctx, &b);
+    return RUPX_OK;
+}
+
+static void mark_failed(rupx_chainstate *cs, rupx_node_entry *e) {
+    e->status |= RUPX_ENTRY_FAILED;
+    persist_entry_now(cs, e);
+}
+
+/* Switch to cand if it has more work and every block on its branch has data. */
+static int activate(rupx_chainstate *cs, rupx_node_entry *cand) {
+    rupx_node_entry *tip = rupx_cs_tip(cs), *x;
+    const rupx_chain_entry *fork, **dis = NULL, **con = NULL;
+    size_t nd, nc, i, j;
+    int err = RUPX_OK;
+
+    if ((cand->status & RUPX_ENTRY_FAILED) || !rupx_chain_better(&cand->ce, &tip->ce)) return RUPX_OK;
+    if (!(fork = rupx_chain_fork_point(&tip->ce, &cand->ce))) return RUPX_ERR_BAD_PREV;
+    for (x = cand; &x->ce != fork; x = PREV(x))
+        if (!(x->status & RUPX_ENTRY_DATA) || (x->status & RUPX_ENTRY_FAILED)) return RUPX_OK; /* wait */
+    dis = malloc((tip->ce.height - fork->height + 1) * sizeof *dis);
+    con = malloc((cand->ce.height - fork->height + 1) * sizeof *con);
+    if (!dis || !con) { err = RUPX_ERR_IO; goto done; }
+    if ((err = rupx_chain_reorg_plan(&tip->ce, &cand->ce, dis, tip->ce.height - fork->height + 1, &nd, con,
+                                     cand->ce.height - fork->height + 1, &nc)))
+        goto done;
+    for (i = 0; i < nd; i++)
+        if ((err = disconnect_tip(cs))) goto done;
+    for (i = 0; i < nc; i++) {
+        if ((err = connect_block(cs, (rupx_node_entry *)con[i])) == RUPX_OK) continue;
+        /* This block and everything built on it are invalid; restore the old chain. */
+        for (j = i; j < nc; j++) mark_failed(cs, (rupx_node_entry *)con[j]);
+        for (j = 0; j < i; j++) disconnect_tip(cs);
+        for (j = nd; j-- > 0;) connect_block(cs, (rupx_node_entry *)dis[j]);
+        goto done;
+    }
+done:
+    free(dis);
+    free(con);
+    return err;
+}
+
+static int accept_block_at(rupx_chainstate *cs, const uint8_t *block, size_t len, int stored, uint64_t offset,
+                           rupx_node_entry **out) {
+    rupx_block b;
+    rupx_node_entry *e;
+    int err;
+    if ((err = rupx_block_parse(&b, block, len, cs->txs, POOL_TXS, cs->ins, POOL_IO, cs->outs, POOL_IO))) return err;
+    if ((err = rupx_cs_accept_header(cs, block, &e))) return err;
+    *out = e;
+    if (e->status & RUPX_ENTRY_DATA) return RUPX_OK;
+    if (!stored && (err = rupx_blockstore_append(&cs->bs, block, len, &offset))) return err;
+    e->offset = offset;
+    e->len = (uint32_t)len;
+    e->status |= RUPX_ENTRY_DATA;
+    if ((err = persist_entry_now(cs, e))) return err;
+    if ((err = activate(cs, e))) return err;
+    if (cs->best_header != e) activate(cs, cs->best_header); /* blocks that arrived out of order */
+    return (e->status & RUPX_ENTRY_FAILED) ? RUPX_ERR_BAD_PREV : RUPX_OK;
+}
+
+int rupx_cs_accept_block(rupx_chainstate *cs, const uint8_t *block, size_t len, rupx_node_entry **out) {
+    return accept_block_at(cs, block, len, 0, 0, out);
+}
+
+int rupx_cs_get_coin(rupx_chainstate *cs, const uint8_t txid[32], uint32_t index, rupx_coin *out) {
+    MDB_txn *txn;
+    int found;
+    if (rupx_db_begin(&cs->db, 0, &txn)) return 0;
+    found = rupx_db_get_coin(&cs->db, txn, txid, index, out);
+    rupx_db_abort(txn);
+    return found;
+}
+
+uint64_t rupx_cs_coin_count(rupx_chainstate *cs) {
+    MDB_txn *txn;
+    uint64_t n;
+    if (rupx_db_begin(&cs->db, 0, &txn)) return 0;
+    n = rupx_db_coin_count(&cs->db, txn);
+    rupx_db_abort(txn);
+    return n;
+}
+
+/* ---- open: load index, create genesis, recover from the block store ---- */
+typedef struct {
+    rupx_chainstate *cs;
+    int first;
+} recover_ctx;
+
+static int recover_cb(void *p, uint64_t offset, const uint8_t *block, size_t len) {
+    recover_ctx *rc = p;
+    rupx_node_entry *e;
+    uint8_t hash[32];
+    rupx_reader r;
+    rupx_block_header h;
+    if (rc->first) { /* the genesis record */
+        rc->first = 0;
+        return 0;
+    }
+    rupx_reader_init(&r, block, len);
+    if (rupx_header_read(&r, &h)) return 0;
+    rupx_block_hash(&h, hash);
+    if ((e = rupx_cs_find(rc->cs, hash)) && (e->status & RUPX_ENTRY_DATA)) return 0;
+    if (accept_block_at(rc->cs, block, len, 1, offset, &e) == RUPX_OK) rc->cs->recovered_blocks++;
+    return 0;
+}
+
+typedef struct {
+    rupx_node_entry **items;
+    size_t n, cap;
+} entry_list;
+
+static int load_index(rupx_chainstate *cs, const uint8_t genesis_hash[32]) {
+    MDB_txn *txn;
+    MDB_cursor *cur;
+    MDB_val k, v;
+    entry_list all = {NULL, 0, 0};
+    const void *tipv;
+    size_t tipl, i;
+    int rc;
+    rupx_node_entry *tip, *x;
+
+    if (rupx_db_begin(&cs->db, 0, &txn) || mdb_cursor_open(txn, cs->db.index, &cur)) return RUPX_ERR_IO;
+    for (rc = mdb_cursor_get(cur, &k, &v, MDB_FIRST); rc == 0; rc = mdb_cursor_get(cur, &k, &v, MDB_NEXT)) {
+        rupx_node_entry *e;
+        rupx_reader r;
+        if (v.mv_size != INDEX_VAL_LEN || !(e = new_entry(v.mv_data))) continue;
+        rupx_reader_init(&r, (const uint8_t *)v.mv_data + RUPX_HEADER_LEN, INDEX_VAL_LEN - RUPX_HEADER_LEN);
+        rupx_read_u8(&r, &e->status);
+        rupx_read_u64(&r, &e->offset);
+        rupx_read_u32(&r, &e->len);
+        if (all.n == all.cap) {
+            size_t ncap = all.cap ? all.cap * 2 : 1024;
+            rupx_node_entry **ni = realloc(all.items, ncap * sizeof *ni);
+            if (!ni) break;
+            all.items = ni;
+            all.cap = ncap;
+        }
+        all.items[all.n++] = e;
+        insert(cs, e);
+    }
+    mdb_cursor_close(cur);
+    if (!rupx_db_get(&cs->db, txn, cs->db.meta, TIP_KEY, &tipv, &tipl) ||
+        tipl != 32) {
+        rupx_db_abort(txn);
+        free(all.items);
+        return RUPX_ERR_IO;
+    }
+    tip = rupx_cs_find(cs, tipv);
+    rupx_db_abort(txn);
+
+    /* Link parents before children: resolve each entry by walking up to a linked ancestor. */
+    for (i = 0; i < all.n; i++) {
+        rupx_node_entry *stack_top = all.items[i];
+        entry_list path = {NULL, 0, 0};
+        while (stack_top && stack_top->ce.chain_work.w[0] == 0 && !stack_top->ce.prev &&
+               memcmp(stack_top->ce.hash, genesis_hash, 32) != 0) {
+            rupx_reader r;
+            rupx_block_header h;
+            if (path.n == path.cap) {
+                size_t ncap = path.cap ? path.cap * 2 : 64;
+                rupx_node_entry **np = realloc(path.items, ncap * sizeof *np);
+                if (!np) break;
+                path.items = np;
+                path.cap = ncap;
+            }
+            path.items[path.n++] = stack_top;
+            rupx_reader_init(&r, stack_top->header, RUPX_HEADER_LEN);
+            rupx_header_read(&r, &h);
+            stack_top = rupx_cs_find(cs, h.prev_hash);
+        }
+        if (!stack_top) { /* parent missing from the index: cannot be placed in the tree */
+            while (path.n) path.items[--path.n]->status |= RUPX_ENTRY_FAILED;
+            free(path.items);
+            continue;
+        }
+        if (memcmp(stack_top->ce.hash, genesis_hash, 32) == 0 && rupx_u256_is_zero(&stack_top->ce.chain_work))
+            link_entry(stack_top, NULL);
+        while (path.n) {
+            rupx_node_entry *e = path.items[--path.n];
+            rupx_reader r;
+            rupx_block_header h;
+            rupx_reader_init(&r, e->header, RUPX_HEADER_LEN);
+            rupx_header_read(&r, &h);
+            link_entry(e, rupx_cs_find(cs, h.prev_hash));
+        }
+        free(path.items);
+    }
+    for (i = 0; i < all.n; i++)
+        if (rupx_chain_better(&all.items[i]->ce, &cs->best_header->ce) && !(all.items[i]->status & RUPX_ENTRY_FAILED))
+            cs->best_header = all.items[i];
+    free(all.items);
+    if (!tip) return RUPX_ERR_IO;
+    for (x = tip; x; x = PREV(x))
+        if (set_active(cs, x->ce.height, x)) return RUPX_ERR_IO;
+    cs->tip_height = tip->ce.height;
+    return RUPX_OK;
+}
+
+int rupx_cs_open(rupx_chainstate *cs, rupx_net net, const char *datadir) {
+    char path[1024];
+    uint8_t gen[512], ghash[32];
+    size_t glen;
+    rupx_reader r;
+    rupx_block_header gh;
+    rupx_node_entry *g;
+    recover_ctx rc;
+    int err, fresh;
+
+    memset(cs, 0, sizeof *cs);
+    cs->net = net;
+    cs->pow_limit = rupx_net_pow_limit(net);
+    cs->now = wall_clock;
+    if ((err = rupx_genesis_build(net, gen, sizeof gen, &glen))) return err;
+    rupx_reader_init(&r, gen, glen);
+    rupx_header_read(&r, &gh);
+    rupx_block_hash(&gh, ghash);
+
+    cs->nbuckets = 1024;
+    cs->buckets = calloc(cs->nbuckets, sizeof *cs->buckets);
+    cs->blockbuf = malloc(RUPX_MAX_BLOCK_SIZE);
+    cs->txs = malloc(POOL_TXS * sizeof *cs->txs);
+    cs->ins = malloc(POOL_IO * sizeof *cs->ins);
+    cs->outs = malloc(POOL_IO * sizeof *cs->outs);
+    cs->coins = malloc(RUPX_MAX_TX_IO * sizeof *cs->coins);
+    cs->spent = malloc(RUPX_MAX_TX_IO * sizeof *cs->spent);
+    cs->ws = malloc(sizeof *cs->ws);
+    cs->undo_cap = 65536;
+    cs->undo = malloc(cs->undo_cap);
+    if (!cs->buckets || !cs->blockbuf || !cs->txs || !cs->ins || !cs->outs || !cs->coins || !cs->spent || !cs->ws ||
+        !cs->undo)
+        return RUPX_ERR_IO;
+
+    mkdir(datadir, 0700);
+    snprintf(path, sizeof path, "%s/blocks.dat", datadir);
+    if ((err = rupx_blockstore_open(&cs->bs, path))) return err;
+    snprintf(path, sizeof path, "%s/chainstate", datadir);
+    if ((err = rupx_db_open(&cs->db, path))) return err;
+
+    {
+        MDB_txn *txn;
+        const void *v;
+        size_t l;
+        rupx_db_begin(&cs->db, 0, &txn);
+        fresh = !rupx_db_get(&cs->db, txn, cs->db.meta, TIP_KEY, &v, &l);
+        rupx_db_abort(txn);
+    }
+
+    if (!(g = new_entry(gen))) return RUPX_ERR_IO;
+    if (fresh) {
+        MDB_txn *txn;
+        uint8_t first[512];
+        size_t flen;
+        link_entry(g, NULL);
+        /* Reuse a genesis already in the store (chain state deleted for a rebuild). */
+        if (cs->bs.size > 0 && rupx_blockstore_read(&cs->bs, 0, first, sizeof first, &flen) == RUPX_OK) {
+            if (flen != glen || memcmp(first, gen, glen) != 0) return RUPX_ERR_BAD_CONFIG; /* other network */
+            g->offset = 0;
+        } else if ((err = rupx_blockstore_append(&cs->bs, gen, glen, &g->offset))) {
+            return err;
+        }
+        g->len = (uint32_t)glen;
+        g->status = RUPX_ENTRY_HEADER | RUPX_ENTRY_DATA;
+        if (insert(cs, g) || rupx_db_begin(&cs->db, 1, &txn)) return RUPX_ERR_IO;
+        if (persist_entry(cs, txn, g) ||
+            rupx_db_put(&cs->db, txn, cs->db.meta, TIP_KEY, g->ce.hash, 32) ||
+            rupx_db_commit(txn))
+            return RUPX_ERR_IO;
+        cs->best_header = g;
+        if ((err = set_active(cs, 0, g))) return err;
+    } else {
+        free(g);
+        cs->best_header = NULL;
+        {
+            /* best_header must be non-NULL while loading; start from a zero-work sentinel. */
+            static rupx_node_entry sentinel;
+            cs->best_header = &sentinel;
+            if ((err = load_index(cs, ghash))) return err;
+            if (cs->best_header == &sentinel) cs->best_header = rupx_cs_tip(cs);
+        }
+        if (memcmp(cs->active[0]->ce.hash, ghash, 32) != 0) return RUPX_ERR_BAD_CONFIG;
+    }
+
+    /* Blocks stored but not yet indexed (crash between the two writes) are re-validated. */
+    rc.cs = cs;
+    rc.first = 1;
+    return rupx_blockstore_scan(&cs->bs, recover_cb, &rc);
+}
+
+void rupx_cs_close(rupx_chainstate *cs) {
+    size_t i;
+    for (i = 0; cs->buckets && i < cs->nbuckets; i++)
+        while (cs->buckets[i]) {
+            rupx_node_entry *e = cs->buckets[i];
+            cs->buckets[i] = e->hnext;
+            free(e);
+        }
+    free(cs->buckets);
+    free(cs->active);
+    free(cs->blockbuf);
+    free(cs->txs);
+    free(cs->ins);
+    free(cs->outs);
+    free(cs->coins);
+    free(cs->spent);
+    free(cs->ws);
+    free(cs->undo);
+    rupx_db_close(&cs->db);
+    rupx_blockstore_close(&cs->bs);
+    memset(cs, 0, sizeof *cs);
+}
