@@ -37,6 +37,16 @@ void rupx_block_hash(const rupx_block_header *h, uint8_t out[32]);
 typedef void (*rupx_leaf_fn)(void *ctx, size_t i, uint8_t out[32]);
 void rupx_merkle_root(rupx_leaf_fn get_leaf, void *ctx, size_t n, uint8_t out[32]);
 
+/* §4.2 inclusion proof (RFC 9162 audit path with RUPX tags) for leaf `index` of n: sibling
+ * hashes from the leaf upwards. Returns the count, or 0 with *err set (index out of range, or
+ * more than cap hashes). A block's 16k transactions need 14; 32 covers any tree. */
+#define RUPX_MERKLE_MAX_PATH 32
+size_t rupx_merkle_path(rupx_leaf_fn get_leaf, void *ctx, size_t n, size_t index, uint8_t (*path)[32], size_t cap,
+                        int *err);
+/* 1 if `path` proves `leaf` is leaf `index` of an n-leaf tree whose root is `root`. */
+int rupx_merkle_verify(const uint8_t leaf[32], size_t index, size_t n, const uint8_t (*path)[32], size_t len,
+                       const uint8_t root[32]);
+
 /* §4.1–§4.3: parse and run context-free checks. Transactions go into txs[0 … tx_cap), their
  * inputs and outputs into the shared pools. RUPX_ERR_CAPACITY if any array is too small. */
 int rupx_block_parse(rupx_block *b, const uint8_t *buf, size_t len, rupx_tx *txs, size_t tx_cap,

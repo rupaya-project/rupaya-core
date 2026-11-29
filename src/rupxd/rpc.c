@@ -16,6 +16,7 @@
 
 #include "miner.h"
 #include "node.h"
+#include "light.h"
 #include "rupx/error.h"
 #include "rupx/silentpay.h"
 
@@ -108,8 +109,12 @@ static void m_getinfo(rupx_node *n, sbuf *b) {
     static const char *const names[3] = {"mainnet", "testnet", "regtest"};
     size_t ready = 0, i;
     for (i = 0; i < n->n_peers; i++) ready += n->peers[i].ready != 0;
-    sb_printf(b, "{\"result\":{\"network\":\"%s\",\"height\":%u,\"tip\":\"", names[n->net], n->cs.tip_height);
-    sb_hex(b, rupx_cs_tip(&n->cs)->ce.hash, 32);
+    rupx_node_entry *best = n->cs.best_header;
+    /* A light node's height is its best header chain (it has no blocks to connect). */
+    sb_printf(b, "{\"result\":{\"network\":\"%s\",\"light\":%s,\"height\":%u,\"headers\":%u,\"tip\":\"",
+              names[n->net], n->light ? "true" : "false", n->light ? rupx_light_height(n) : n->cs.tip_height,
+              best ? best->ce.height : 0);
+    sb_hex(b, n->light && best ? best->ce.hash : rupx_cs_tip(&n->cs)->ce.hash, 32);
     sb_printf(b, "\",\"peers\":%zu,\"mempool\":%zu,\"utxos\":%llu}}", ready, n->mp.count,
               (unsigned long long)rupx_cs_coin_count(&n->cs));
 }
@@ -149,14 +154,75 @@ static void m_sendrawtransaction(rupx_node *n, sbuf *b, const char *arg) {
         reply_error(b, RUPX_ERR_BAD_CONFIG);
         return;
     }
-    if ((err = rupx_mempool_accept(&n->mp, n->rx, (size_t)len, txid))) {
+    if (n->light) { /* no UTXO set to check it against: pass it to FULL peers, which will */
+        static rupx_txin in[RUPX_MAX_TX_IO];
+        static rupx_txout out[RUPX_MAX_TX_IO];
+        rupx_tx tx;
+        size_t i, sent = 0;
+        if ((err = rupx_tx_parse(&tx, n->rx, (size_t)len, in, RUPX_MAX_TX_IO, out, RUPX_MAX_TX_IO))) {
+            reply_error(b, err);
+            return;
+        }
+        rupx_txid(&tx, txid);
+        for (i = 0; i < n->n_peers; i++)
+            if (n->peers[i].ready && (n->peers[i].services & RUPX_SERVICE_FULL) && rupx_node_is_live(n, &n->peers[i]))
+                sent += rupx_node_send(n, &n->peers[i], RUPX_MSG_TX, n->rx, (size_t)len) == RUPX_OK;
+        if (!sent) {
+            reply_error(b, RUPX_ERR_IO);
+            return;
+        }
+    } else if ((err = rupx_mempool_accept(&n->mp, n->rx, (size_t)len, txid))) {
         reply_error(b, err);
         return;
+    } else {
+        rupx_node_relay_inv(n, NULL, 1, txid);
     }
-    rupx_node_relay_inv(n, NULL, 1, txid);
     sb_printf(b, "{\"result\":\"");
     sb_hex(b, txid, 32);
     sb_printf(b, "\"}");
+}
+
+/* getmerkleproof <txid> <from height> (FULL node): the §6.4 PROOF payload, for apps that verify
+ * against their own headers. */
+static void m_getmerkleproof(rupx_node *n, sbuf *b, const char *txhex, const char *from) {
+    uint8_t txid[32], *out;
+    size_t len;
+    int found;
+    if (n->light || unhex(txhex, txid, 32) != 32) {
+        reply_error(b, n->light ? RUPX_ERR_BAD_CONFIG : RUPX_ERR_RANGE);
+        return;
+    }
+    if (rupx_light_build_proof(n, txid, (uint32_t)strtoul(from, NULL, 10), &out, &len, &found) != RUPX_OK) {
+        reply_error(b, RUPX_ERR_IO);
+        return;
+    }
+    if (!found) {
+        reply_error(b, RUPX_ERR_MISSING_INPUT);
+    } else {
+        sb_printf(b, "{\"result\":\"");
+        sb_hex(b, out, len);
+        sb_printf(b, "\"}");
+    }
+    free(out);
+}
+
+/* verifytx <txid> <from height> (light node): proved yet? Asks FULL peers if not; call again. */
+static void m_verifytx(rupx_node *n, sbuf *b, const char *txhex, const char *from) {
+    uint8_t txid[32];
+    rupx_proof_req *q;
+    if (!n->light || unhex(txhex, txid, 32) != 32) {
+        reply_error(b, !n->light ? RUPX_ERR_BAD_CONFIG : RUPX_ERR_RANGE);
+        return;
+    }
+    q = rupx_light_request(n, txid, (uint32_t)strtoul(from, NULL, 10));
+    if (q->status == RUPX_PROOF_VERIFIED) {
+        sb_printf(b, "{\"result\":{\"verified\":true,\"height\":%u,\"confirmations\":%u,\"block\":\"", q->height,
+                  rupx_light_height(n) - q->height + 1);
+        sb_hex(b, q->block_hash, 32);
+        sb_printf(b, "\"}}");
+    } else {
+        sb_printf(b, "{\"result\":{\"verified\":false,\"peers_asked\":%u,\"not_found\":%u}}", q->asked, q->not_found);
+    }
 }
 
 static void m_getrawmempool(rupx_node *n, sbuf *b) {
@@ -307,6 +373,8 @@ static void dispatch(rupx_node *n, int argc, char **argv, sbuf *b) {
     else if (strcmp(m, "getblock") == 0) { NEED(1); m_getblock(n, b, argv[1]); }
     else if (strcmp(m, "sendrawtransaction") == 0) { NEED(1); m_sendrawtransaction(n, b, argv[1]); }
     else if (strcmp(m, "getrawmempool") == 0) { NEED(0); m_getrawmempool(n, b); }
+    else if (strcmp(m, "getmerkleproof") == 0) { NEED(2); m_getmerkleproof(n, b, argv[1], argv[2]); }
+    else if (strcmp(m, "verifytx") == 0) { NEED(2); m_verifytx(n, b, argv[1], argv[2]); }
     else if (strcmp(m, "getblocktemplate") == 0) { NEED(1); m_getblocktemplate(n, b, argv[1]); }
     else if (strcmp(m, "submitblock") == 0) { NEED(1); m_submitblock(n, b, argv[1]); }
     else if (strcmp(m, "getpeerinfo") == 0) { NEED(0); m_getpeerinfo(n, b); }

@@ -2,6 +2,7 @@
 #define _POSIX_C_SOURCE 200809L
 #include "node.h"
 #include "discovery.h"
+#include "light.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -97,7 +98,7 @@ void rupx_node_send_version(rupx_node *n, rupx_peer *p) {
     rupx_writer w;
     rupx_writer_init(&w, buf, sizeof buf);
     rupx_write_u32(&w, 1);
-    rupx_write_u64(&w, 0);
+    rupx_write_u64(&w, n->light ? 0 : RUPX_SERVICE_FULL); /* §6.4 services */
     rupx_write_u64(&w, n->now());
     rupx_write_varint(&w, n->cs.tip_height);
     rupx_write_bytes(&w, (const uint8_t *)agent, sizeof agent - 1);
@@ -159,6 +160,7 @@ static void on_version(rupx_node *n, rupx_peer *p, const uint8_t *pl, size_t len
     if (!p->sent_version || p->ready) rupx_node_send_version(n, p);
     p->ready = 1;
     p->height = (uint32_t)height;
+    p->services = services;
     send_peers(n, p);
     rupx_sync_send_getheaders(n, p, rupx_cs_tip(&n->cs));
     /* Announce our mempool: a payment signed while offline spreads as soon as any link returns. */
@@ -275,8 +277,10 @@ void rupx_node_handle(rupx_node *n, rupx_peer *p, uint8_t type, const uint8_t *p
     case RUPX_MSG_GETDATA: on_inv(n, p, pl, len, 1); break;
     case RUPX_MSG_GETHEADERS: rupx_sync_on_getheaders(n, p, pl, len); break;
     case RUPX_MSG_HEADERS: rupx_sync_on_headers(n, p, pl, len); break;
-    case RUPX_MSG_TX: on_tx(n, p, pl, len); break;
-    case RUPX_MSG_BLOCK: rupx_sync_on_block(n, p, pl, len); break;
+    case RUPX_MSG_TX: if (!n->light) on_tx(n, p, pl, len); break;   /* a light node has no UTXO set */
+    case RUPX_MSG_BLOCK: if (!n->light) rupx_sync_on_block(n, p, pl, len); break;
+    case RUPX_MSG_GETPROOF: rupx_light_on_getproof(n, p, pl, len); break;
+    case RUPX_MSG_PROOF: if (n->light) rupx_light_on_proof(n, p, pl, len); break;
     case RUPX_MSG_PEERS: on_peers(n, p, pl, len); break;
     default: break; /* §6.1: unknown and reserved types are ignored */
     }

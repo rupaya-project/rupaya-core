@@ -48,6 +48,61 @@ void rupx_merkle_root(rupx_leaf_fn get_leaf, void *ctx, size_t n, uint8_t out[32
     mth(get_leaf, ctx, 0, n, out);
 }
 
+/* Path for leaf m of the subtree [lo, lo + n): deepest sibling first, as RFC 9162 orders it. */
+static size_t path_of(rupx_leaf_fn get_leaf, void *ctx, size_t lo, size_t n, size_t m, uint8_t (*path)[32], size_t cap) {
+    size_t k = 1, got;
+    if (n == 1) return 0;
+    while (k * 2 < n) k *= 2;
+    got = m < k ? path_of(get_leaf, ctx, lo, k, m, path, cap) : path_of(get_leaf, ctx, lo + k, n - k, m - k, path, cap);
+    if (got == (size_t)-1 || got == cap) return (size_t)-1;
+    if (m < k) mth(get_leaf, ctx, lo + k, n - k, path[got]);
+    else mth(get_leaf, ctx, lo, k, path[got]);
+    return got + 1;
+}
+
+size_t rupx_merkle_path(rupx_leaf_fn get_leaf, void *ctx, size_t n, size_t index, uint8_t (*path)[32], size_t cap,
+                        int *err) {
+    size_t got;
+    *err = RUPX_OK;
+    if (n == 0 || index >= n) {
+        *err = RUPX_ERR_RANGE;
+        return 0;
+    }
+    if ((got = path_of(get_leaf, ctx, 0, n, index, path, cap)) == (size_t)-1) {
+        *err = RUPX_ERR_CAPACITY;
+        return 0;
+    }
+    return got;
+}
+
+int rupx_merkle_verify(const uint8_t leaf[32], size_t index, size_t n, const uint8_t (*path)[32], size_t len,
+                       const uint8_t root[32]) {
+    uint8_t r[32], pair[64];
+    size_t fn = index, sn, i;
+    if (n == 0 || index >= n) return 0;
+    sn = n - 1;
+    rupx_tagged_hash("RUPX/leaf", leaf, 32, r);
+    for (i = 0; i < len; i++) { /* RFC 9162 §2.1.3.2 */
+        if (sn == 0) return 0;
+        if ((fn & 1) || fn == sn) {
+            memcpy(pair, path[i], 32);
+            memcpy(pair + 32, r, 32);
+            if (!(fn & 1))
+                while (!(fn & 1) && fn != 0) {
+                    fn >>= 1;
+                    sn >>= 1;
+                }
+        } else {
+            memcpy(pair, r, 32);
+            memcpy(pair + 32, path[i], 32);
+        }
+        rupx_tagged_hash("RUPX/node", pair, 64, r);
+        fn >>= 1;
+        sn >>= 1;
+    }
+    return sn == 0 && memcmp(r, root, 32) == 0;
+}
+
 static void txid_leaf(void *ctx, size_t i, uint8_t out[32]) {
     rupx_txid(&((const rupx_block *)ctx)->txs[i], out);
 }

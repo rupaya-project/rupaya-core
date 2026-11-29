@@ -2,21 +2,26 @@
  *   rupxd [-regtest|-testnet|-mainnet] [-datadir=DIR] [-listen=IP:PORT|-nolisten]
  *         [-connect=ADDR ...] [-rpc=SOCKET] [-filedir=DIR] [-qrdir=DIR] [-sms=DEVICE]
  *         [-proxy=IP:PORT] [-i2psam=IP:PORT] [-pt=EXE [-ptmethod=obfs4]] [-lan] [-bt]
- *         [-peerfile=FILE ...] [-externaladdr=ADDR]
+ *         [-peerfile=FILE ...] [-externaladdr=ADDR] [-light] [-par=N]
  * -connect takes any PEERS-format address (IPv4, .onion, .b32.i2p, "ip:port#bridge-args") and
  * dials it over the matching transport. -proxy is a Tor SOCKS5 port; -i2psam an I2P SAM bridge;
  * -pt a pluggable-transport client (obfs4proxy, lyrebird); -lan finds peers by UDP multicast;
  * -bt uses Bluetooth RFCOMM (Linux, BlueZ). -peerfile imports addresses (one per line, as
  * scanned from a QR code or shared by hand); -externaladdr is advertised to peers (e.g. our onion).
+ * -light keeps headers only (every proof of work checked) and proves payments with Merkle proofs
+ * from FULL peers: `verifytx <txid> <from height>` (a phone or other small device).
+ * -par=N verifies header proof of work on N threads (default: every core; 1 = one at a time).
  * Defaults: regtest; datadir ~/.rupaya/<network>; listen 0.0.0.0:<network port>;
  * RPC socket <datadir>/rpc.sock (mode 0600). */
 #define _POSIX_C_SOURCE 200809L
+#define _DARWIN_C_SOURCE /* _SC_NPROCESSORS_ONLN */
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
 #include <time.h>
+#include <unistd.h>
 
 #include "discovery.h"
 #include "node.h"
@@ -44,7 +49,7 @@ int main(int argc, char **argv) {
     static rupx_transport t_tor = {&rupx_tcp_ops, NULL, 0}, t_i2p = {&rupx_tcp_ops, NULL, 0}, t_pt = {&rupx_tcp_ops, NULL, 0},
                           t_lan = {&rupx_lan_ops, NULL, 0}, t_bt = {&rupx_tcp_ops, NULL, 0};
     const char *connects[16], *peerfiles[8], *listen = listen_buf;
-    int n_connect = 0, n_peerfile = 0, i, nolisten = 0, err;
+    int n_connect = 0, n_peerfile = 0, i, nolisten = 0, err, light = 0, par = 0;
     struct sigaction sa;
 
     for (i = 1; i < argc; i++) {
@@ -68,6 +73,8 @@ int main(int argc, char **argv) {
         else if (strcmp(a, "-bt") == 0) snprintf(bt, sizeof bt, "1");
         else if (strncmp(a, "-peerfile=", 10) == 0 && n_peerfile < 8) peerfiles[n_peerfile++] = a + 10;
         else if (strncmp(a, "-externaladdr=", 14) == 0) snprintf(ext, sizeof ext, "%s", a + 14);
+        else if (strcmp(a, "-light") == 0) light = 1;
+        else if (strncmp(a, "-par=", 5) == 0) par = (int)strtol(a + 5, NULL, 10);
         else {
             fprintf(stderr, "unknown option: %s\n", a);
             return 2;
@@ -115,6 +122,9 @@ int main(int argc, char **argv) {
             }
         }
     }
+    node.light = light;
+    if (par <= 0) par = (int)sysconf(_SC_NPROCESSORS_ONLN);
+    node.cs.verify_threads = par > 0 ? (unsigned)(par > 64 ? 64 : par) : 1;
     rupx_discovery_load_seeds(&node);
     for (i = 0; i < n_peerfile; i++)
         if (rupx_discovery_load_file(&node, peerfiles[i]) < 0) fprintf(stderr, "warning: cannot read %s\n", peerfiles[i]);

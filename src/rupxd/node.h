@@ -24,10 +24,24 @@ typedef struct {
     int score;
     uint64_t banned_until;
     uint32_t height;      /* as announced in VERSION */
+    uint64_t services;    /* as announced in VERSION; bit 0 = FULL (serves blocks and proofs) */
     uint64_t last_recv;   /* liveness (discovery.c): last message from it */
     uint64_t last_ping;
     uint64_t rehandshake_at; /* when a silent peer was re-handshaken, 0 if not */
 } rupx_peer;
+
+/* light.c: a payment this light node has asked FULL peers to prove. */
+typedef struct {
+    uint8_t txid[32];
+    uint8_t block_hash[32];
+    uint32_t from_height;
+    uint32_t height;
+    uint8_t status;      /* RUPX_PROOF_PENDING or RUPX_PROOF_VERIFIED */
+    uint8_t not_found;   /* peers that searched their window and did not find it */
+    uint8_t asked;       /* peers asked */
+    uint64_t asked_at;
+} rupx_proof_req;
+#define RUPX_MAX_PROOFS 64
 
 typedef struct rupx_node {
     rupx_net net;
@@ -46,6 +60,9 @@ typedef struct rupx_node {
     size_t addr_next;     /* discovery.c: next address to dial */
     uint64_t last_discovery;
     uint64_t nonce;
+    int light;            /* -light: headers only, payments proved by FULL peers (light.c) */
+    rupx_proof_req proofs[RUPX_MAX_PROOFS];
+    size_t n_proofs;
     uint8_t *rx;          /* receive buffer */
     uint8_t *tx;          /* send buffer */
     int rpc_fd;

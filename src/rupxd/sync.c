@@ -84,7 +84,8 @@ void rupx_sync_request_blocks(rupx_node *n, rupx_peer *p) {
     uint8_t buf[1 + BLOCKS_PER_REQUEST * 33];
     size_t k = 0, i;
     uint64_t now = n->now();
-    if (!rupx_node_is_live(n, p)) return;
+    /* Blocks only into a full node, and only from a FULL peer (§6.4 services). */
+    if (n->light || !(p->services & 1) || !rupx_node_is_live(n, p)) return;
     /* Lowest missing blocks on the best-header branch (everything above where it meets the active
      * chain), not already in flight. Blocks above a gap may already have data, so walk the whole
      * branch rather than stopping at the first block that has it. */
@@ -108,9 +109,23 @@ void rupx_sync_request_blocks(rupx_node *n, rupx_peer *p) {
     rupx_node_send(n, p, RUPX_MSG_GETDATA, buf, 1 + k * 33);
 }
 
+/* SC-011: show initial-sync progress (at most every 10 s, only while far behind). */
+static void sync_progress(rupx_node *n) {
+    static uint64_t last_t, last_count;
+    uint64_t now = n->now();
+    rupx_node_entry *best = n->cs.best_header;
+    if (!best || now < last_t + 10) return;
+    if (last_t && n->cs.headers_verified > last_count)
+        printf("rupxd: headers %u verified (%llu/s on %u threads)\n", best->ce.height,
+               (unsigned long long)((n->cs.headers_verified - last_count) / (now - last_t)), n->cs.verify_threads);
+    fflush(stdout);
+    last_t = now;
+    last_count = n->cs.headers_verified;
+}
+
 void rupx_sync_on_headers(rupx_node *n, rupx_peer *p, const uint8_t *pl, size_t len) {
     rupx_reader r;
-    uint64_t count, i;
+    uint64_t count;
     rupx_node_entry *e = NULL;
     rupx_reader_init(&r, pl, len);
     if (rupx_read_varint(&r, &count) || count > MAX_HEADERS ||
@@ -118,18 +133,20 @@ void rupx_sync_on_headers(rupx_node *n, rupx_peer *p, const uint8_t *pl, size_t 
         rupx_node_misbehave(n, p, 20);
         return;
     }
-    for (i = 0; i < count; i++) {
-        int err = rupx_cs_accept_header(&n->cs, pl + r.pos + i * RUPX_HEADER_LEN, &e);
-        if (err && getenv("RUPXD_DEBUG")) fprintf(stderr, "header %llu from %s: %s\n", (unsigned long long)i, p->addr, rupx_err_name(err));
+    {
+        size_t kept;
+        int err = rupx_cs_accept_headers(&n->cs, pl + r.pos, (size_t)count, &kept, &e);
+        if (err && getenv("RUPXD_DEBUG")) fprintf(stderr, "headers from %s: %zu kept, %s\n", p->addr, kept, rupx_err_name(err));
+        sync_progress(n);
         if (err == RUPX_ERR_BAD_PREV) { /* we are on a different branch: ask again from our tip */
             rupx_sync_send_getheaders(n, p, rupx_cs_tip(&n->cs));
             return;
         }
-        if (err == RUPX_ERR_TIME_TOO_NEW) break; /* our clock may lag: retry later, no penalty */
-        if (err) {
+        if (err && err != RUPX_ERR_TIME_TOO_NEW) { /* TIME_TOO_NEW: our clock may lag; no penalty */
             rupx_node_misbehave(n, p, RUPX_BAN_SCORE);
             return;
         }
+        if (err) e = NULL; /* stopped early: ask again later rather than racing ahead */
     }
     if (count == MAX_HEADERS && e) rupx_sync_send_getheaders(n, p, e);
     rupx_sync_request_blocks(n, p);

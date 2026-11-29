@@ -12,6 +12,8 @@
 #include "rupx/error.h"
 #include "rupx/hash.h"
 #include "rupx/pow.h"
+
+#include <pthread.h>
 #include "rupx/silentpay.h"
 
 #define POOL_TXS 25000   /* a 1 MB block holds fewer: the smallest transaction is > 40 bytes */
@@ -219,6 +221,162 @@ int rupx_cs_accept_header(rupx_chainstate *cs, const uint8_t header[RUPX_HEADER_
     return RUPX_OK;
 }
 
+/* ---- many headers at once, proof of work on every core (T114, research.md R-11) ---- */
+#define RUPX_ENTRY_PENDING 8 /* linked for this batch's checks only: not persisted, never best */
+#define PARALLEL_MIN 16      /* below this, a thread pool costs more than it saves */
+
+typedef struct {
+    rupx_pow_miner *m;
+    unsigned thread, threads;
+    rupx_node_entry **e;
+    const uint8_t (*keys)[32];
+    const uint8_t *key;      /* this run's key */
+    size_t lo, hi;           /* entries [lo, hi) share it */
+    uint8_t *ok;
+    const rupx_u256 *targets;
+} pow_job;
+
+static void *pow_worker(void *arg) {
+    pow_job *j = arg;
+    size_t i;
+    for (i = j->lo + j->thread; i < j->hi; i += j->threads) {
+        uint8_t pow[32];
+        if (!j->e[i]) continue;
+        rupx_pow_miner_hash(j->m, j->thread, j->e[i]->header, RUPX_HEADER_CORE_LEN, pow);
+        j->ok[i] = (uint8_t)rupx_pow_meets_target(pow, &j->targets[i]);
+    }
+    return NULL;
+}
+
+/* Hash entries [lo, hi) (one key) on all threads with a miner kept for that key. */
+static int pow_run(rupx_chainstate *cs, rupx_node_entry **e, const uint8_t (*keys)[32], const rupx_u256 *targets,
+                   uint8_t *ok, size_t lo, size_t hi) {
+    pthread_t th[64];
+    pow_job jobs[64];
+    unsigned t, threads = cs->verify_threads ? cs->verify_threads : 1;
+    if (threads > 64) threads = 64;
+    if (!cs->hdr_miner || memcmp(cs->hdr_miner_key, keys[lo], 32) != 0) {
+        if (cs->hdr_miner) rupx_pow_miner_free(cs->hdr_miner);
+        if (!(cs->hdr_miner = rupx_pow_miner_create(keys[lo], 32, threads, 0))) { /* no memory: one core */
+            size_t i;
+            for (i = lo; i < hi; i++) {
+                uint8_t pow[32];
+                if (!e[i]) continue;
+                if (rupx_pow_hash(keys[i], 32, e[i]->header, RUPX_HEADER_CORE_LEN, pow) != 0) return RUPX_ERR_IO;
+                ok[i] = (uint8_t)rupx_pow_meets_target(pow, &targets[i]);
+            }
+            return RUPX_OK;
+        }
+        memcpy(cs->hdr_miner_key, keys[lo], 32);
+    }
+    threads = rupx_pow_miner_threads(cs->hdr_miner);
+    for (t = 0; t < threads; t++) {
+        jobs[t].m = cs->hdr_miner;
+        jobs[t].thread = t;
+        jobs[t].threads = threads;
+        jobs[t].e = e;
+        jobs[t].keys = keys;
+        jobs[t].lo = lo;
+        jobs[t].hi = hi;
+        jobs[t].ok = ok;
+        jobs[t].targets = targets;
+        if (t && pthread_create(&th[t], NULL, pow_worker, &jobs[t]) != 0) return RUPX_ERR_IO;
+    }
+    pow_worker(&jobs[0]);
+    for (t = 1; t < threads; t++) pthread_join(th[t], NULL);
+    return RUPX_OK;
+}
+
+int rupx_cs_accept_headers(rupx_chainstate *cs, const uint8_t *headers, size_t n, size_t *accepted,
+                           rupx_node_entry **last) {
+    rupx_node_entry **e, **seen;
+    uint8_t (*keys)[32], *ok;
+    rupx_u256 *targets;
+    size_t i, j, checked = 0;
+    int err = RUPX_OK, err2;
+    *accepted = 0;
+    *last = NULL;
+    if (n < PARALLEL_MIN || cs->verify_threads <= 1) { /* one at a time, as before */
+        for (i = 0; i < n; i++) {
+            if ((err = rupx_cs_accept_header(cs, headers + i * RUPX_HEADER_LEN, last))) return err;
+            (*accepted)++;
+        }
+        return RUPX_OK;
+    }
+    e = calloc(n, sizeof *e);
+    seen = calloc(n, sizeof *seen);
+    keys = malloc(n * sizeof *keys);
+    targets = malloc(n * sizeof *targets);
+    ok = calloc(n, 1);
+    if (!e || !seen || !keys || !targets || !ok) { err = RUPX_ERR_IO; goto out; }
+    /* 1. In order: everything but the hash (time, target, seed key), linking each header so the
+     *    next can be checked against it. */
+    for (i = 0; i < n; i++) {
+        rupx_reader r;
+        rupx_block_header h;
+        uint8_t hash[32];
+        rupx_node_entry *prev, *known;
+        const uint8_t *hd = headers + i * RUPX_HEADER_LEN;
+        rupx_reader_init(&r, hd, RUPX_HEADER_LEN);
+        rupx_header_read(&r, &h);
+        if (h.pow_type != 0) { err = RUPX_ERR_POW_TYPE; break; }
+        rupx_block_hash(&h, hash);
+        if ((known = rupx_cs_find(cs, hash))) {
+            if (known->status & RUPX_ENTRY_FAILED) { err = RUPX_ERR_BAD_PREV; break; }
+            seen[i] = known; /* already have it: a link for what follows */
+            continue;
+        }
+        if (!(prev = rupx_cs_find(cs, h.prev_hash)) || (prev->status & RUPX_ENTRY_FAILED)) { err = RUPX_ERR_BAD_PREV; break; }
+        if (h.timestamp <= rupx_cs_mtp(prev)) { err = RUPX_ERR_TIME_TOO_OLD; break; }
+        if (h.timestamp > cs->now() + RUPX_FUTURE_TIME_LIMIT) { err = RUPX_ERR_TIME_TOO_NEW; break; }
+        if (h.target != rupx_cs_next_target(cs, prev) || rupx_compact_decode(h.target, &targets[i]) != RUPX_OK) {
+            err = RUPX_ERR_BAD_TARGET;
+            break;
+        }
+        rupx_cs_seed_key(prev, prev->ce.height + 1, keys[i]);
+        if (!(e[i] = new_entry(hd))) { err = RUPX_ERR_IO; break; }
+        link_entry(e[i], prev);
+        e[i]->status = RUPX_ENTRY_HEADER | RUPX_ENTRY_PENDING;
+        if (insert(cs, e[i])) { free(e[i]); e[i] = NULL; err = RUPX_ERR_IO; break; }
+    }
+    checked = i;
+    /* 2. Proof of work for all of them at once, one run per seed key (keys change every few
+     *    thousand blocks, so a batch is usually one run). */
+    for (i = 0; i < checked; i = j) {
+        if (!e[i]) { j = i + 1; continue; }
+        for (j = i + 1; j < checked && (!e[j] || memcmp(keys[j], keys[i], 32) == 0); j++) {
+        }
+        if ((err2 = pow_run(cs, e, (const uint8_t(*)[32])keys, targets, ok, i, j))) { err = err2; break; }
+    }
+    /* 3. In order again: keep the good ones; a bad one, and anything built on it, fails. */
+    for (i = 0; i < checked; i++) {
+        rupx_node_entry *x = e[i];
+        if (!x) { /* known before this batch */
+            *last = seen[i];
+            (*accepted)++;
+            continue;
+        }
+        if (!ok[i] || (PREV(x)->status & RUPX_ENTRY_FAILED)) {
+            x->status = RUPX_ENTRY_FAILED;
+            if (err != RUPX_ERR_IO) err = RUPX_ERR_BAD_POW; /* forged work outranks a later gap or clock skew */
+            continue;
+        }
+        x->status = RUPX_ENTRY_HEADER;
+        if (persist_entry_now(cs, x)) { x->status = RUPX_ENTRY_FAILED; err = RUPX_ERR_IO; continue; }
+        if (rupx_chain_better(&x->ce, &cs->best_header->ce)) cs->best_header = x;
+        cs->headers_verified++;
+        *last = x;
+        (*accepted)++;
+    }
+out:
+    free(e);
+    free(seen);
+    free(keys);
+    free(targets);
+    free(ok);
+    return err;
+}
+
 /* ---- UTXO view over an LMDB transaction ---- */
 typedef struct {
     rupx_chainstate *cs;
@@ -241,7 +399,7 @@ int rupx_cs_read_block(rupx_chainstate *cs, const rupx_node_entry *e, uint8_t *b
     return rupx_blockstore_read(&cs->bs, e->offset, buf, cap, len);
 }
 
-static int load_block(rupx_chainstate *cs, const rupx_node_entry *e, rupx_block *b) {
+int rupx_cs_load_block(rupx_chainstate *cs, const rupx_node_entry *e, rupx_block *b) {
     size_t len;
     int err;
     if ((err = rupx_cs_read_block(cs, e, cs->blockbuf, RUPX_MAX_BLOCK_SIZE, &len))) return err;
@@ -351,7 +509,7 @@ static int connect_block(rupx_chainstate *cs, rupx_node_entry *e) {
     uint32_t height = e->ce.height;
     int err;
 
-    if ((err = load_block(cs, e, &b))) return err;
+    if ((err = rupx_cs_load_block(cs, e, &b))) return err;
     if ((err = rupx_block_check_coinbase_height(&b, height))) return err;
     if ((err = rupx_db_begin(&cs->db, 1, &txn))) return err;
     vc.cs = cs;
@@ -402,7 +560,7 @@ static int disconnect_tip(rupx_chainstate *cs) {
     int err;
 
     if (e->ce.height == 0) return RUPX_ERR_BAD_PREV;
-    if ((err = load_block(cs, e, &b)) || (err = rupx_db_begin(&cs->db, 1, &txn))) return err;
+    if ((err = rupx_cs_load_block(cs, e, &b)) || (err = rupx_db_begin(&cs->db, 1, &txn))) return err;
     for (i = b.n_tx; i-- > 0;) {
         uint8_t txid[32];
         rupx_txid(&b.txs[i], txid);
@@ -643,6 +801,7 @@ int rupx_cs_open(rupx_chainstate *cs, rupx_net net, const char *datadir) {
     memset(cs, 0, sizeof *cs);
     cs->net = net;
     cs->pow_limit = rupx_net_pow_limit(net);
+    cs->verify_threads = 1; /* the node raises this to its core count (-par) */
     cs->now = wall_clock;
     if ((err = rupx_genesis_build(net, gen, sizeof gen, &glen))) return err;
     rupx_reader_init(&r, gen, glen);
@@ -724,6 +883,8 @@ int rupx_cs_open(rupx_chainstate *cs, rupx_net net, const char *datadir) {
 
 void rupx_cs_close(rupx_chainstate *cs) {
     size_t i;
+    if (cs->hdr_miner) rupx_pow_miner_free(cs->hdr_miner);
+    cs->hdr_miner = NULL;
     for (i = 0; cs->buckets && i < cs->nbuckets; i++)
         while (cs->buckets[i]) {
             rupx_node_entry *e = cs->buckets[i];

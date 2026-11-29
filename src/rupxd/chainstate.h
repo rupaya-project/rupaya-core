@@ -57,6 +57,10 @@ typedef struct rupx_chainstate {
     void (*on_disconnect)(void *ctx, const rupx_block *b);
     void *hook_ctx;
     uint64_t recovered_blocks;      /* blocks re-validated from the store at open */
+    unsigned verify_threads;        /* header proof-of-work threads (rupx_cs_accept_headers) */
+    struct rupx_pow_miner *hdr_miner; /* kept across batches for one seed key */
+    uint8_t hdr_miner_key[32];
+    uint64_t headers_verified;      /* progress, for display */
 } rupx_chainstate;
 
 int rupx_cs_open(rupx_chainstate *cs, rupx_net net, const char *datadir);
@@ -69,6 +73,11 @@ rupx_node_entry *rupx_cs_ancestor(rupx_node_entry *e, uint32_t height);
 
 /* §4.4 steps 1–3 for a header (89 bytes). *out is the (new or existing) entry. */
 int rupx_cs_accept_header(rupx_chainstate *cs, const uint8_t header[RUPX_HEADER_LEN], rupx_node_entry **out);
+/* n consecutive headers: the same checks, with proof of work hashed on verify_threads cores (each
+ * accepted header is saved at once, so an interrupted sync resumes). *accepted counts those kept;
+ * *last is the last header kept. The first error found is returned (as accept_header would). */
+int rupx_cs_accept_headers(rupx_chainstate *cs, const uint8_t *headers, size_t n, size_t *accepted,
+                           rupx_node_entry **last);
 /* §4.3 + §4.4: validate, store, and make it the tip if it has the most work. */
 int rupx_cs_accept_block(rupx_chainstate *cs, const uint8_t *block, size_t len, rupx_node_entry **out);
 
@@ -77,6 +86,8 @@ uint32_t rupx_cs_next_target(const rupx_chainstate *cs, rupx_node_entry *prev);
 uint64_t rupx_cs_mtp(rupx_node_entry *e);
 void rupx_cs_seed_key(rupx_node_entry *prev, uint32_t height, uint8_t key[32]);
 
+/* Read and parse a stored block into the chain state's scratch (valid until the next block call). */
+int rupx_cs_load_block(rupx_chainstate *cs, const rupx_node_entry *e, rupx_block *b);
 int rupx_cs_read_block(rupx_chainstate *cs, const rupx_node_entry *e, uint8_t *buf, size_t cap, size_t *len);
 /* UTXO lookup outside block connection (fresh read transaction). */
 int rupx_cs_get_coin(rupx_chainstate *cs, const uint8_t txid[32], uint32_t index, rupx_coin *out);

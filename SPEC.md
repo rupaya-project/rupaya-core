@@ -448,7 +448,8 @@ magic[4] | type u8 | length varint | payload[length] | checksum[4]
 | `0x03` | PONG | | `0x09` | BLOCK |
 | `0x04` | INV | | `0x0a` | CMPCT_BLOCK |
 | `0x05` | GETDATA | | `0x0b` | PEERS |
-| `0x06` | GETHEADERS | | | |
+| `0x06` | GETHEADERS | | `0x0c` | GETPROOF |
+| | | | `0x0d` | PROOF |
 
 ### §6.4 Payloads
 
@@ -456,7 +457,7 @@ Peer-protocol rules are not consensus: nodes that disagree here still agree on t
 
 | Type | Payload |
 |---|---|
-| VERSION | `u32 protocol (=1) \| u64 services (=0) \| u64 time \| varint height \| bytes user_agent (≤ 64) \| u64 nonce` |
+| VERSION | `u32 protocol (=1) \| u64 services \| u64 time \| varint height \| bytes user_agent (≤ 64) \| u64 nonce` |
 | PING, PONG | `u64 nonce` (PONG echoes PING's nonce) |
 | INV, GETDATA | `varint n (≤ 1,000) \| { u8 kind (1 = tx, 2 = block) \| hash[32] } × n` (tx: txid) |
 | GETHEADERS | `varint n (≤ 32) \| locator hash[32] × n \| stop hash[32]` (zero stop = no limit) |
@@ -465,6 +466,22 @@ Peer-protocol rules are not consensus: nodes that disagree here still agree on t
 | BLOCK | a §4.3 block |
 | CMPCT_BLOCK | reserved (task T091); ignored for now |
 | PEERS | `varint n (≤ 1,000) \| bytes address (≤ 99) × n`, e.g. `1.2.3.4:7865`, `xyz.onion:7865` |
+| GETPROOF | `txid[32] \| varint from_height` |
+| PROOF | `txid[32] \| block_hash[32] \| varint index \| varint n_tx \| varint n_path (≤ 32) \| hash[32] × n_path \| bytes tx (≤ 1,000,000)` |
+
+**Services.** Bit 0 of VERSION `services` (FULL) means the node holds every block and the UTXO
+set: it serves blocks and proofs. A light node sends 0 and is never asked for blocks. Other bits
+are reserved and ignored.
+
+**Proofs (light clients).** A FULL node answers GETPROOF by looking for `txid` in its active
+chain at heights `from_height` … `from_height + 143` (about 4.8 hours; it stops at its tip). If it
+finds it, PROOF carries the block's hash, the transaction's position `index` among the block's
+`n_tx` transactions, the §4.2 inclusion path for leaf `txid`, and the transaction itself. If not,
+PROOF has an all-zero `block_hash`, `index` = `n_tx` = `n_path` = 0 and an empty `tx`. The light
+client accepts a proof only if `tx` parses (§2.1), its txid is `txid`, `block_hash` is in its best
+header chain (every header's proof of work checked), and the path verifies `txid` at `index`
+against that header's `merkle_root`. It then knows the payment is buried under
+`best height − block height` further blocks of work, without the block or the UTXO set.
 
 **Handshake.** Each side sends VERSION first; a peer is ready once its VERSION arrives. A
 VERSION carrying our own nonce is a connection to ourselves and is closed.

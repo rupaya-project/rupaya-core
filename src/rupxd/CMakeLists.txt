@@ -6,7 +6,7 @@ find_package(Threads REQUIRED)
 target_link_libraries(rupx_lmdb PUBLIC Threads::Threads)
 
 # The node as a library, so every module is unit-testable; main.c is a thin wrapper.
-add_library(rupxd-lib STATIC blockstore.c utxodb.c genesis.c chainstate.c miner.c mempool.c peers.c sync.c rpc.c sched.c smsgw.c discovery.c)
+add_library(rupxd-lib STATIC blockstore.c utxodb.c genesis.c chainstate.c miner.c mempool.c peers.c sync.c rpc.c sched.c smsgw.c discovery.c light.c)
 target_include_directories(rupxd-lib PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/generated)
 
 # Compiled seed peers (T096): contrib/seeds/<net>.txt -> generated/seeds.h, re-run when they change.

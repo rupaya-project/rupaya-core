@@ -70,14 +70,22 @@ tests/integration/test_arrangements.sh build         # the same, end to end thro
 Expected: multisig, escrow, inheritance (before/after CSV, owner refresh), and HTLC paths behave
 per [data-model.md](data-model.md) and SPEC.md §7.
 
-## 6. Microcontroller (US-5, FR-033)
+## 6. Microcontroller, light client, small boards (US-5, FR-033)
 
 ```bash
-cmake -B build-mcu -DCMAKE_TOOLCHAIN_FILE=cmake/arm-none-eabi.cmake -DRUPX_MCU=ON
-cmake --build build-mcu && qemu-system-arm -M netduinoplus2 -kernel build-mcu/tests/mcu/vectors.elf -nographic
+cmake --preset mcu-rv32 && cmake --build --preset mcu-rv32          # also: mcu, mcu-m0, mcu-esp32, mcu-esp32s3
+tests/mcu/run_qemu.sh build-mcu-rv32/tests/mcu/rupx-mcu-virt.elf
 ```
 
-Expected: `ALL VECTORS PASS` over semihosting.
+Expected: `ALL VECTORS PASS (271)` and exit status 0, on Cortex-M4 (STM32F405), Cortex-M0+ (RP2040
+code), RV32IMAC, ESP32 and ESP32-S3. Device images link with `-nostdlib`: any malloc or stdio in
+the core fails the build. ARM and RISC-V need `arm-none-eabi-gcc` / `riscv64-elf-gcc` and QEMU;
+ESP32 needs Espressif's GCC and QEMU (see `.github/workflows/ci.yml` for pinned versions).
+
+```bash
+tests/integration/test_light.sh build    # a -light node proves its own payments from headers + proofs
+tests/bench/pi_bench.sh                  # on the Raspberry Pi itself: SC-006 and SC-011 projections
+```
 
 ## 7. Difficulty shock (US-7, SC-008)
 

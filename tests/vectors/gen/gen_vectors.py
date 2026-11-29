@@ -514,6 +514,24 @@ def merkle_vectors():
     return lines
 
 
+def merkle_proof_vectors():
+    """§4.2 inclusion proofs (light clients, §6.4 PROOF): every leaf of trees of several sizes."""
+    lines = ["# merkle proof: name | varint(n) varint(index) leaves[32 x n] | concatenated path hashes "
+             "(empty for n = 1) (SPEC.md §4.2)"]
+    for n in (1, 2, 3, 5, 7, 8, 13):
+        leaves = [h(2100 + i) for i in range(n)]
+        root = R.mth(leaves)
+        for m in range(n):
+            path = R.merkle_path(leaves, m)
+            assert R.merkle_verify(leaves[m], m, n, path, root)
+            if path:  # a wrong position or a wrong sibling must not verify
+                assert not R.merkle_verify(leaves[m], (m + 1) % n, n, path, root) or n == 1
+                assert not R.merkle_verify(leaves[m], m, n, [bytes(32)] + path[1:], root)
+            inp = R.varint_encode(n) + R.varint_encode(m) + b"".join(leaves)
+            lines.append(f"proof_{n}_{m} | {inp.hex()} | {b''.join(path).hex()}")
+    return lines
+
+
 def make_block(txs_extra=(), height=1, prev=None, extra_cb_outputs=(), commit=True, target=0x207FFFFF):
     cb = {"version": 1, "inputs": [(R.ZERO32, height, 0)],
           "outputs": [(R.subsidy(height), R.PAY_KEY, h(3000))] + list(extra_cb_outputs),
@@ -733,6 +751,7 @@ def main(directory):
     write(directory, "sighash.hex", sighash_vectors())
     write(directory, "tx_validate.hex", tx_validate_vectors())
     write(directory, "merkle.hex", merkle_vectors())
+    write(directory, "merkle_proof.hex", merkle_proof_vectors())
     write(directory, "block.hex", block_vectors())
     write(directory, "subsidy.hex", subsidy_vectors())
     write(directory, "compact.hex", compact_vectors())

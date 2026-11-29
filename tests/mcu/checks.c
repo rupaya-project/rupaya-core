@@ -4,6 +4,7 @@
 #include <string.h>
 
 #include "mcu_vectors.h"
+#include "rupx/block.h"
 #include "rupx/error.h"
 #include "rupx/hash.h"
 #include "rupx/schnorr.h"
@@ -200,6 +201,33 @@ static void check_validate(const char *s, const rupx_mcu_vector *v) {
     if (fee != want) report(s, v, "fee");
 }
 
+/* §4.2 proofs (what a light client checks): the expected path must verify against the root of the
+ * vector's leaves, and fail for a neighbouring position. */
+static const uint8_t *proof_leaves;
+
+static void proof_leaf(void *ctx, size_t i, uint8_t out[32]) {
+    (void)ctx;
+    memcpy(out, proof_leaves + 32 * i, 32);
+}
+
+static void check_proof(const char *s, const rupx_mcu_vector *v) {
+    rupx_reader r;
+    uint64_t n, m;
+    uint8_t root[32];
+    size_t len = v->expected_len / 32;
+    rupx_reader_init(&r, v->input, v->input_len);
+    rupx_read_varint(&r, &n);
+    rupx_read_varint(&r, &m);
+    if (r.err || rupx_reader_remaining(&r) != 32 * n || len > RUPX_MERKLE_MAX_PATH) { report(s, v, "framing"); return; }
+    proof_leaves = v->input + r.pos;
+    rupx_merkle_root(proof_leaf, NULL, (size_t)n, root);
+    if (!rupx_merkle_verify(proof_leaves + 32 * m, (size_t)m, (size_t)n, (const uint8_t(*)[32])v->expected, len, root))
+        report(s, v, "proof does not verify");
+    else if (len && rupx_merkle_verify(proof_leaves + 32 * m, ((size_t)m + 1) % (size_t)n, (size_t)n,
+                                       (const uint8_t(*)[32])v->expected, len, root))
+        report(s, v, "proof verifies at the wrong position");
+}
+
 unsigned rupx_mcu_run(void (*puts_fn)(const char *line)) {
     unsigned si, i;
     char line[96];
@@ -214,6 +242,7 @@ unsigned rupx_mcu_run(void (*puts_fn)(const char *line)) {
             : strcmp(su->name, "tx") == 0          ? check_tx
             : strcmp(su->name, "sighash") == 0     ? check_sighash
             : strcmp(su->name, "tx_validate") == 0 ? check_validate
+            : strcmp(su->name, "merkle_proof") == 0 ? check_proof
                                                    : check_script; /* script_* and scripts_arrangements */
         for (i = 0; i < su->n; i++) {
             fn(su->name, &su->v[i]);

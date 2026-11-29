@@ -665,6 +665,40 @@ def mth(leaves):
     return tagged_hash("RUPX/node", mth(leaves[:k]) + mth(leaves[k:]))
 
 
+def merkle_path(leaves, m):
+    """§4.2 inclusion proof for leaf m (RFC 9162 §2.1.3.1, with RUPX tags): sibling hashes, leaf first."""
+    n = len(leaves)
+    if n == 1:
+        return []
+    k = 1
+    while k * 2 < n:
+        k *= 2
+    if m < k:
+        return merkle_path(leaves[:k], m) + [mth(leaves[k:])]
+    return merkle_path(leaves[k:], m - k) + [mth(leaves[:k])]
+
+
+def merkle_verify(leaf, m, n, path, root):
+    """RFC 9162 §2.1.3.2 verification of merkle_path."""
+    if m >= n:
+        return False
+    fn, sn, r = m, n - 1, tagged_hash("RUPX/leaf", leaf)
+    for p in path:
+        if sn == 0:
+            return False
+        if fn & 1 or fn == sn:
+            r = tagged_hash("RUPX/node", p + r)
+            if not fn & 1:
+                while not fn & 1 and fn != 0:
+                    fn >>= 1
+                    sn >>= 1
+        else:
+            r = tagged_hash("RUPX/node", r + p)
+        fn >>= 1
+        sn >>= 1
+    return sn == 0 and r == root
+
+
 def witness_commitment(txs):
     return mth([ZERO32] + [wtxid(t) for t in txs[1:]])
 
