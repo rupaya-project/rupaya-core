@@ -53,6 +53,7 @@ is tested against the official BIP173/BIP350 checksum vectors extracted from tre
 ## Licensing notes
 
 - MIT, BSD-3-Clause and OpenLDAP 2.8 are permissive.
-- **libqrencode is LGPL-2.1.** If it is linked statically into `rupx-cli`, recipients must be able
-  to relink against a modified libqrencode (provide object files or link it dynamically). It is
-  used only by the wallet, never by consensus code.
+- **libqrencode is LGPL-2.1.** It is built as a shared library (`libqrencode`), so users can
+  replace it with a modified build without relinking our code. Its CMakeLists predates CMake 4's
+  minimum, so the build sets `CMAKE_POLICY_VERSION_MINIMUM=3.5`; no vendor file is changed. It is
+  used only for QR output, never by consensus code.

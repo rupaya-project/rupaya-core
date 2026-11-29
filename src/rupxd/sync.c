@@ -13,6 +13,7 @@
 /* Locator from `from`: heights h, h−1 … h−9, then doubling steps, then genesis. */
 void rupx_sync_send_getheaders(rupx_node *n, rupx_peer *p, rupx_node_entry *from) {
     uint8_t buf[1 + 32 * 33 + 32];
+    if (!rupx_node_is_live(n, p)) return; /* nobody on a file/QR/SMS/broadcast link can answer */
     rupx_writer w;
     uint32_t h = from->ce.height, step = 1;
     size_t count = 0, count_pos;
@@ -83,6 +84,7 @@ void rupx_sync_request_blocks(rupx_node *n, rupx_peer *p) {
     uint8_t buf[1 + BLOCKS_PER_REQUEST * 33];
     size_t k = 0, i;
     uint64_t now = n->now();
+    if (!rupx_node_is_live(n, p)) return;
     /* Lowest missing blocks on the best-header branch (everything above where it meets the active
      * chain), not already in flight. Blocks above a gap may already have data, so walk the whole
      * branch rather than stopping at the first block that has it. */

@@ -181,9 +181,9 @@ change (constitution, Development Workflow & Quality Gates).
 
 ### Tests for User Story 3 ⚠️
 
-- [ ] T079 [P] [US3] Write `tests/unit/test_qr.c` (standard payment envelope ≤ 198 B encodes in one QR version ≤ 10, 8-bit, ECC-M; animated fountain frames round-trip a 1 MB block)
-- [ ] T080 [P] [US3] Write `tests/unit/test_bundle.c` (`.rupxb` bundle round-trip, truncated bundle rejected safely)
-- [ ] T081 [P] [US3] Write `tests/unit/test_sms_codec.c` (134 B segments with UDH; standard payment ≤ 2 segments; altered segment rejected by checksum)
+- [X] T079 [P] [US3] Write `tests/unit/test_qr.c` (standard payment envelope ≤ 198 B encodes in one QR version ≤ 10, 8-bit, ECC-M; animated fountain frames round-trip a 1 MB block)
+- [X] T080 [P] [US3] Write `tests/unit/test_bundle.c` (`.rupxb` bundle round-trip, truncated bundle rejected safely)
+- [X] T081 [P] [US3] Write `tests/unit/test_sms_codec.c` (134 B segments with UDH; standard payment ≤ 2 segments; altered segment rejected by checksum)
 - [X] T082 [US3] Build deterministic network simulator `tests/sim/sim.c` (virtual clock, in-memory transport, N nodes, link cut/restore)
 - [X] T083 [US3] Write simulator scenario `tests/sim/scenarios/partition-7d-doublespend.c` (SC-004: converge within 30 min after reconnection; exactly one double-spend survives; losing side's valid txs re-enter mempool)
 - [X] T084 [US3] Write simulator scenario `tests/sim/scenarios/offline-settle.c` (SC-003: payment signed with all nodes offline confirms within 10 min of one participant reconnecting)
@@ -192,9 +192,9 @@ change (constitution, Development Workflow & Quality Gates).
 
 ### Implementation for User Story 3
 
-- [ ] T087 [P] [US3] Implement QR plugin `lib/rupx-transport/qr.c` (single QR + fountain-coded animated QR; capability TINY / STORE_FORWARD)
-- [ ] T088 [P] [US3] Implement file/USB bundle plugin `lib/rupx-transport/file.c`
-- [ ] T089 [P] [US3] Implement SMS codec `lib/rupx-transport/sms.c` and GSM-modem gateway (AT commands) `src/rupxd/smsgw.c`; gateways untrusted
+- [X] T087 [P] [US3] Implement QR plugin `lib/rupx-transport/qr.c` (single QR + fountain-coded animated QR; capability TINY / STORE_FORWARD)
+- [X] T088 [P] [US3] Implement file/USB bundle plugin `lib/rupx-transport/file.c`
+- [X] T089 [P] [US3] Implement SMS codec `lib/rupx-transport/sms.c` and GSM-modem gateway (AT commands) `src/rupxd/smsgw.c`; gateways untrusted
 - [ ] T090 [P] [US3] Implement SOCKS5 plugin for Tor `lib/rupx-transport/socks5.c` and onion address advertisement in `src/rupxd/peers.c`
 - [ ] T091 [P] [US3] Implement I2P SAM v3 plugin `lib/rupx-transport/sam.c`
 - [ ] T092 [P] [US3] Implement Tor pluggable-transport launcher (PT 1.0 managed proxy for obfs4/webtunnel) `lib/rupx-transport/pt.c`
@@ -203,7 +203,7 @@ change (constitution, Development Workflow & Quality Gates).
 - [X] T095 [US3] Implement capability-aware send scheduler `src/rupxd/sched.c` (priority HEADERS > TX > CMPCT_BLOCK > BLOCK; respects `max_payload` and `BCAST_RX`)
 - [ ] T096 [US3] Implement DNS-free discovery `src/rupxd/discovery.c` (compiled seeds from `contrib/seeds/`, PEERS messages, peer-list import from file/QR; DNS seeds optional)
 - [X] T097 [US3] Re-inject still-valid transactions from disconnected blocks on reorg in `src/rupxd/mempool.c` and flag conflicted payments `FAILED` in `src/rupx-cli/paystate.c`
-- [ ] T098 [US3] Add CLI `send --offline --export=qr|file|sms` and `import <file|qr>` in `src/rupx-cli/main.c`
+- [X] T098 [US3] Add CLI `send --offline --export=qr|file|sms` and `import <file|qr>` in `src/rupx-cli/main.c`
 
 **Checkpoint**: US3 passes quickstart §3 and §4 independently.
 

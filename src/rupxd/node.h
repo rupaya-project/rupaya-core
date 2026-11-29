@@ -66,6 +66,8 @@ int rupx_node_step(rupx_node *n);
 rupx_peer *rupx_node_peer(rupx_node *n, size_t transport, const char *addr, int create);
 int rupx_node_send(rupx_node *n, rupx_peer *p, uint8_t type, const uint8_t *payload, size_t len);
 void rupx_node_misbehave(rupx_node *n, rupx_peer *p, int score);
+/* 1 if p is on a live two-way transport (it can answer requests). */
+int rupx_node_is_live(rupx_node *n, const rupx_peer *p);
 void rupx_node_relay_inv(rupx_node *n, const rupx_peer *except, uint8_t kind, const uint8_t hash[32]);
 void rupx_node_handle(rupx_node *n, rupx_peer *p, uint8_t type, const uint8_t *payload, size_t len);
 /* sched.c: capability-aware sending (priority, max_payload, direction). */

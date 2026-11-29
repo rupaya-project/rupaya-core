@@ -10,6 +10,8 @@
 #include "memzero.h"
 #include "mine.h"
 #include "paystate.h"
+#include "rupx/offline.h"
+#include "rupx/qr.h"
 #include "rupx/error.h"
 #include "rupx/tx.h"
 #include "scan.h"
@@ -199,7 +201,70 @@ int rupx_cli_wallet(rupx_net net, const char *path, int argc, char **argv) {
     return err ? fail(err) : 0;
 }
 
-/* send <address> <amount RUPX> [fee_rate paisa/byte] [--offline] */
+/* Hand a signed transaction over without a network (US3): a .rupxb file, a QR code, or SMS text. */
+static void export_offline(rupx_net net, const uint8_t *raw, size_t raw_len, const char *txhex, const char *how) {
+    uint8_t env[RUPX_MAX_TX_SIZE + 32];
+    rupx_writer w;
+    rupx_writer_init(&w, env, sizeof env);
+    rupx_envelope_encode(&w, net, RUPX_MSG_TX, raw, raw_len);
+    if (strncmp(how, "file", 4) == 0) {
+        char path[600];
+        const uint8_t *e[1];
+        size_t len = w.len;
+        e[0] = env;
+        if (how[4] == ':') snprintf(path, sizeof path, "%s", how + 5);
+        else snprintf(path, sizeof path, "%.16s.rupxb", txhex);
+        if (rupx_bundle_write(path, net, e, &len, 1) == RUPX_OK) printf("{\"exported\":\"file\",\"path\":\"%s\"}\n", path);
+        else fail(RUPX_ERR_IO);
+    } else {
+        char text[4096], svg[600];
+        int version = 0;
+        if (rupx_text_encode(env, w.len, text, sizeof text)) { fail(RUPX_ERR_TOO_LONG); return; }
+        if (strcmp(how, "qr") == 0) {
+            snprintf(svg, sizeof svg, "%.16s.svg", txhex);
+            if (rupx_qr_print(text, stderr, &version) == RUPX_OK) rupx_qr_svg(text, svg, &version);
+            printf("{\"exported\":\"qr\",\"qr_version\":%d,\"svg\":\"%s\",\"text\":\"%s\"}\n", version, svg, text);
+        } else { /* sms: text a gateway number; long texts are split and rejoined automatically */
+            printf("{\"exported\":\"sms\",\"parts\":%zu,\"text\":\"%s\"}\n", (strlen(text) + 152) / 153, text);
+        }
+    }
+}
+
+/* import <bundle.rupxb | RUPX:text>: submit what it carries to the local node. */
+static void submit_env(void *ctx, const uint8_t *env, size_t len) {
+    rupx_net net = *(rupx_net *)ctx;
+    uint8_t type;
+    const uint8_t *pl;
+    size_t plen, used;
+    char *hex, *reply;
+    const char *a[2];
+    if (rupx_envelope_decode(net, env, len, &type, &pl, &plen, &used) || (type != RUPX_MSG_TX && type != RUPX_MSG_BLOCK)) return;
+    if (!(hex = malloc(2 * plen + 1))) return;
+    rupx_tohex(pl, plen, hex);
+    a[0] = type == RUPX_MSG_TX ? "sendrawtransaction" : "submitblock";
+    a[1] = hex;
+    reply = rupx_cli_call(2, a);
+    printf("%s", reply ? reply : "{\"error\":\"IO\"}\n");
+    free(reply);
+    free(hex);
+}
+
+int rupx_cli_import(rupx_net net, int argc, char **argv) {
+    if (argc < 1) return fail(RUPX_ERR_BAD_CONFIG);
+    if (strncmp(argv[0], RUPX_TEXT_PREFIX, strlen(RUPX_TEXT_PREFIX)) == 0) {
+        uint8_t env[RUPX_MAX_TX_SIZE + 32];
+        long n = rupx_text_decode(argv[0], env, sizeof env);
+        if (n <= 0) return fail(RUPX_ERR_BAD_CHECKSUM);
+        submit_env(&net, env, (size_t)n);
+        return 0;
+    }
+    {
+        long n = rupx_bundle_read(argv[0], net, submit_env, &net);
+        return n < 0 ? fail((int)-n) : 0;
+    }
+}
+
+/* send <address> <amount RUPX> [fee_rate paisa/byte] [--offline [--export=file[:path]|qr|sms]] */
 int rupx_cli_send(rupx_net net, const char *path, int argc, char **argv) {
     rupx_wallet w;
     rupx_recipient to;
@@ -210,8 +275,10 @@ int rupx_cli_send(rupx_net net, const char *path, int argc, char **argv) {
     uint64_t fee, rate = RUPX_DEFAULT_FEERATE;
     uint32_t tip;
     int err, offline = 0, k;
+    const char *export_how = NULL;
     for (k = 2; k < argc; k++) {
         if (strcmp(argv[k], "--offline") == 0) offline = 1;
+        else if (strncmp(argv[k], "--export=", 9) == 0) export_how = argv[k] + 9, offline = 1;
         else rate = strtoull(argv[k], NULL, 10);
     }
     if (argc < 2 || rupx_address_decode(net, argv[0], to.B_scan, to.B_spend)) return fail(RUPX_ERR_BAD_ADDRESS);
@@ -252,6 +319,7 @@ int rupx_cli_send(rupx_net net, const char *path, int argc, char **argv) {
             printf("\"raw\":\"%s\"}\n", hex);
             free(hex);
         }
+        if (export_how) export_offline(net, raw, raw_len, txhex, export_how);
     }
     err = rupx_wallet_save(&w, path, pass);
     memzero(pass, sizeof pass);

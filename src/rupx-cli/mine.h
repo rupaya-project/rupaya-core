@@ -10,5 +10,6 @@ int rupx_cli_generate_mt(int n, const char *payout_hex, unsigned threads, int fa
 #include "rupx/envelope.h"
 int rupx_cli_wallet(rupx_net net, const char *path, int argc, char **argv);
 int rupx_cli_send(rupx_net net, const char *path, int argc, char **argv);
+int rupx_cli_import(rupx_net net, int argc, char **argv);
 
 #endif

@@ -4,7 +4,7 @@ export RUPX_WALLET_PASSPHRASE="integration-test-passphrase"
 cleanup() { [ -n "${NODE:-}" ] && kill "$NODE" 2>/dev/null; wait 2>/dev/null || true; rm -rf "$WORK"; }
 trap cleanup EXIT
 start_node() {
-  "$BIN/src/rupxd/rupxd" -regtest -datadir="$WORK/node" -nolisten >"$WORK/node.log" 2>&1 & NODE=$!
+  "$BIN/src/rupxd/rupxd" -regtest -datadir="$WORK/node" -nolisten ${NODE_ARGS:-} >"$WORK/node.log" 2>&1 & NODE=$!
   for _ in $(seq 1 200); do node getinfo >/dev/null 2>&1 && return 0; sleep 0.1; done
   echo "node did not start"; cat "$WORK/node.log"; exit 1
 }

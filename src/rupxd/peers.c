@@ -31,7 +31,8 @@ rupx_peer *rupx_node_peer(rupx_node *n, size_t transport, const char *addr, int 
     {
         rupx_transport *t = n->transports[transport];
         rupx_transport_caps c = t->ops->caps(t);
-        if (c.direction != RUPX_DIR_DUPLEX) p->ready = 1; /* broadcast links have no handshake */
+        /* Broadcast and store-and-forward links (file, QR, SMS) have nobody to handshake with. */
+        if (c.direction != RUPX_DIR_DUPLEX || c.latency == RUPX_LAT_STORE_FORWARD) p->ready = 1;
     }
     return p;
 }
@@ -39,6 +40,13 @@ rupx_peer *rupx_node_peer(rupx_node *n, size_t transport, const char *addr, int 
 static int is_broadcast_tx(rupx_node *n, const rupx_peer *p) {
     rupx_transport *t = n->transports[p->transport];
     return t->ops->caps(t).direction == RUPX_DIR_BCAST_TX;
+}
+
+/* A live two-way link to a node that can answer (TCP, Tor, I2P, LAN, Bluetooth, sim). */
+int rupx_node_is_live(rupx_node *n, const rupx_peer *p) {
+    rupx_transport *t = n->transports[p->transport];
+    rupx_transport_caps c = t->ops->caps(t);
+    return c.direction == RUPX_DIR_DUPLEX && c.latency == RUPX_LAT_LIVE;
 }
 
 /* shortcut: if a TCP connection drops, the transport reconnects on the next send without a fresh
@@ -65,6 +73,7 @@ void rupx_node_relay_inv(rupx_node *n, const rupx_peer *except, uint8_t kind, co
     for (i = 0; i < n->n_peers; i++) {
         rupx_peer *p = &n->peers[i];
         if (p == except || !p->ready) continue;
+        if (!is_broadcast_tx(n, p) && !rupx_node_is_live(n, p)) continue; /* store-and-forward: never pushed to */
         if (!is_broadcast_tx(n, p)) {
             rupx_node_send(n, p, RUPX_MSG_INV, inv, sizeof inv);
         } else if (kind == 2) { /* nobody can ask a broadcast link for data: push the header */
@@ -334,8 +343,7 @@ int rupx_node_step(rupx_node *n) {
         n->last_retry = n->now();
         for (i = 0; i < n->n_peers; i++) { /* next eligible peer after the last one tried */
             rupx_peer *p = &n->peers[(n->retry_next + i) % n->n_peers];
-            if (p->ready && p->banned_until <= n->now() &&
-                n->transports[p->transport]->ops->caps(n->transports[p->transport]).direction == RUPX_DIR_DUPLEX) {
+            if (p->ready && p->banned_until <= n->now() && rupx_node_is_live(n, p)) {
                 rupx_sync_request_blocks(n, p); /* only blocks whose earlier request timed out */
                 n->retry_next = (n->retry_next + i + 1) % n->n_peers;
                 break;
@@ -347,9 +355,7 @@ int rupx_node_step(rupx_node *n) {
         size_t i;
         n->last_resync = n->now();
         for (i = 0; i < n->n_peers; i++)
-            if (n->peers[i].ready && !is_broadcast_tx(n, &n->peers[i]) && n->peers[i].banned_until <= n->now() &&
-                n->transports[n->peers[i].transport]->ops->caps(n->transports[n->peers[i].transport]).direction ==
-                    RUPX_DIR_DUPLEX)
+            if (n->peers[i].ready && rupx_node_is_live(n, &n->peers[i]) && n->peers[i].banned_until <= n->now())
                 rupx_sync_send_getheaders(n, &n->peers[i], rupx_cs_tip(&n->cs));
     }
     for (ti = 0; ti < n->n_transports; ti++)
