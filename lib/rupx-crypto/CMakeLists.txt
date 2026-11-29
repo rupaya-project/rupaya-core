@@ -23,9 +23,18 @@ target_include_directories(rupx_sha256_vendor PRIVATE
   ${CMAKE_SOURCE_DIR}/vendor/secp256k1/src include)
 
 add_library(rupx-crypto STATIC
-  error.c encoding.c hash.c schnorr.c $<TARGET_OBJECTS:rupx_sha256_vendor>)
+  error.c encoding.c hash.c schnorr.c u256.c $<TARGET_OBJECTS:rupx_sha256_vendor>)
 target_include_directories(rupx-crypto PUBLIC include)
 target_link_libraries(rupx-crypto PUBLIC secp256k1 PRIVATE rupx_warnings)
 if(RUPX_MCU)
   target_compile_definitions(rupx-crypto PUBLIC RUPX_MCU_BUILD)
+endif()
+
+# RandomX proof of work: host/node only (needs >= 256 MiB and C++), never in RUPX_MCU builds.
+if(NOT RUPX_MCU)
+  add_subdirectory(${CMAKE_SOURCE_DIR}/vendor/randomx ${CMAKE_BINARY_DIR}/vendor/randomx EXCLUDE_FROM_ALL)
+  target_compile_options(randomx PRIVATE -w) # vendor code: silence its warnings only
+  add_library(rupx-pow STATIC pow.c)
+  target_include_directories(rupx-pow PUBLIC include PRIVATE ${CMAKE_SOURCE_DIR}/vendor/randomx/src)
+  target_link_libraries(rupx-pow PUBLIC rupx-crypto randomx PRIVATE rupx_warnings)
 endif()

@@ -290,16 +290,123 @@ script last); expected `01` (valid) or `ERR:<code>`.
 
 ## §4 Blocks
 
-_To be written in T018._ Header, Merkle tree, block hash, size limit, coinbase rules.
+### §4.1 Header
+
+```text
+version     u32       soft-fork signalling (§8)
+prev_hash   [32]      hash of the previous block header
+merkle_root [32]      §4.2 root over txids
+timestamp   u64       Unix seconds
+target      u32       compact target (§5.2)
+nonce       u64       free for standalone miners
+pow_type    u8        0 = standalone RandomX, 1 = merge-mined (§5.5)
+```
+
+The first 88 bytes (`version` … `nonce`) are the **header core**.
+Block hash = `H_"RUPX/block"(header core)`. Any `pow_type` other than 0 or 1 is `POW_TYPE`.
+
+### §4.2 Merkle tree
+
+For a list `D = d₀ … dₙ₋₁` (n ≥ 1) of 32-byte hashes, as in RFC 6962 with RUPX tags:
+
+- `MTH([d]) = H_"RUPX/leaf"(d)`
+- `MTH(D) = H_"RUPX/node"(MTH(D[0:k]) || MTH(D[k:n]))`, where `k` is the largest power of two
+  smaller than `n`.
+
+Leaves are never duplicated, and leaf and node hashes use different tags, so a list of
+hashes has exactly one root and no other list shares it (short of a SHA-256 collision).
+
+### §4.3 Block
+
+`block = header || varint(n_tx) || transaction × n_tx` (full serializations, §2.1).
+
+Context-free checks, in order:
+
+1. Serialized size ≤ 1,000,000 bytes (`BLOCK_TOO_LARGE`).
+2. Header parses; `n_tx` ≥ 1 (`NO_TXS`); every transaction parses (§2.1, §2.2); no bytes
+   remain (`TRAILING_DATA`).
+3. The first transaction is a coinbase and no other is (`BAD_COINBASE`).
+4. `merkle_root` = `MTH(txids)` (`BAD_MERKLE`).
+5. The coinbase has exactly one `NULL_DATA` output whose payload is 36 bytes:
+   `"RPXW" || MTH(wtxids)`, where the coinbase's own wtxid is replaced by 32 zero bytes
+   (`BAD_WITNESS_COMMITMENT`). This commits every signature in the block.
+
+### §4.4 Block in context
+
+A block extends the block named by `prev_hash` (`BAD_PREV` if unknown) at
+`height = prev height + 1`, and, in order:
+
+1. `timestamp` > MTP(height − 1) (`TIME_TOO_OLD`) and ≤ the node's clock + 360 s
+   (`TIME_TOO_NEW`; a block rejected only for this may be retried later).
+2. `target` equals the §5.3 value for this height exactly (`BAD_TARGET`).
+3. The proof of work is valid (§5.4 / §5.5, `BAD_POW`).
+4. The coinbase's input `prev_index` = `height` (`BAD_COINBASE`).
+5. Transactions are applied in order; each is valid per §2.8 against the UTXO set as updated by
+   the transactions before it (outputs created earlier in the block may be spent later in it).
+6. Σ coinbase outputs ≤ subsidy(height) + Σ fees (`BAD_COINBASE_AMOUNT`).
 
 Vectors: `tests/vectors/block.hex`, `tests/vectors/merkle.hex`
 
 ## §5 Consensus
 
-_To be written in T019._ Issuance schedule, proof of work (standalone and merge-mined),
-difficulty adjustment, timestamps, chain selection.
+### §5.1 Issuance
 
-Vectors: `tests/vectors/subsidy.hex`, `tests/vectors/lwma.hex`, `tests/vectors/auxpow.hex`
+`subsidy(h)` in paisa:
+
+- `h = 0` (genesis): 0, and the genesis coinbase is never spendable.
+- `1 ≤ h ≤ 525,600`: 19,025,875,190, plus 136,000 more at `h = 525,600`.
+- `h > 525,600`: 0, forever.
+
+Σ subsidy over all heights is exactly 10¹⁶ paisa = 100,000,000 RUPX.
+
+### §5.2 Compact target
+
+A `u32` compact value `c` (as in Bitcoin): exponent `e = c >> 24`, mantissa
+`m = c & 0x007fffff`. If `c & 0x00800000` is set, or the value would exceed 2²⁵⁶−1, or the
+target is 0, it is invalid (`BAD_TARGET`). Otherwise `target = m >> 8(3−e)` if `e ≤ 3`, else
+`m << 8(e−3)`. Encoding a target gives the shortest such form with the high mantissa bit clear.
+
+| Network | pow_limit (compact) |
+|---|---|
+| mainnet, testnet | `0x1f00ffff` (≈ 2²⁴⁰: about 65,536 hashes per block) |
+| regtest | `0x207fffff` (≈ 2²⁵⁵: about 2 hashes per block) |
+
+### §5.3 Difficulty: LWMA-1
+
+`T = 120`, `N = 72`, `k = N(N+1)T/2`. The target for a block at height `H`, with `L = H − 1` the
+previous block:
+
+- If `L < N`: `pow_limit`.
+- Otherwise, with `prev = timestamp(L − N)`, `t = 0`, `sum = 0`, for `j = 1 … N` and
+  `i = L − N + j`:
+  `this = max(timestamp(i), prev + 1)`; `t += j · min(6T, this − prev)`; `prev = this`;
+  `sum += target(i) / (k · N)` (integer division per block).
+- `next = t · sum`; if that exceeds `pow_limit` (or 2²⁵⁶−1), `next = pow_limit`. The header
+  carries `encode(next)` (§5.2).
+
+**Median-time-past** `MTP(h)` = the median (element `⌊len/2⌋` of the sorted list) of the
+timestamps of blocks `max(0, h−10) … h`.
+
+### §5.4 Standalone proof of work (`pow_type` 0)
+
+`hash = RandomX(key, header core)`, interpreted as a little-endian 256-bit integer, MUST be ≤
+`target` (`BAD_POW`). The key is the block hash at height
+`seed(H) = 0` if `H ≤ 2,112`, else `(H − 65) & ~2047` — Monero's seed schedule, with a new key
+every 2,048 blocks taking effect 64 blocks after it is mined.
+
+### §5.5 Merge-mined proof of work (`pow_type` 1)
+
+Specified in task T117 after the Monero merge-mining format is verified against Monero's
+source. **Until then `pow_type` 1 is `POW_TYPE`.**
+
+### §5.6 Chain selection
+
+`work(target) = ⌊2²⁵⁶ / (target + 1)⌋`. A node follows the valid chain with the greatest
+cumulative work; between equal-work tips it keeps the one it saw first. There are no
+checkpoints and no limit on reorganisation depth (constitution, Principle I).
+
+Vectors: `tests/vectors/subsidy.hex` (issuance and seed heights), `tests/vectors/compact.hex` (targets and work),
+`tests/vectors/lwma.hex`, `tests/vectors/randomx.hex` (official RandomX vectors)
 
 ## §6 Envelope
 

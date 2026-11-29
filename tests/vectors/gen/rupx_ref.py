@@ -633,3 +633,180 @@ def validate_tx(tx, coins, height, mtp):
                 raise Invalid("SCRIPT_HASH")
             vm_run(sh, tx["locktime"], seq, items, len(ser_witness(items)))
     return total_in - total_out
+
+
+# §4 Blocks
+MAX_BLOCK_SIZE = 1_000_000
+HEADER_CORE_LEN = 88
+WITNESS_TAG = b"RPXW"
+
+
+def ser_header(hd):
+    core = (hd["version"].to_bytes(4, "little") + hd["prev_hash"] + hd["merkle_root"] +
+            hd["timestamp"].to_bytes(8, "little") + hd["target"].to_bytes(4, "little") +
+            hd["nonce"].to_bytes(8, "little"))
+    assert len(core) == HEADER_CORE_LEN
+    return core + bytes([hd["pow_type"]])
+
+
+def block_hash(hd):
+    return tagged_hash("RUPX/block", ser_header(hd)[:HEADER_CORE_LEN])
+
+
+def mth(leaves):
+    """§4.2 RFC 6962-style Merkle tree hash."""
+    n = len(leaves)
+    assert n >= 1
+    if n == 1:
+        return tagged_hash("RUPX/leaf", leaves[0])
+    k = 1
+    while k * 2 < n:
+        k *= 2
+    return tagged_hash("RUPX/node", mth(leaves[:k]) + mth(leaves[k:]))
+
+
+def witness_commitment(txs):
+    return mth([ZERO32] + [wtxid(t) for t in txs[1:]])
+
+
+def ser_block(hd, txs):
+    return ser_header(hd) + varint_encode(len(txs)) + b"".join(ser_full(t) for t in txs)
+
+
+def parse_block(buf):
+    """§4.3 context-free checks. Returns (header dict, [tx dicts])."""
+    if len(buf) > MAX_BLOCK_SIZE:
+        raise Invalid("BLOCK_TOO_LARGE")
+    r = Reader(buf)
+    core = r.raw(HEADER_CORE_LEN)
+    hd = {"version": int.from_bytes(core[0:4], "little"), "prev_hash": core[4:36],
+          "merkle_root": core[36:68], "timestamp": int.from_bytes(core[68:76], "little"),
+          "target": int.from_bytes(core[76:80], "little"), "nonce": int.from_bytes(core[80:88], "little"),
+          "pow_type": r.u8()}
+    if hd["pow_type"] not in (0, 1):
+        raise Invalid("POW_TYPE")
+    n = r.varint()
+    if n == 0:
+        raise Invalid("NO_TXS")
+    txs = []
+    for _ in range(n):
+        start = r.pos
+        # Each transaction's length is found by parsing; parse_tx needs exact bytes.
+        end = _tx_end(buf, start)
+        txs.append(parse_tx(buf[start:end]))
+        r.pos = end
+    if r.pos != len(buf):
+        raise Invalid("TRAILING_DATA")
+    if not is_coinbase(txs[0]) or any(is_coinbase(t) for t in txs[1:]):
+        raise Invalid("BAD_COINBASE")
+    if mth([txid(t) for t in txs]) != hd["merkle_root"]:
+        raise Invalid("BAD_MERKLE")
+    commits = [o for o in txs[0]["outputs"] if o[1] == NULL_DATA and len(o[2]) == 36 and o[2][:4] == WITNESS_TAG]
+    if len(commits) != 1 or commits[0][2][4:] != witness_commitment(txs):
+        raise Invalid("BAD_WITNESS_COMMITMENT")
+    return hd, txs
+
+
+def _tx_end(buf, start):
+    """Find where the transaction starting at buf[start] ends, by walking §2.1."""
+    r = Reader(buf)
+    r.pos = start
+    r.varint()
+    n_in = r.varint()
+    if n_in == 0:
+        raise Invalid("NO_INPUTS")
+    if n_in > MAX_IO:
+        raise Invalid("TOO_MANY")
+    for _ in range(n_in):
+        r.raw(32); r.varint(); r.varint()
+    n_out = r.varint()
+    if n_out == 0:
+        raise Invalid("NO_OUTPUTS")
+    if n_out > MAX_IO:
+        raise Invalid("TOO_MANY")
+    for _ in range(n_out):
+        r.varint()
+        typ = r.u8()
+        if typ in (PAY_KEY, PAY_SCRIPT):
+            r.raw(32)
+        elif typ == NULL_DATA:
+            r.bytes_(80)
+        else:
+            raise Invalid("OUTPUT_TYPE")
+    r.varint()
+    for _ in range(n_in):
+        n = r.varint()
+        if n > MAX_WITNESS_ITEMS:
+            raise Invalid("TOO_MANY")
+        for _ in range(n):
+            r.bytes_(MAX_WITNESS_ITEM)
+    return r.pos
+
+
+# §5 Consensus
+MINT_BLOCKS = 525_600
+SUBSIDY = 19_025_875_190
+SUBSIDY_REMAINDER = 136_000
+POW_LIMIT = {"mainnet": 0x1F00FFFF, "testnet": 0x1F00FFFF, "regtest": 0x207FFFFF}
+LWMA_T, LWMA_N = 120, 72
+FTL = 360
+
+
+def subsidy(h):
+    if h == 0 or h > MINT_BLOCKS:
+        return 0
+    return SUBSIDY + (SUBSIDY_REMAINDER if h == MINT_BLOCKS else 0)
+
+
+def compact_decode(c):
+    e, m = c >> 24, c & 0x007FFFFF
+    if c & 0x00800000:
+        raise Invalid("BAD_TARGET")
+    t = m >> (8 * (3 - e)) if e <= 3 else m << (8 * (e - 3))
+    if t == 0 or t >= 2**256:
+        raise Invalid("BAD_TARGET")
+    return t
+
+
+def compact_encode(t):
+    size = (t.bit_length() + 7) // 8
+    m = t >> (8 * (size - 3)) if size > 3 else t << (8 * (3 - size))
+    if m & 0x00800000:
+        m >>= 8
+        size += 1
+    return (size << 24) | m
+
+
+def work(target):
+    return 2**256 // (target + 1)
+
+
+def lwma_next(timestamps, targets, pow_limit_c):
+    """timestamps/targets: lists indexed by height for heights 0..L. Returns compact for L+1."""
+    L = len(timestamps) - 1
+    limit = compact_decode(pow_limit_c)
+    if L < LWMA_N:
+        return pow_limit_c
+    T, N = LWMA_T, LWMA_N
+    k = N * (N + 1) * T // 2
+    prev = timestamps[L - N]
+    t = s = 0
+    for j in range(1, N + 1):
+        i = L - N + j
+        this = max(timestamps[i], prev + 1)
+        t += j * min(6 * T, this - prev)
+        prev = this
+        s += compact_decode(targets[i]) // (k * N)
+    nxt = t * s
+    if nxt > limit or nxt >= 2**256:
+        nxt = limit
+    return compact_encode(nxt)
+
+
+def mtp(timestamps, h):
+    window = sorted(timestamps[max(0, h - 10):h + 1])
+    return window[len(window) // 2]
+
+
+def seed_height(H):
+    return 0 if H <= 2048 + 64 else (H - 64 - 1) & ~(2048 - 1)

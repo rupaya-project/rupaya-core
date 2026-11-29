@@ -59,3 +59,11 @@ allocation or sale.
 | §3.5 No opcode creates coins, multiplies, divides, or reads other outputs | No riba; coins created only by work (scripts can only restrict spending, never create or grow value) | `lib/rupx-vm/vm.c` | `tests/vectors/script_*.hex` |
 | §3.5 Invalid signatures fail the script (never silently false) | No gharar (a spend either carries valid consent or is rejected) | `lib/rupx-vm/vm.c` (`check_sig`) | `tests/vectors/script_crypto.hex` (`checksig_wrong_key`) |
 | §3.5 CLTV/CSV compare only against the transaction's own lock fields | No maysir (time conditions are deterministic and visible in advance) | `lib/rupx-vm/vm.c` | `tests/vectors/script_time.hex` |
+| §4.2 Merkle tree with domain-separated leaves and nodes, no duplication | No gharar (a block's contents have exactly one commitment) | `lib/rupx-core/block.c` | `tests/vectors/merkle.hex` |
+| §4.3 Witness commitment in the coinbase | No gharar (every signature in a block is fixed by its header) | `lib/rupx-core/block.c` | `tests/vectors/block.hex` (`signature_swapped_after_commit`) |
+| §4.3 Exactly one coinbase, first in the block | Coins created only by work (new coins enter only through the miner's single coinbase) | `lib/rupx-core/block.c` | `tests/vectors/block.hex` (`two_coinbases`, `coinbase_not_first`) |
+| §4.4 Coinbase outputs ≤ subsidy + fees | No riba; coins created only by work | node block connection (T051) | node tests (T051–T052) |
+| §5.1 Flat issuance for 525,600 blocks, then zero; total exactly 10¹⁶ paisa | Coins created only by work; no gharar (the entire supply is known in advance) | `lib/rupx-core/consensus.c` | `tests/vectors/subsidy.hex`, `tests/unit/test_subsidy.c` |
+| §5.3 LWMA-1 difficulty from on-chain timestamps only | No maysir (difficulty is a deterministic function of the chain) | `lib/rupx-core/consensus.c` | `tests/vectors/lwma.hex` |
+| §5.4 RandomX proof of work, CPU-friendly | Coins created only by work (real computational effort, open to ordinary computers) | `lib/rupx-crypto/pow.c` | `tests/vectors/randomx.hex` |
+| §5.6 Most cumulative work wins, no checkpoints | No gharar (one public rule decides the chain; no authority can override it) | `lib/rupx-core/chain.c` | `tests/unit/test_chain.c` |

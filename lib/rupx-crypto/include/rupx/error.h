@@ -52,6 +52,19 @@ typedef enum {
     RUPX_ERR_SEQUENCE,
     RUPX_ERR_CLEANSTACK,
     RUPX_ERR_EVAL_FALSE,
+    /* §4–§5 blocks and consensus */
+    RUPX_ERR_BLOCK_TOO_LARGE,
+    RUPX_ERR_NO_TXS,
+    RUPX_ERR_BAD_COINBASE,
+    RUPX_ERR_BAD_MERKLE,
+    RUPX_ERR_BAD_WITNESS_COMMITMENT,
+    RUPX_ERR_POW_TYPE,
+    RUPX_ERR_BAD_TARGET,
+    RUPX_ERR_BAD_POW,
+    RUPX_ERR_BAD_PREV,
+    RUPX_ERR_TIME_TOO_OLD,
+    RUPX_ERR_TIME_TOO_NEW,
+    RUPX_ERR_BAD_COINBASE_AMOUNT,
     /* Implementation limit (not a consensus rule): caller-supplied arrays too small. */
     RUPX_ERR_CAPACITY,
     RUPX_ERR_COUNT_ /* keep last */

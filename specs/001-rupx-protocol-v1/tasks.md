@@ -63,8 +63,8 @@ change (constitution, Development Workflow & Quality Gates).
 - [X] T015 Write `SPEC.md` §1 (LEB128 varint, max 10 bytes, "MUST be minimal (non-minimal ⇒ invalid)"; BIP340-style tagged hashes) and `tests/vectors/encoding.hex`
 - [X] T016 Write `SPEC.md` §2 transaction format, txid/wtxid, BIP68-style relative-lock `sequence` encoding, sighash (`SIGHASH_ALL` only in v1; commits spent amounts and output types) per `contracts/wire-format.md`, plus `tests/vectors/tx.hex` and `tests/vectors/sighash.hex`
 - [X] T017 Write `SPEC.md` §3 Script VM per `contracts/vm-opcodes.md`, plus one vector file per opcode group `tests/vectors/script_{push,flow,stack,compare,arith,crypto,time}.hex`
-- [ ] T018 Write `SPEC.md` §4 block header (88 B core + pow field), RFC 6962-style tagged Merkle tree, block hash, plus `tests/vectors/block.hex` and `tests/vectors/merkle.hex`
-- [ ] T019 Write `SPEC.md` §5 issuance (R-1), LWMA-1 (R-3), standalone RandomX seed schedule (R-2), most-work chain selection, plus `tests/vectors/subsidy.hex` and `tests/vectors/lwma.hex`
+- [X] T018 Write `SPEC.md` §4 block header (88 B core + pow field), RFC 6962-style tagged Merkle tree, block hash, plus `tests/vectors/block.hex` and `tests/vectors/merkle.hex`
+- [X] T019 Write `SPEC.md` §5 issuance (R-1), LWMA-1 (R-3), standalone RandomX seed schedule (R-2), most-work chain selection, plus `tests/vectors/subsidy.hex` and `tests/vectors/lwma.hex`
 - [ ] T020 Write `SPEC.md` §6 envelope (`magic[4] | type u8 | length varint | payload | checksum[4]`, max payload 2 MiB) and network magics/ports, plus `tests/vectors/envelope.hex`
 
 ### Crypto (tests first)
@@ -90,16 +90,16 @@ change (constitution, Development Workflow & Quality Gates).
 - [X] T033 Implement `lib/rupx-core/sighash.c`
 - [X] T034 [P] Write failing tests `tests/unit/test_tx_validate.c` (duplicate inputs, Σinputs ≥ Σoutputs, amount range 0…10¹⁶ with overflow checks, coinbase maturity 180 blocks, locktime/sequence rules)
 - [X] T035 Implement `lib/rupx-core/tx_validate.c` with a caller-supplied UTXO lookup interface `lib/rupx-core/include/rupx/utxo_view.h` (no I/O in core)
-- [ ] T036 [P] Write failing tests `tests/unit/test_block.c` (header encoding, Merkle root, wtxid commitment in coinbase `NULL_DATA`, block ≤ 1,000,000 bytes, coinbase height)
-- [ ] T037 Implement `lib/rupx-core/merkle.c` and `lib/rupx-core/block.c`
-- [ ] T038 [P] Write failing tests `tests/unit/test_subsidy.c` (19,025,875,190 paisa for heights 1–525,600; +136,000 at 525,600; 0 at height 0 and > 525,600)
-- [ ] T039 Implement `lib/rupx-core/subsidy.c`
-- [ ] T040 [P] Write failing tests `tests/unit/test_lwma.c` against `tests/vectors/lwma.hex`
-- [ ] T041 Implement `lib/rupx-core/difficulty.c` (LWMA-1, N = 72, T = 120 s, median-time-past of 11, future-time limit 360 s)
-- [ ] T042 [P] Write failing tests `tests/unit/test_pow.c` (standalone RandomX verify, seed key at `h − (h mod 2048) − 64`)
-- [ ] T043 Implement `lib/rupx-crypto/pow.c` RandomX light-mode verification (excluded when `RUPX_MCU`)
-- [ ] T044 [P] Write failing tests `tests/unit/test_chain.c` (cumulative work, tie → first seen, reorg depth handling)
-- [ ] T045 Implement `lib/rupx-core/chain.c` most-work selection and reorg plan computation
+- [X] T036 [P] Write failing tests `tests/unit/test_block.c` (header encoding, Merkle root, wtxid commitment in coinbase `NULL_DATA`, block ≤ 1,000,000 bytes, coinbase height)
+- [X] T037 Implement `lib/rupx-core/merkle.c` and `lib/rupx-core/block.c`
+- [X] T038 [P] Write failing tests `tests/unit/test_subsidy.c` (19,025,875,190 paisa for heights 1–525,600; +136,000 at 525,600; 0 at height 0 and > 525,600)
+- [X] T039 Implement `lib/rupx-core/subsidy.c`
+- [X] T040 [P] Write failing tests `tests/unit/test_lwma.c` against `tests/vectors/lwma.hex`
+- [X] T041 Implement `lib/rupx-core/difficulty.c` (LWMA-1, N = 72, T = 120 s, median-time-past of 11, future-time limit 360 s)
+- [X] T042 [P] Write failing tests `tests/unit/test_pow.c` (standalone RandomX verify, seed key at `h − (h mod 2048) − 64`)
+- [X] T043 Implement `lib/rupx-crypto/pow.c` RandomX light-mode verification (excluded when `RUPX_MCU`)
+- [X] T044 [P] Write failing tests `tests/unit/test_chain.c` (cumulative work, tie → first seen, reorg depth handling)
+- [X] T045 Implement `lib/rupx-core/chain.c` most-work selection and reorg plan computation
 
 ### Minimal node
 

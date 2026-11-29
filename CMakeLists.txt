@@ -8,6 +8,9 @@ set(CMAKE_C_EXTENSIONS OFF)
 # RUPX_MCU: build only rupx-crypto, rupx-vm and rupx-core, freestanding (no RandomX, no I/O).
 option(RUPX_MCU "Microcontroller build: crypto/VM/core only" OFF)
 option(RUPX_FUZZ "Build libFuzzer harnesses (clang only)" OFF)
+if(NOT RUPX_MCU)
+  enable_language(CXX) # RandomX (vendored, node-only) is C++; our own code stays C99
+endif()
 
 # Warnings apply to our code only, never to vendored sources.
 add_library(rupx_warnings INTERFACE)

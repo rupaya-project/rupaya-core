@@ -412,6 +412,134 @@ def tx_validate_vectors():
     return lines
 
 
+def merkle_vectors():
+    lines = ["# merkle: name | concatenated 32-byte leaves | root (SPEC.md §4.2)"]
+    for n in (1, 2, 3, 4, 5, 7, 8, 9, 16, 17):
+        leaves = [h(2000 + i) for i in range(n)]
+        lines.append(f"leaves_{n} | {b''.join(leaves).hex()} | {R.mth(leaves).hex()}")
+    return lines
+
+
+def make_block(txs_extra=(), height=1, prev=None, extra_cb_outputs=(), commit=True, target=0x207FFFFF):
+    cb = {"version": 1, "inputs": [(R.ZERO32, height, 0)],
+          "outputs": [(R.subsidy(height), R.PAY_KEY, h(3000))] + list(extra_cb_outputs),
+          "locktime": 0, "witnesses": [[b"rupx"]]}
+    txs = [cb] + list(txs_extra)
+    if commit:
+        cb["outputs"].append((0, R.NULL_DATA, R.WITNESS_TAG + R.witness_commitment(txs)))
+    hd = {"version": 1, "prev_hash": prev or h(3001), "merkle_root": R.mth([R.txid(t) for t in txs]),
+          "timestamp": 1_800_000_000, "target": target, "nonce": 7, "pow_type": 0}
+    return hd, txs
+
+
+def block_vectors():
+    lines = ["# block: name | serialized block | block hash, or ERR (SPEC.md §4.1-§4.3 context-free)"]
+
+    def ok(name, hd, txs):
+        raw = R.ser_block(hd, txs)
+        phd, _ = R.parse_block(raw)
+        lines.append(f"{name} | {raw.hex()} | {R.block_hash(phd).hex()}")
+
+    def bad(name, raw, code):
+        try:
+            R.parse_block(raw)
+            raise AssertionError(name)
+        except R.Invalid as e:
+            assert e.code == code, f"{name}: {e.code} != {code}"
+            lines.append(f"{name} | {raw.hex()} | ERR:{e.code}")
+
+    hd, txs = make_block()
+    ok("coinbase_only", hd, txs)
+    spend = dict(base_tx())
+    hd2, txs2 = make_block([spend])
+    ok("two_txs", hd2, txs2)
+    hd3, txs3 = make_block([dict(base_tx(), inputs=[(h(9), i, 0)]) for i in range(4)])
+    ok("five_txs", hd3, txs3)
+
+    raw = R.ser_block(hd2, txs2)
+    bad("pow_type_2", raw[:88] + b"\x02" + raw[89:], "POW_TYPE")
+    bad("no_txs", R.ser_header(hd) + b"\x00", "NO_TXS")
+    bad("trailing", raw + b"\x00", "TRAILING_DATA")
+    bad("truncated_header", raw[:50], "TRUNCATED")
+    hdx, txsx = make_block([spend])
+    hdx["merkle_root"] = h(1)
+    bad("bad_merkle", R.ser_block(hdx, txsx), "BAD_MERKLE")
+    # Swap order: a non-coinbase first.
+    hd4, txs4 = make_block([spend])
+    bad("coinbase_not_first", R.ser_header(dict(hd4, merkle_root=R.mth([R.txid(spend), R.txid(txs4[0])])))
+        + R.varint_encode(2) + R.ser_full(spend) + R.ser_full(txs4[0]), "BAD_COINBASE")
+    cb2 = {"version": 1, "inputs": [(R.ZERO32, 9, 0)], "outputs": [(1, R.PAY_KEY, h(5))], "locktime": 0, "witnesses": [[]]}
+    hd5, txs5 = make_block([cb2])
+    bad("two_coinbases", R.ser_block(hd5, txs5), "BAD_COINBASE")
+    hd6, txs6 = make_block([spend], commit=False)
+    bad("no_witness_commitment", R.ser_block(hd6, txs6), "BAD_WITNESS_COMMITMENT")
+    # A changed signature changes the wtxid root but not the merkle root: commitment must catch it.
+    hd7, txs7 = make_block([spend])
+    tampered = dict(spend, witnesses=[[bytes([9]) * 64]])
+    bad("signature_swapped_after_commit", R.ser_block(hd7, [txs7[0], tampered]), "BAD_WITNESS_COMMITMENT")
+    hd8, txs8 = make_block([spend], extra_cb_outputs=[(0, R.NULL_DATA, R.WITNESS_TAG + bytes(32))])
+    bad("two_witness_commitments", R.ser_block(hd8, txs8), "BAD_WITNESS_COMMITMENT")
+    # BLOCK_TOO_LARGE is checked before parsing; tested in test_block.c with a 1,000,001-byte buffer.
+    return lines
+
+
+def subsidy_vectors():
+    lines = ["# subsidy: name | varint(height) | subsidy u64 LE (SPEC.md §5.1); seed: name | varint(H) | seed height u64 LE (§5.4)"]
+    for hh in (0, 1, 2, 1000, 262_800, 525_599, 525_600, 525_601, 10**6, 2**32 - 1):
+        lines.append(f"subsidy_{hh} | {R.varint_encode(hh).hex()} | {R.subsidy(hh).to_bytes(8, 'little').hex()}")
+    for H in (0, 1, 2112, 2113, 2114, 4159, 4160, 4161, 4162, 10**6):
+        lines.append(f"seed_{H} | {R.varint_encode(H).hex()} | {R.seed_height(H).to_bytes(8, 'little').hex()}")
+    return lines
+
+
+def compact_vectors():
+    lines = ["# compact: name | u32 LE compact | target (32 B LE) || work (32 B LE), or ERR (SPEC.md §5.2, §5.6)"]
+    for c in (0x1F00FFFF, 0x207FFFFF, 0x1D00FFFF, 0x1B0404CB, 0x03123456, 0x04123456, 0x01120000, 0x2100FFFF):
+        t = R.compact_decode(c)
+        lines.append(f"ok_{c:08x} | {c.to_bytes(4, 'little').hex()} | {t.to_bytes(32, 'little').hex()}{R.work(t).to_bytes(32, 'little').hex()}")
+    for c, why in ((0x1F80FFFF, "negative"), (0x00000000, "zero"), (0x01003456, "rounds_to_zero"), (0x22010000, "overflow_e34"),
+                   (0x2200FFFF, "overflow_mantissa_e34"), (0x21010000, "overflow_e33")):
+        try:
+            R.compact_decode(c)
+            raise AssertionError(why)
+        except R.Invalid as e:
+            lines.append(f"bad_{why} | {c.to_bytes(4, 'little').hex()} | ERR:{e.code}")
+    return lines
+
+
+def lwma_vectors():
+    """Each vector: a chain history; expected compact target for the next block."""
+    lines = ["# lwma: name | net u8 (0 main, 2 regtest) varint(n) {u64 timestamp, u32 compact}×n | next compact u32 LE (SPEC.md §5.3)"]
+
+    def vec(name, net, ts, tg):
+        inp = bytes([net]) + R.varint_encode(len(ts)) + b"".join(
+            t.to_bytes(8, "little") + c.to_bytes(4, "little") for t, c in zip(ts, tg))
+        limit = R.POW_LIMIT["mainnet" if net == 0 else "regtest"]
+        nxt = R.lwma_next(ts, tg, limit)
+        lines.append(f"{name} | {inp.hex()} | {nxt.to_bytes(4, 'little').hex()}")
+        return nxt
+
+    def run(name, net, n, solvetime, start_target=None, jitter=None):
+        limit = R.POW_LIMIT["mainnet" if net == 0 else "regtest"]
+        ts, tg = [1_800_000_000], [limit]
+        for i in range(1, n):
+            st = solvetime(i) if callable(solvetime) else solvetime
+            ts.append(ts[-1] + st)
+            tg.append(R.lwma_next(ts[:-1], tg, limit) if start_target is None else start_target)
+        return vec(name, net, ts, tg)
+
+    run("fewer_than_n", 0, 50, 120)
+    run("exactly_n_plus_1_on_target", 0, 73, 120)
+    run("fast_blocks_harden", 0, 150, 30)
+    run("slow_blocks_capped_at_limit", 0, 150, 600)
+    run("regtest_steady", 2, 100, 120)
+    run("hashrate_spike", 0, 200, lambda i: 120 if i < 120 else 10)
+    run("out_of_order_timestamps", 0, 120, lambda i: 300 if i % 2 else -100)
+    run("huge_gap_capped_6t", 0, 120, lambda i: 120 if i != 110 else 100_000)
+    run("fixed_hard_target", 0, 100, 120, start_target=0x1E00FFFF)
+    return lines
+
+
 def write(directory, name, lines):
     with open(os.path.join(directory, name), "w") as f:
         f.write(HEADER + "\n".join(lines) + "\n")
@@ -423,6 +551,11 @@ def main(directory):
     write(directory, "tx.hex", tx_vectors())
     write(directory, "sighash.hex", sighash_vectors())
     write(directory, "tx_validate.hex", tx_validate_vectors())
+    write(directory, "merkle.hex", merkle_vectors())
+    write(directory, "block.hex", block_vectors())
+    write(directory, "subsidy.hex", subsidy_vectors())
+    write(directory, "compact.hex", compact_vectors())
+    write(directory, "lwma.hex", lwma_vectors())
     for group, lines in script_vectors().items():
         write(directory, f"script_{group}.hex", lines)
 
