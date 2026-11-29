@@ -184,10 +184,10 @@ change (constitution, Development Workflow & Quality Gates).
 - [ ] T079 [P] [US3] Write `tests/unit/test_qr.c` (standard payment envelope ≤ 198 B encodes in one QR version ≤ 10, 8-bit, ECC-M; animated fountain frames round-trip a 1 MB block)
 - [ ] T080 [P] [US3] Write `tests/unit/test_bundle.c` (`.rupxb` bundle round-trip, truncated bundle rejected safely)
 - [ ] T081 [P] [US3] Write `tests/unit/test_sms_codec.c` (134 B segments with UDH; standard payment ≤ 2 segments; altered segment rejected by checksum)
-- [ ] T082 [US3] Build deterministic network simulator `tests/sim/sim.c` (virtual clock, in-memory transport, N nodes, link cut/restore)
-- [ ] T083 [US3] Write simulator scenario `tests/sim/scenarios/partition-7d-doublespend.c` (SC-004: converge within 30 min after reconnection; exactly one double-spend survives; losing side's valid txs re-enter mempool)
-- [ ] T084 [US3] Write simulator scenario `tests/sim/scenarios/offline-settle.c` (SC-003: payment signed with all nodes offline confirms within 10 min of one participant reconnecting)
-- [ ] T085 [US3] Write mock TINY / BCAST_RX transport `tests/sim/mock_tiny.c` and scenario `tests/sim/scenarios/new-transport.c` proving a new transport syncs headers and txs with `rupx-core`/`rupx-vm` unmodified (FR-024)
+- [X] T082 [US3] Build deterministic network simulator `tests/sim/sim.c` (virtual clock, in-memory transport, N nodes, link cut/restore)
+- [X] T083 [US3] Write simulator scenario `tests/sim/scenarios/partition-7d-doublespend.c` (SC-004: converge within 30 min after reconnection; exactly one double-spend survives; losing side's valid txs re-enter mempool)
+- [X] T084 [US3] Write simulator scenario `tests/sim/scenarios/offline-settle.c` (SC-003: payment signed with all nodes offline confirms within 10 min of one participant reconnecting)
+- [X] T085 [US3] Write mock TINY / BCAST_RX transport `tests/sim/mock_tiny.c` and scenario `tests/sim/scenarios/new-transport.c` proving a new transport syncs headers and txs with `rupx-core`/`rupx-vm` unmodified (FR-024)
 - [ ] T086 [P] [US3] Write integration tests `tests/integration/test_transports.sh` (connect-and-sync over Tor, I2P, obfs4 PT, LAN multicast, and Bluetooth where hardware exists; US3 acceptance 3)
 
 ### Implementation for User Story 3
@@ -200,7 +200,7 @@ change (constitution, Development Workflow & Quality Gates).
 - [ ] T092 [P] [US3] Implement Tor pluggable-transport launcher (PT 1.0 managed proxy for obfs4/webtunnel) `lib/rupx-transport/pt.c`
 - [ ] T093 [P] [US3] Implement LAN UDP-multicast discovery + TCP `lib/rupx-transport/lan.c`
 - [ ] T094 [P] [US3] Implement Bluetooth RFCOMM plugin (BlueZ, Linux, optional build) `lib/rupx-transport/bt.c`
-- [ ] T095 [US3] Implement capability-aware send scheduler `src/rupxd/sched.c` (priority HEADERS > TX > CMPCT_BLOCK > BLOCK; respects `max_payload` and `BCAST_RX`)
+- [X] T095 [US3] Implement capability-aware send scheduler `src/rupxd/sched.c` (priority HEADERS > TX > CMPCT_BLOCK > BLOCK; respects `max_payload` and `BCAST_RX`)
 - [ ] T096 [US3] Implement DNS-free discovery `src/rupxd/discovery.c` (compiled seeds from `contrib/seeds/`, PEERS messages, peer-list import from file/QR; DNS seeds optional)
 - [X] T097 [US3] Re-inject still-valid transactions from disconnected blocks on reorg in `src/rupxd/mempool.c` and flag conflicted payments `FAILED` in `src/rupx-cli/paystate.c`
 - [ ] T098 [US3] Add CLI `send --offline --export=qr|file|sms` and `import <file|qr>` in `src/rupx-cli/main.c`

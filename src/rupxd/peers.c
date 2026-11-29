@@ -18,24 +18,34 @@ static uint64_t wall(void) {
     return (uint64_t)time(NULL);
 }
 
-rupx_peer *rupx_node_peer(rupx_node *n, const char *addr, int create) {
+rupx_peer *rupx_node_peer(rupx_node *n, size_t transport, const char *addr, int create) {
     size_t i;
+    rupx_peer *p;
     for (i = 0; i < n->n_peers; i++)
-        if (strcmp(n->peers[i].addr, addr) == 0) return &n->peers[i];
-    if (!create || n->n_peers == RUPX_MAX_PEERS) return NULL;
-    memset(&n->peers[n->n_peers], 0, sizeof n->peers[0]);
-    snprintf(n->peers[n->n_peers].addr, sizeof n->peers[0].addr, "%s", addr);
-    return &n->peers[n->n_peers++];
+        if (n->peers[i].transport == transport && strcmp(n->peers[i].addr, addr) == 0) return &n->peers[i];
+    if (!create || n->n_peers == RUPX_MAX_PEERS || transport >= n->n_transports) return NULL;
+    p = &n->peers[n->n_peers++];
+    memset(p, 0, sizeof *p);
+    snprintf(p->addr, sizeof p->addr, "%s", addr);
+    p->transport = transport;
+    {
+        rupx_transport *t = n->transports[transport];
+        rupx_transport_caps c = t->ops->caps(t);
+        if (c.direction != RUPX_DIR_DUPLEX) p->ready = 1; /* broadcast links have no handshake */
+    }
+    return p;
+}
+
+static int is_broadcast_tx(rupx_node *n, const rupx_peer *p) {
+    rupx_transport *t = n->transports[p->transport];
+    return t->ops->caps(t).direction == RUPX_DIR_BCAST_TX;
 }
 
 /* shortcut: if a TCP connection drops, the transport reconnects on the next send without a fresh
  * VERSION, so the remote ignores us until we reconnect properly; the peer manager (T092) must
  * re-handshake on reconnect. */
 int rupx_node_send(rupx_node *n, rupx_peer *p, uint8_t type, const uint8_t *payload, size_t len) {
-    rupx_writer w;
-    rupx_writer_init(&w, n->tx, BUF_SIZE);
-    if (rupx_envelope_encode(&w, n->net, type, payload, len)) return RUPX_ERR_TOO_LONG;
-    return n->tcp.ops->send(&n->tcp, p->addr, n->tx, w.len) == 0 ? RUPX_OK : RUPX_ERR_IO;
+    return rupx_sched_send(n, p, type, payload, len);
 }
 
 void rupx_node_misbehave(rupx_node *n, rupx_peer *p, int score) {
@@ -52,8 +62,23 @@ void rupx_node_relay_inv(rupx_node *n, const rupx_peer *except, uint8_t kind, co
     inv[0] = 1;
     inv[1] = kind;
     memcpy(inv + 2, hash, 32);
-    for (i = 0; i < n->n_peers; i++)
-        if (&n->peers[i] != except && n->peers[i].ready) rupx_node_send(n, &n->peers[i], RUPX_MSG_INV, inv, sizeof inv);
+    for (i = 0; i < n->n_peers; i++) {
+        rupx_peer *p = &n->peers[i];
+        if (p == except || !p->ready) continue;
+        if (!is_broadcast_tx(n, p)) {
+            rupx_node_send(n, p, RUPX_MSG_INV, inv, sizeof inv);
+        } else if (kind == 2) { /* nobody can ask a broadcast link for data: push the header */
+            rupx_node_entry *e = rupx_cs_find(&n->cs, hash);
+            uint8_t h[1 + RUPX_HEADER_LEN];
+            if (!e) continue;
+            h[0] = 1;
+            memcpy(h + 1, e->header, RUPX_HEADER_LEN);
+            rupx_node_send(n, p, RUPX_MSG_HEADERS, h, sizeof h);
+        } else {                 /* ... and the transaction itself */
+            rupx_mp_entry *m = rupx_mempool_find(&n->mp, hash);
+            if (m) rupx_node_send(n, p, RUPX_MSG_TX, m->raw, m->len);
+        }
+    }
 }
 
 static void send_version(rupx_node *n, rupx_peer *p) {
@@ -71,7 +96,11 @@ static void send_version(rupx_node *n, rupx_peer *p) {
 }
 
 int rupx_node_connect(rupx_node *n, const char *addr) {
-    rupx_peer *p = rupx_node_peer(n, addr, 1);
+    return rupx_node_connect_via(n, 0, addr);
+}
+
+int rupx_node_connect_via(rupx_node *n, size_t transport, const char *addr) {
+    rupx_peer *p = rupx_node_peer(n, transport, addr, 1);
     if (!p) return RUPX_ERR_CAPACITY;
     send_version(n, p);
     return p->sent_version ? RUPX_OK : RUPX_ERR_IO;
@@ -120,6 +149,25 @@ static void on_version(rupx_node *n, rupx_peer *p, const uint8_t *pl, size_t len
     if (!p->sent_version) send_version(n, p);
     send_peers(n, p);
     rupx_sync_send_getheaders(n, p, rupx_cs_tip(&n->cs));
+    /* Announce our mempool: a payment signed while offline spreads as soon as any link returns. */
+    if (n->mp.count) {
+        size_t cap = 1 + 3 + 1000 * 33, k = 0;
+        uint8_t *inv = malloc(cap);
+        rupx_mp_entry *m;
+        rupx_writer w;
+        if (inv) {
+            uint8_t body[1000 * 33];
+            for (m = n->mp.head; m && k < 1000; m = m->next, k++) {
+                body[k * 33] = 1;
+                memcpy(body + k * 33 + 1, m->txid, 32);
+            }
+            rupx_writer_init(&w, inv, cap);
+            rupx_write_varint(&w, k);
+            rupx_write_raw(&w, body, k * 33);
+            rupx_node_send(n, p, RUPX_MSG_INV, inv, w.len);
+            free(inv);
+        }
+    }
 }
 
 static void on_inv(rupx_node *n, rupx_peer *p, const uint8_t *pl, size_t len, int getdata) {
@@ -230,9 +278,16 @@ static void on_block_disconnected(void *ctx, const rupx_block *b) {
     rupx_mempool_block_disconnected(ctx, b);
 }
 
-int rupx_node_open(rupx_node *n, rupx_net net, const char *datadir, const char *listen, const char *rpc_path) {
-    char cfg[128];
-    static const char *const names[3] = {"mainnet", "testnet", "regtest"};
+int rupx_node_add_transport(rupx_node *n, rupx_transport *t) {
+    size_t idx;
+    if (n->n_transports == RUPX_MAX_TRANSPORTS) return -1;
+    idx = n->n_transports++;
+    n->transports[idx] = t;
+    if (t->ops->caps(t).direction == RUPX_DIR_BCAST_TX) rupx_node_peer(n, idx, "*", 1);
+    return (int)idx;
+}
+
+int rupx_node_open_bare(rupx_node *n, rupx_net net, const char *datadir) {
     FILE *f;
     int err;
     memset(n, 0, sizeof *n);
@@ -250,12 +305,20 @@ int rupx_node_open(rupx_node *n, rupx_net net, const char *datadir, const char *
         if (fread(&n->nonce, sizeof n->nonce, 1, f) != 1) n->nonce = (uint64_t)time(NULL) ^ (uint64_t)getpid();
         fclose(f);
     }
+    return RUPX_OK;
+}
+
+int rupx_node_open(rupx_node *n, rupx_net net, const char *datadir, const char *listen, const char *rpc_path) {
+    static const char *const names[3] = {"mainnet", "testnet", "regtest"};
+    char cfg[128];
+    int err;
+    if ((err = rupx_node_open_bare(n, net, datadir))) return err;
     n->tcp.ops = &rupx_tcp_ops;
     if (listen)
         snprintf(cfg, sizeof cfg, "net=%s;listen=%s", names[net], listen);
     else
         snprintf(cfg, sizeof cfg, "net=%s", names[net]);
-    if (n->tcp.ops->open(&n->tcp, cfg) != 0) return RUPX_ERR_IO;
+    if (n->tcp.ops->open(&n->tcp, cfg) != 0 || rupx_node_add_transport(n, &n->tcp) != 0) return RUPX_ERR_IO;
     if (rpc_path && (err = rupx_rpc_open(n, rpc_path))) return err;
     return RUPX_OK;
 }
@@ -263,14 +326,42 @@ int rupx_node_open(rupx_node *n, rupx_net net, const char *datadir, const char *
 int rupx_node_step(rupx_node *n) {
     char addr[64];
     int handled = 0, k;
+    size_t ti;
+    /* Every 30 s: re-request blocks that were asked for but never arrived (a peer may have been
+     * asked for blocks it did not have yet). */
+    if (n->now() >= n->last_retry + 30) {
+        size_t i;
+        n->last_retry = n->now();
+        for (i = 0; i < n->n_peers; i++) { /* next eligible peer after the last one tried */
+            rupx_peer *p = &n->peers[(n->retry_next + i) % n->n_peers];
+            if (p->ready && p->banned_until <= n->now() &&
+                n->transports[p->transport]->ops->caps(n->transports[p->transport]).direction == RUPX_DIR_DUPLEX) {
+                rupx_sync_request_blocks(n, p); /* only blocks whose earlier request timed out */
+                n->retry_next = (n->retry_next + i + 1) % n->n_peers;
+                break;
+            }
+        }
+    }
+    /* Periodic re-sync with every handshaken duplex peer. */
+    if (n->now() >= n->last_resync + RUPX_RESYNC_SECONDS) {
+        size_t i;
+        n->last_resync = n->now();
+        for (i = 0; i < n->n_peers; i++)
+            if (n->peers[i].ready && !is_broadcast_tx(n, &n->peers[i]) && n->peers[i].banned_until <= n->now() &&
+                n->transports[n->peers[i].transport]->ops->caps(n->transports[n->peers[i].transport]).direction ==
+                    RUPX_DIR_DUPLEX)
+                rupx_sync_send_getheaders(n, &n->peers[i], rupx_cs_tip(&n->cs));
+    }
+    for (ti = 0; ti < n->n_transports; ti++)
     for (k = 0; k < 64; k++) {
-        int len = n->tcp.ops->recv(&n->tcp, addr, sizeof addr, n->rx, BUF_SIZE);
+        rupx_transport *t = n->transports[ti];
+        int len = t->ops->recv(t, addr, sizeof addr, n->rx, BUF_SIZE);
         uint8_t type;
         const uint8_t *payload;
         size_t plen, used;
         rupx_peer *p;
         if (len <= 0) break;
-        if (!(p = rupx_node_peer(n, addr, 1))) continue;
+        if (!(p = rupx_node_peer(n, ti, addr, 1))) continue;
         if (rupx_envelope_decode(n->net, n->rx, (size_t)len, &type, &payload, &plen, &used) != RUPX_OK) continue;
         /* Handlers may reuse n->rx (e.g. to load a block), so work on a private copy. */
         {
@@ -288,7 +379,7 @@ int rupx_node_step(rupx_node *n) {
 
 void rupx_node_close(rupx_node *n) {
     rupx_rpc_close(n);
-    if (n->tcp.ops) n->tcp.ops->close(&n->tcp);
+    if (n->tcp.ops && n->tcp.impl) n->tcp.ops->close(&n->tcp); /* other transports belong to the caller */
     rupx_mempool_free(&n->mp);
     rupx_cs_close(&n->cs);
     free(n->rx);

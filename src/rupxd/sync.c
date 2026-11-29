@@ -83,8 +83,11 @@ void rupx_sync_request_blocks(rupx_node *n, rupx_peer *p) {
     uint8_t buf[1 + BLOCKS_PER_REQUEST * 33];
     size_t k = 0, i;
     uint64_t now = n->now();
-    /* Lowest missing blocks on the best header chain that are not already in flight. */
-    for (; e && !(e->status & RUPX_ENTRY_DATA); e = (rupx_node_entry *)e->ce.prev) {
+    /* Lowest missing blocks on the best-header branch (everything above where it meets the active
+     * chain), not already in flight. Blocks above a gap may already have data, so walk the whole
+     * branch rather than stopping at the first block that has it. */
+    for (; e && rupx_cs_at(&n->cs, e->ce.height) != e; e = (rupx_node_entry *)e->ce.prev) {
+        if (e->status & RUPX_ENTRY_DATA) continue;
         if (e->requested_at && now < e->requested_at + REQUEST_TIMEOUT) continue;
         if (k < BLOCKS_PER_REQUEST) {
             want[k++] = e;

@@ -13,10 +13,13 @@
 #define RUPX_MAX_ADDRS 1000
 #define RUPX_BAN_SCORE 100
 #define RUPX_BAN_SECONDS 86400
+#define RUPX_MAX_TRANSPORTS 8
+#define RUPX_RESYNC_SECONDS 600 /* re-ask peers for headers: recovers anything missed while cut off */
 
 typedef struct {
     char addr[64];
-    int ready;            /* its VERSION has arrived */
+    size_t transport;     /* index into rupx_node.transports */
+    int ready;            /* its VERSION has arrived (broadcast pseudo-peers are always ready) */
     int sent_version;
     int score;
     uint64_t banned_until;
@@ -27,7 +30,12 @@ typedef struct rupx_node {
     rupx_net net;
     rupx_chainstate cs;
     rupx_mempool mp;
-    rupx_transport tcp;
+    rupx_transport tcp;                               /* storage for the default TCP transport */
+    rupx_transport *transports[RUPX_MAX_TRANSPORTS];  /* [0] is TCP when rupx_node_open made it */
+    size_t n_transports;
+    uint64_t last_resync;
+    uint64_t last_retry;
+    size_t retry_next;
     rupx_peer peers[RUPX_MAX_PEERS];
     size_t n_peers;
     char addrs[RUPX_MAX_ADDRS][64]; /* addresses learned from PEERS messages */
@@ -41,19 +49,27 @@ typedef struct rupx_node {
     uint64_t (*now)(void);
 } rupx_node;
 
-/* listen: "ip:port" or NULL. rpc_path: Unix socket path or NULL. */
+/* listen: "ip:port" or NULL. rpc_path: Unix socket path or NULL. Opens TCP as transport 0. */
 int rupx_node_open(rupx_node *n, rupx_net net, const char *datadir, const char *listen, const char *rpc_path);
+/* A node with no transports yet (simulator, or transports chosen by the caller). */
+int rupx_node_open_bare(rupx_node *n, rupx_net net, const char *datadir);
+/* Add an already-opened transport. A BCAST_TX transport gets a standing pseudo-peer "*" to which
+ * new headers and transactions are pushed. Returns its index or -1. */
+int rupx_node_add_transport(rupx_node *n, rupx_transport *t);
 void rupx_node_close(rupx_node *n);
-int rupx_node_connect(rupx_node *n, const char *addr);
+int rupx_node_connect(rupx_node *n, const char *addr);                       /* over transport 0 */
+int rupx_node_connect_via(rupx_node *n, size_t transport, const char *addr);
 /* Process pending network and RPC input; returns the number of messages handled. */
 int rupx_node_step(rupx_node *n);
 
 /* Internals shared by peers.c, sync.c and rpc.c. */
-rupx_peer *rupx_node_peer(rupx_node *n, const char *addr, int create);
+rupx_peer *rupx_node_peer(rupx_node *n, size_t transport, const char *addr, int create);
 int rupx_node_send(rupx_node *n, rupx_peer *p, uint8_t type, const uint8_t *payload, size_t len);
 void rupx_node_misbehave(rupx_node *n, rupx_peer *p, int score);
 void rupx_node_relay_inv(rupx_node *n, const rupx_peer *except, uint8_t kind, const uint8_t hash[32]);
 void rupx_node_handle(rupx_node *n, rupx_peer *p, uint8_t type, const uint8_t *payload, size_t len);
+/* sched.c: capability-aware sending (priority, max_payload, direction). */
+int rupx_sched_send(rupx_node *n, rupx_peer *p, uint8_t type, const uint8_t *payload, size_t len);
 /* sync.c */
 void rupx_sync_send_getheaders(rupx_node *n, rupx_peer *p, rupx_node_entry *from);
 void rupx_sync_on_getheaders(rupx_node *n, rupx_peer *p, const uint8_t *payload, size_t len);
