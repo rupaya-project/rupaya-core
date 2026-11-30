@@ -29,6 +29,10 @@ typedef struct rupx_node_entry {
     uint64_t requested_at;         /* sync: when we last asked a peer for this block (not persisted) */
 } rupx_node_entry;
 
+typedef struct {
+    uint32_t tx, in, off; /* transaction index in the block, input index, its spent outputs' offset */
+} rupx_sig_job;
+
 typedef struct rupx_chainstate {
     rupx_net net;
     uint32_t pow_limit;
@@ -48,6 +52,10 @@ typedef struct rupx_chainstate {
     rupx_coin *coins;
     rupx_txout *spent;
     rupx_vm_workspace *ws;
+    rupx_sig_job *sig_jobs;         /* one per input of the block being connected */
+    uint8_t (*sighashes)[32];       /* each input's sighash, computed linearly before the checks */
+    rupx_vm_workspace *sig_ws[64];  /* one per signature-checking thread */
+    size_t n_sig_ws;
     uint8_t *undo;
     size_t undo_cap;
     uint8_t *tweaks;               /* scratch for one block's tweak records */

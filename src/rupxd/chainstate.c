@@ -499,13 +499,85 @@ int rupx_cs_get_tweaks(rupx_chainstate *cs, const rupx_node_entry *e, uint8_t **
 }
 
 /* §4.4 steps 4–6 for the block whose parent is the current tip. */
+/* ---- every input's spending rule (signature or script), on verify_threads cores ---- */
+#define SIG_PARALLEL_MIN 32 /* fewer inputs: not worth starting threads */
+
+typedef struct {
+    rupx_chainstate *cs;
+    const rupx_block *b;
+    size_t n_jobs, stride, first;
+    rupx_vm_workspace *ws;
+    size_t bad;  /* lowest failing job index seen by this worker, or n_jobs */
+    int err;
+} sig_worker;
+
+static void *sig_run(void *arg) {
+    sig_worker *w = arg;
+    size_t j;
+    for (j = w->first; j < w->n_jobs && j < w->bad; j += w->stride) { /* higher failures cannot matter */
+        const rupx_sig_job *job = &w->cs->sig_jobs[j];
+        int err = rupx_tx_check_input(&w->b->txs[job->tx], job->in, w->cs->spent + job->off,
+                                      w->cs->sighashes[job->off + job->in], w->ws);
+        if (err) {
+            w->bad = j;
+            w->err = err;
+        }
+    }
+    return NULL;
+}
+
+/* The lowest failing input's error, whatever the thread count, so every node reports the same. */
+static int check_signatures(rupx_chainstate *cs, const rupx_block *b, size_t n_jobs) {
+    pthread_t th[64];
+    sig_worker w[64];
+    unsigned t, threads = cs->verify_threads ? cs->verify_threads : 1;
+    size_t bad = n_jobs;
+    int err = RUPX_OK;
+    if (threads > 64) threads = 64;
+    if (n_jobs < SIG_PARALLEL_MIN) threads = 1;
+    while (cs->n_sig_ws < threads) { /* one VM workspace per thread, kept */
+        if (!(cs->sig_ws[cs->n_sig_ws] = malloc(sizeof *cs->sig_ws[0]))) break;
+        cs->n_sig_ws++;
+    }
+    if (threads > cs->n_sig_ws) threads = (unsigned)cs->n_sig_ws;
+    if (!threads) return RUPX_ERR_IO;
+    for (t = 0; t < threads; t++) {
+        w[t].cs = cs;
+        w[t].b = b;
+        w[t].n_jobs = n_jobs;
+        w[t].stride = threads;
+        w[t].first = t;
+        w[t].ws = cs->sig_ws[t];
+        w[t].bad = n_jobs;
+        w[t].err = RUPX_OK;
+    }
+    for (t = 1; t < threads; t++)
+        if (pthread_create(&th[t], NULL, sig_run, &w[t]) != 0) break;
+    if (t < threads) { /* could not start them all: finish the started ones, then do it all here */
+        unsigned started = t;
+        for (t = 1; t < started; t++) pthread_join(th[t], NULL);
+        w[0].stride = 1;
+        w[0].bad = n_jobs;
+        sig_run(&w[0]);
+        return w[0].err;
+    }
+    sig_run(&w[0]);
+    for (t = 1; t < threads; t++) pthread_join(th[t], NULL);
+    for (t = 0; t < threads; t++)
+        if (w[t].bad < bad) {
+            bad = w[t].bad;
+            err = w[t].err;
+        }
+    return err;
+}
+
 static int connect_block(rupx_chainstate *cs, rupx_node_entry *e) {
     rupx_block b;
     MDB_txn *txn;
     view_ctx vc;
     rupx_utxo_view view;
     uint64_t fees = 0;
-    size_t i, k, undo_used = 0, tweaks_used = 0;
+    size_t i, k, undo_used = 0, tweaks_used = 0, off = 0, n_jobs = 0;
     uint32_t height = e->ce.height;
     int err;
 
@@ -522,19 +594,31 @@ static int connect_block(rupx_chainstate *cs, rupx_node_entry *e) {
     for (i = 1; i < b.n_tx; i++) {
         const rupx_tx *tx = &b.txs[i];
         uint64_t fee;
-        if (tx->n_in > RUPX_MAX_TX_IO) { err = RUPX_ERR_TOO_MANY; goto fail; }
-        if ((err = rupx_tx_validate(tx, &view, height, cs->coins, cs->spent, cs->ws, &fee))) goto fail;
+        rupx_coin *coins = cs->coins + off;
+        if (tx->n_in > RUPX_MAX_TX_IO || off + tx->n_in > POOL_IO) { err = RUPX_ERR_TOO_MANY; goto fail; }
+        /* Everything but the spending rules now, in order; those run below on every core. */
+        if ((err = rupx_tx_validate_context(tx, &view, height, coins, cs->spent + off, &fee))) goto fail;
         fees += fee;
         if (fees > RUPX_MAX_SUPPLY) { err = RUPX_ERR_AMOUNT_RANGE; goto fail; }
-        if ((err = tweak_append(cs, &tweaks_used, tx, cs->coins))) goto fail;
+        if ((err = tweak_append(cs, &tweaks_used, tx, coins))) goto fail;
+        {
+            rupx_sha256_ctx prefix; /* hashed once per transaction (linear), finished per input */
+            rupx_sighash_prefix(tx, cs->spent + off, &prefix);
+            for (k = 0; k < tx->n_in; k++) rupx_sighash_finish(&prefix, k, cs->sighashes[off + k]);
+        }
         for (k = 0; k < tx->n_in; k++) {
-            if ((err = undo_append(cs, &undo_used, tx->in[k].prev_txid, tx->in[k].prev_index, &cs->coins[k])) ||
+            cs->sig_jobs[n_jobs].tx = (uint32_t)i;
+            cs->sig_jobs[n_jobs].in = (uint32_t)k;
+            cs->sig_jobs[n_jobs++].off = (uint32_t)off;
+            if ((err = undo_append(cs, &undo_used, tx->in[k].prev_txid, tx->in[k].prev_index, &coins[k])) ||
                 (err = rupx_db_del_coin(&cs->db, txn, tx->in[k].prev_txid, tx->in[k].prev_index)))
                 goto fail;
         }
         if ((err = put_outputs(cs, txn, tx, height))) goto fail;
+        off += tx->n_in;
     }
     if ((err = rupx_block_check_coinbase_amount(&b, height, fees))) goto fail;
+    if ((err = check_signatures(cs, &b, n_jobs))) goto fail;
 
     if (rupx_db_put(&cs->db, txn, cs->db.undo, e->ce.hash, cs->undo, undo_used) ||
         rupx_db_put(&cs->db, txn, cs->db.tweaks, e->ce.hash, cs->tweaks, tweaks_used) ||
@@ -814,14 +898,17 @@ int rupx_cs_open(rupx_chainstate *cs, rupx_net net, const char *datadir) {
     cs->txs = malloc(POOL_TXS * sizeof *cs->txs);
     cs->ins = malloc(POOL_IO * sizeof *cs->ins);
     cs->outs = malloc(POOL_IO * sizeof *cs->outs);
-    cs->coins = malloc(RUPX_MAX_TX_IO * sizeof *cs->coins);
-    cs->spent = malloc(RUPX_MAX_TX_IO * sizeof *cs->spent);
+    /* Block-wide: every input of a block keeps its spent output until the signatures are checked. */
+    cs->coins = malloc(POOL_IO * sizeof *cs->coins);
+    cs->spent = malloc(POOL_IO * sizeof *cs->spent);
+    cs->sig_jobs = malloc(POOL_IO * sizeof *cs->sig_jobs);
+    cs->sighashes = malloc(POOL_IO * sizeof *cs->sighashes);
     cs->ws = malloc(sizeof *cs->ws);
     cs->undo_cap = 65536;
     cs->undo = malloc(cs->undo_cap);
     cs->tweaks_cap = 65 * 64;
     cs->tweaks = malloc(cs->tweaks_cap);
-    if (!cs->buckets || !cs->blockbuf || !cs->txs || !cs->ins || !cs->outs || !cs->coins || !cs->spent || !cs->ws ||
+    if (!cs->buckets || !cs->blockbuf || !cs->txs || !cs->ins || !cs->outs || !cs->coins || !cs->spent || !cs->sig_jobs || !cs->sighashes || !cs->ws ||
         !cs->undo || !cs->tweaks)
         return RUPX_ERR_IO;
 
@@ -899,6 +986,9 @@ void rupx_cs_close(rupx_chainstate *cs) {
     free(cs->outs);
     free(cs->coins);
     free(cs->spent);
+    free(cs->sig_jobs);
+    free(cs->sighashes);
+    for (i = 0; i < cs->n_sig_ws; i++) free(cs->sig_ws[i]);
     free(cs->ws);
     free(cs->undo);
     free(cs->tweaks);

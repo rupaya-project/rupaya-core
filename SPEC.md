@@ -130,7 +130,9 @@ sighash_i = H_"RUPX/sig"( 0x00                                  sighash type ALL
 ```
 
 Only `SIGHASH_ALL` exists in v1: a signature is exactly 64 bytes; any other length is
-`INVALID_SIG`. Committing to every spent amount lets an offline signer or hardware wallet
+`INVALID_SIG`. (Implementation note, not a rule: everything before `varint(i)` is identical for
+every input, so hash it once per transaction and finish per input. Hashing it afresh for each
+input makes validation quadratic: a 1 MB transaction with 2,500 inputs would hash about 2.8 GB.) Committing to every spent amount lets an offline signer or hardware wallet
 verify the fee without the chain.
 
 ### §2.7 Spending rules

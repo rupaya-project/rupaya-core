@@ -1,8 +1,9 @@
 /* T113: measure what limits a full node on this device, and project SC-006 and SC-011.
  *   bench_device [threads]      (default: every core)
  * Prints one JSON object. Projections, not a replay of real chain data:
- *  - worst-case block validation = a full 1 MB block of the smallest signed transactions
- *    (one Schnorr check each) + its proof of work + hashing every byte twice;
+ *  - worst-case block validation = a full 1 MB block of the smallest signed transactions (one
+ *    Schnorr check each, spread over every core) + its proof of work + hashing every byte three
+ *    times (ids, witness commitment, sighash prefixes: linear since each prefix is hashed once);
  *  - initial sync of 262,800 blocks = every header's proof of work on all cores + one RandomX
  *    cache build per seed key + validating each block at the average fill given (default 10%). */
 #define _POSIX_C_SOURCE 200809L
@@ -63,13 +64,14 @@ int main(int argc, char **argv) {
         powN_s = tries / (now() - t);
     }
     rupx_pow_miner_free(m);
-    block_s = (1e6 / MIN_TX_BYTES) / verify_s + 1.0 / pow1_s + 2.0 / sha_mb_s;
+    block_s = (1e6 / MIN_TX_BYTES) / (verify_s * threads) + 1.0 / pow1_s + 3.0 / sha_mb_s;
     sync_s = SYNC_BLOCKS / powN_s + (SYNC_BLOCKS / SEED_EPOCH) * cache_s +
-             SYNC_BLOCKS * fill * ((1e6 / MIN_TX_BYTES) / (verify_s * threads) + 2.0 / sha_mb_s);
+             SYNC_BLOCKS * fill * ((1e6 / MIN_TX_BYTES) / (verify_s * threads) + 3.0 / sha_mb_s);
     printf("{\"threads\":%u,\"schnorr_verify_per_s\":%.0f,\"sha256d_mb_per_s\":%.1f,\"randomx_light_per_s_1\":%.1f,"
            "\"randomx_light_per_s_all\":%.1f,\"randomx_cache_build_s\":%.2f,\"block_fill\":%.2f,"
-           "\"sc006_worst_block_s\":%.2f,\"sc006_pass\":%s,\"sc011_sync_hours\":%.1f,\"sc011_pass\":%s}\n",
-           threads, verify_s, sha_mb_s, pow1_s, powN_s, cache_s, fill, block_s, block_s < 2.0 ? "true" : "false",
+           "\"sc006_worst_block_s\":%.2f,\"sc006_worst_block_1thread_s\":%.2f,\"sc006_pass\":%s,\"sc011_sync_hours\":%.1f,\"sc011_pass\":%s}\n",
+           threads, verify_s, sha_mb_s, pow1_s, powN_s, cache_s, fill, block_s,
+           (1e6 / MIN_TX_BYTES) / verify_s + 1.0 / pow1_s + 3.0 / sha_mb_s, block_s < 2.0 ? "true" : "false",
            sync_s / 3600, sync_s < 86400 ? "true" : "false");
     return 0;
 }

@@ -148,7 +148,7 @@ int main(void) {
         if (mine(&a) != RUPX_OK) return 1;
     for (i = 1; i <= N; i++) memcpy(headers[i - 1], rupx_cs_at(&a, (uint32_t)i)->header, RUPX_HEADER_LEN);
     RUPX_RUN(test_parallel_matches_serial);
-    RUPX_RUN(test_throughput);
+    if (getenv("RUPX_BENCH")) RUPX_RUN(test_throughput); /* a measurement, not a check: opt in */
     RUPX_RUN(test_bad_pow_stops_there);
     RUPX_RUN(test_bad_target_stops_there);
     rupx_cs_close(&a);

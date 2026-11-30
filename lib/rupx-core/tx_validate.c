@@ -30,12 +30,37 @@ static int absolute_lock_ok(uint64_t locktime, uint32_t height, const rupx_utxo_
     return mtp_before(view, height) >= locktime;
 }
 
-int rupx_tx_validate(const rupx_tx *tx, const rupx_utxo_view *view, uint32_t height,
-                     rupx_coin *coins, rupx_txout *spent, rupx_vm_workspace *ws,
-                     uint64_t *fee_out) {
+int rupx_tx_check_input(const rupx_tx *tx, size_t i, const rupx_txout *spent, const uint8_t sighash[32],
+                        rupx_vm_workspace *ws) {
+    const rupx_txin *in = &tx->in[i];
+    if (spent[i].type == RUPX_PAY_KEY) {
+        const uint8_t *sig;
+        size_t sig_len;
+        if (in->n_items != 1 || rupx_tx_witness_item(tx, i, 0, &sig, &sig_len) != RUPX_OK || sig_len != 64 ||
+            rupx_schnorr_verify(sig, sighash, spent[i].payload) != RUPX_OK)
+            return RUPX_ERR_INVALID_SIG;
+    } else {
+        const uint8_t *script;
+        size_t script_len;
+        uint8_t h[32];
+        rupx_vm_ctx ctx;
+        if (in->n_items == 0 || rupx_tx_witness_item(tx, i, in->n_items - 1, &script, &script_len) != RUPX_OK)
+            return RUPX_ERR_SCRIPT_HASH;
+        rupx_script_hash(script, script_len, h);
+        if (memcmp(h, spent[i].payload, 32) != 0) return RUPX_ERR_SCRIPT_HASH;
+        ctx.sighash = sighash;
+        ctx.locktime = tx->locktime;
+        ctx.sequence = in->sequence;
+        return rupx_vm_run(ws, &ctx, in->witness, in->witness_len);
+    }
+    return RUPX_OK;
+}
+
+/* Steps 1-5, and step 6's relative locks when `locks` is set; fills coins, spent and the fee. */
+static int context_checks(const rupx_tx *tx, const rupx_utxo_view *view, uint32_t height, rupx_coin *coins,
+                          rupx_txout *spent, uint64_t *fee_out, int locks) {
     uint64_t total_in = 0, total_out = 0;
     size_t i, j;
-    int err;
 
     if (tx->is_coinbase) return RUPX_ERR_COINBASE_FORM;
 
@@ -74,41 +99,38 @@ int rupx_tx_validate(const rupx_tx *tx, const rupx_utxo_view *view, uint32_t hei
     /* 5. Absolute lock. */
     if (!absolute_lock_ok(tx->locktime, height, view)) return RUPX_ERR_LOCKED;
 
-    /* 6. Per input: relative lock, then spending rule. */
     for (i = 0; i < tx->n_in; i++) {
         spent[i].amount = coins[i].amount;
         spent[i].type = coins[i].type;
         spent[i].payload = coins[i].payload;
         spent[i].payload_len = coins[i].payload_len;
+        if (locks && !relative_lock_ok(tx->in[i].sequence, height, &coins[i], view)) return RUPX_ERR_LOCKED;
     }
+    *fee_out = total_in - total_out;
+    return RUPX_OK;
+}
+
+int rupx_tx_validate_context(const rupx_tx *tx, const rupx_utxo_view *view, uint32_t height, rupx_coin *coins,
+                             rupx_txout *spent, uint64_t *fee_out) {
+    return context_checks(tx, view, height, coins, spent, fee_out, 1);
+}
+
+int rupx_tx_validate(const rupx_tx *tx, const rupx_utxo_view *view, uint32_t height,
+                     rupx_coin *coins, rupx_txout *spent, rupx_vm_workspace *ws,
+                     uint64_t *fee_out) {
+    rupx_sha256_ctx prefix;
+    uint64_t fee;
+    size_t i;
+    int err;
+    if ((err = context_checks(tx, view, height, coins, spent, &fee, 0))) return err;
+    rupx_sighash_prefix(tx, spent, &prefix);
+    /* 6. Per input, in order: relative lock, then spending rule (the order §2.8 names errors in). */
     for (i = 0; i < tx->n_in; i++) {
         uint8_t sighash[32];
-        const rupx_txin *in = &tx->in[i];
-        if (!relative_lock_ok(in->sequence, height, &coins[i], view)) return RUPX_ERR_LOCKED;
-        rupx_sighash(tx, spent, i, sighash);
-        if (coins[i].type == RUPX_PAY_KEY) {
-            const uint8_t *sig;
-            size_t sig_len;
-            if (in->n_items != 1 || rupx_tx_witness_item(tx, i, 0, &sig, &sig_len) != RUPX_OK ||
-                sig_len != 64 || rupx_schnorr_verify(sig, sighash, coins[i].payload) != RUPX_OK)
-                return RUPX_ERR_INVALID_SIG;
-        } else {
-            const uint8_t *script;
-            size_t script_len;
-            uint8_t h[32];
-            rupx_vm_ctx ctx;
-            if (in->n_items == 0 ||
-                rupx_tx_witness_item(tx, i, in->n_items - 1, &script, &script_len) != RUPX_OK)
-                return RUPX_ERR_SCRIPT_HASH;
-            rupx_script_hash(script, script_len, h);
-            if (memcmp(h, coins[i].payload, 32) != 0) return RUPX_ERR_SCRIPT_HASH;
-            ctx.sighash = sighash;
-            ctx.locktime = tx->locktime;
-            ctx.sequence = in->sequence;
-            if ((err = rupx_vm_run(ws, &ctx, in->witness, in->witness_len))) return err;
-        }
+        if (!relative_lock_ok(tx->in[i].sequence, height, &coins[i], view)) return RUPX_ERR_LOCKED;
+        rupx_sighash_finish(&prefix, i, sighash);
+        if ((err = rupx_tx_check_input(tx, i, spent, sighash, ws))) return err;
     }
-
-    *fee_out = total_in - total_out;
+    *fee_out = fee;
     return RUPX_OK;
 }

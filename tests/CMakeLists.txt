@@ -37,6 +37,7 @@ rupx_add_test(test_utxodb unit/test_utxodb.c LIBS rupxd-lib rupx-pow)
 rupx_add_test(test_recovery unit/test_recovery.c LIBS rupxd-lib rupx-pow)
 rupx_add_test(test_discovery unit/test_discovery.c LIBS rupxd-lib rupx-pow)
 rupx_add_test(test_headers_parallel unit/test_headers_parallel.c LIBS rupxd-lib rupx-pow)
+rupx_add_test(test_block_sigs unit/test_block_sigs.c LIBS rupxd-lib rupx-pow)
 rupx_add_test(test_mempool unit/test_mempool.c LIBS rupxd-lib rupx-pow)
 rupx_add_test(test_sync unit/test_sync.c LIBS rupxd-lib rupx-pow)
 add_test(NAME test_daemons COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/integration/test_daemons.sh ${CMAKE_BINARY_DIR})
@@ -79,3 +80,9 @@ set_tests_properties(test_mcu_harness PROPERTIES PASS_REGULAR_EXPRESSION "ALL VE
 add_executable(bench_device bench/bench_device.c)
 target_link_libraries(bench_device PRIVATE rupx-pow rupx-crypto rupx_warnings)
 set_target_properties(bench_device PROPERTIES LINKER_LANGUAGE CXX)
+
+# Tests that mine or hash with RandomX: minutes under sanitizers (instrumented hashing, run alongside
+# the others). The two multi-threaded ones reserve 4 cores so ctest -j does not oversubscribe.
+set_tests_properties(test_pow test_reorg_mempool test_recovery test_sync test_mempool test_utxodb
+                     test_headers_parallel test_block_sigs PROPERTIES TIMEOUT 900)
+set_tests_properties(test_headers_parallel test_block_sigs PROPERTIES PROCESSORS 4)

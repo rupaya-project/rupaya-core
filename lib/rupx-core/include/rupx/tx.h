@@ -7,6 +7,7 @@
 #include <stdint.h>
 
 #include "rupx/encoding.h"
+#include "rupx/hash.h"
 
 #define RUPX_MAX_SUPPLY 10000000000000000ULL /* 10^16 paisa = 100,000,000 RUPX */
 #define RUPX_MAX_TX_IO 2500
@@ -66,6 +67,9 @@ int rupx_tx_witness_item(const rupx_tx *tx, size_t i, uint32_t k, const uint8_t 
 
 /* §2.6: spent[] has tx->n_in entries, the outputs being spent, in input order. */
 void rupx_sighash(const rupx_tx *tx, const rupx_txout *spent, size_t index, uint8_t out[32]);
+/* The same digest in two steps: the part shared by every input once, then each input's index. */
+void rupx_sighash_prefix(const rupx_tx *tx, const rupx_txout *spent, rupx_sha256_ctx *h);
+void rupx_sighash_finish(const rupx_sha256_ctx *prefix, size_t index, uint8_t out[32]);
 
 /* H_"RUPX/script"(script), the PAY_SCRIPT payload. */
 void rupx_script_hash(const uint8_t *script, size_t len, uint8_t out[32]);
