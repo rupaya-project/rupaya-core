@@ -401,7 +401,7 @@ every 2,048 blocks taking effect 64 blocks after it is mined.
 
 ### §5.5 Merge-mined proof of work (`pow_type` 1)
 
-Specified in task T117 after the Monero merge-mining format is verified against Monero's
+Specified in tasks T122–T123 after the Monero merge-mining format is verified against Monero's
 source. **Until then `pow_type` 1 is `POW_TYPE`.**
 
 ### §5.6 Chain selection

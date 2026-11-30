@@ -4,6 +4,7 @@
 #define RUPX_OFFLINE_H
 
 #include <stddef.h>
+#include <stdio.h>
 #include <stdint.h>
 
 #include "rupx/envelope.h"
@@ -22,6 +23,16 @@ long rupx_text_decode(const char *text, uint8_t *env, size_t cap);
 
 /* ---- .rupxb bundles: "RUPXB01\n" | u8 net | envelopes (each self-delimiting, checksummed) ---- */
 int rupx_bundle_write(const char *path, rupx_net net, const uint8_t *const *envs, const size_t *lens, size_t n);
+/* The same, one envelope at a time (a whole chain need not fit in memory). The file appears under
+ * its name only when rupx_bundle_end succeeds. */
+typedef struct {
+    FILE *f;
+    char path[1024], tmp[1032];
+    int ok;
+} rupx_bundle_writer;
+int rupx_bundle_begin(rupx_bundle_writer *w, const char *path, rupx_net net);
+int rupx_bundle_add(rupx_bundle_writer *w, const uint8_t *env, size_t len);
+int rupx_bundle_end(rupx_bundle_writer *w);
 /* Calls cb for each whole envelope; returns the count, or a negative error. A truncated or corrupt
  * tail stops reading there (RUPX_ERR_TRUNCATED / BAD_CHECKSUM as a negative value) after the
  * envelopes before it have been delivered. */

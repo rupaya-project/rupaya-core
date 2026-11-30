@@ -13,7 +13,11 @@ cleanup() { for p in "${PIDS[@]:-}"; do kill "$p" 2>/dev/null || true; done; wai
 trap cleanup EXIT
 cli() { local d="$1"; shift; "$BIN/src/rupx-cli/rupx-cli" -regtest -datadir="$d" "$@"; }
 wait_for() { local n="$2"; for _ in $(seq 1 "$n"); do eval "$1" >/dev/null 2>&1 && return 0; sleep 0.1; done; echo "timeout: $1"; return 1; }
-daemon() { local name="$1"; shift; "$BIN/src/rupxd/rupxd" -regtest -datadir="$WORK/$name" "$@" >"$WORK/$name.log" 2>&1 & PIDS+=($!); wait_for "cli '$WORK/$name' getinfo" 200; }
+daemon() {
+  local name="$1"; shift
+  "$BIN/src/rupxd/rupxd" -regtest -datadir="$WORK/$name" "$@" >"$WORK/$name.log" 2>&1 & PIDS+=($!)
+  wait_for "cli '$WORK/$name' getinfo" 600 || { echo "--- $name.log"; cat "$WORK/$name.log"; exit 1; }
+}
 ran=0
 
 # LAN: both nodes have plain TCP switched off; they can only find each other by multicast beacon.

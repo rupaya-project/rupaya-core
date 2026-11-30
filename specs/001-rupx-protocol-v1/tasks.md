@@ -248,7 +248,7 @@ change (constitution, Development Workflow & Quality Gates).
 - [X] T108 [US5] Make crypto/VM/core freestanding under `RUPX_MCU` (no malloc, no stdio, no RandomX) in `lib/*/CMakeLists.txt` — proved by linking `-nostdlib` with only `tests/mcu/libc_min.c`
 - [X] T109 [US5] Run MCU harness on QEMU `netduinoplus2` in `.github/workflows/ci.yml` — plus RISC-V (QEMU virt) and ESP32/ESP32-S3 (Espressif QEMU); the workflow itself has not run yet
 - [X] T110 [P] [US5] Add RP2040 build `tests/mcu/rp2040/CMakeLists.txt` — as preset `mcu-m0` (`tests/mcu/arm/rp2040.ld`); its ARMv6-M code runs in QEMU, the RP2040 image itself not yet on a board
-- [X] T111 [US5] Implement light mode `src/rupxd/light.c` (headers + AuxPoW proofs, RandomX light-mode PoW, `getmerkleproof` RPC) — GETPROOF/PROOF (SPEC §6.4) and `verifytx`; AuxPoW waits for merge mining (T117)
+- [X] T111 [US5] Implement light mode `src/rupxd/light.c` (headers + AuxPoW proofs, RandomX light-mode PoW, `getmerkleproof` RPC) — GETPROOF/PROOF (SPEC §6.4) and `verifytx`; AuxPoW waits for merge mining (T122–T123)
 - [X] T112 [P] [US5] Add Android NDK build of light client `contrib/android/build.sh` — not yet run (no NDK here)
 - [X] T113 [P] [US5] Add Raspberry Pi 4 benchmark `tests/bench/pi_bench.sh` (block validation < 2 s; keeps pace — SC-006; initial sync of 262,800 blocks with full PoW verification < 24 h, progress shown, resumable — SC-011) — projections from `tests/bench/bench_device.c`; not yet run on a Pi
 - [X] T114 [US5] Implement multi-core parallel header PoW verification with persisted, resumable progress in `src/rupxd/sync.c` and `src/rupxd/light.c` (research.md R-11) — `rupx_cs_accept_headers` in `src/rupxd/chainstate.c`, `-par=N`
@@ -265,14 +265,14 @@ change (constitution, Development Workflow & Quality Gates).
 
 ### Tests for User Story 6 ⚠️
 
-- [ ] T115 [P] [US6] Write independent Python validator `tests/vectors/py/validate_tx.py` written from `SPEC.md` only; must agree with C on all tx/sighash/script vectors
+- [X] T115 [P] [US6] Write independent Python validator `tests/vectors/py/validate_tx.py` written from `SPEC.md` only; must agree with C on all tx/sighash/script vectors — 195/195 (tx, sighash, tx_validate, all script groups, arrangements); written by the same author as the C code, so a truly independent reimplementation is still SC-worthy
 
 ### Implementation for User Story 6
 
-- [ ] T116 [P] [US6] Final review of `docs/shariah-rationale.md`: every principle maps to an enforcing rule and a test, every consensus rule in `SPEC.md` appears in the table
-- [ ] T117 [US6] Add Guix reproducible build `contrib/guix/` (`guix-build` script and manifests)
-- [ ] T118 [US6] Add release attestation tooling `contrib/release/verify-sigs.sh` (≥ 3 independent signers, matching hashes)
-- [ ] T119 [P] [US6] Add distribution tooling `contrib/distribution/` (torrent + IPFS publishing of binaries, `SPEC.md` and chain bundles; onion mirror instructions)
+- [X] T116 [P] [US6] Final review of `docs/shariah-rationale.md`: every principle maps to an enforcing rule and a test, every consensus rule in `SPEC.md` appears in the table — enforced by `tests/docs/check_rationale.py` in CTest
+- [X] T117 [US6] Add Guix reproducible build `contrib/guix/` (`guix-build` script and manifests) — not yet run (needs Linux + Guix; `pin.sh` pins Guix at release time); `contrib/release/repro-check.sh` verified here
+- [X] T118 [US6] Add release attestation tooling `contrib/release/verify-sigs.sh` (≥ 3 independent signers, matching hashes) — OpenSSH signatures (`ssh-keygen -Y`), `attest.sh`, `allowed_signers`
+- [X] T119 [P] [US6] Add distribution tooling `contrib/distribution/` (torrent + IPFS publishing of binaries, `SPEC.md` and chain bundles; onion mirror instructions) — plus `rupx-cli exportchain`; IPFS step unrun here (no `ipfs`)
 
 **Checkpoint**: US6 passes quickstart §8 independently.
 

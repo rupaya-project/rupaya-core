@@ -47,7 +47,7 @@ rupx_add_test(test_silentpay unit/test_silentpay.c LIBS rupx-crypto)
 rupx_add_test(test_mnemonic unit/test_mnemonic.c LIBS rupx-wallet)
 rupx_add_test(test_templates unit/test_templates.c LIBS rupx-wallet)
 rupx_add_test(test_walletdb unit/test_walletdb.c LIBS rupx-wallet)
-foreach(it test_payment test_doublespend test_offline test_transports test_arrangements test_light)
+foreach(it test_payment test_doublespend test_offline test_transports test_arrangements test_light test_release_sigs test_distribution)
   add_test(NAME ${it} COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/integration/${it}.sh ${CMAKE_BINARY_DIR})
   set_tests_properties(${it} PROPERTIES TIMEOUT 300 SKIP_RETURN_CODE 77)
 endforeach()
@@ -86,3 +86,12 @@ set_target_properties(bench_device PROPERTIES LINKER_LANGUAGE CXX)
 set_tests_properties(test_pow test_reorg_mempool test_recovery test_sync test_mempool test_utxodb
                      test_headers_parallel test_block_sigs PROPERTIES TIMEOUT 900)
 set_tests_properties(test_headers_parallel test_block_sigs PROPERTIES PROCESSORS 4)
+
+# T115: a second implementation of transaction validation, written from SPEC.md alone, must agree
+# with every tx, sighash, contextual-validation and script vector (FR-030).
+add_test(NAME spec_only_validator COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_SOURCE_DIR}/tests/vectors/py/validate_tx.py
+         ${CMAKE_SOURCE_DIR}/tests/vectors)
+set_tests_properties(spec_only_validator PROPERTIES PASS_REGULAR_EXPRESSION "^195/195 vectors agree")
+
+# T116: every consensus rule in SPEC.md is in the Shariah rationale table, citing real code and tests.
+add_test(NAME rationale_complete COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_SOURCE_DIR}/tests/docs/check_rationale.py ${CMAKE_SOURCE_DIR})

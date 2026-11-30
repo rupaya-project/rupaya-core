@@ -12,6 +12,10 @@ if(NOT RUPX_MCU)
   enable_language(CXX) # RandomX (vendored, node-only) is C++; our own code stays C99
 endif()
 
+# Reproducible builds (FR-031): no build machine's paths in the binaries (assert messages, debug
+# info), so the same source gives the same bytes wherever it is built.
+add_compile_options(-ffile-prefix-map=${CMAKE_SOURCE_DIR}=. -ffile-prefix-map=${CMAKE_BINARY_DIR}=build)
+
 # Warnings apply to our code only, never to vendored sources.
 add_library(rupx_warnings INTERFACE)
 target_compile_options(rupx_warnings INTERFACE -Wall -Wextra -Werror -pedantic)

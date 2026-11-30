@@ -1,0 +1,5 @@
+# Release signers (FR-031, T118): OpenSSH allowed_signers format, one line per signer:
+#   <name> namespaces="rupaya-release" <key type> <public key>
+# A release needs signatures from at least 3 different keys listed here, each made by someone who
+# built the release independently and got the same SHA256SUMS. Add yourself by pull request, with
+# your key also published somewhere you control. Empty until the first release.

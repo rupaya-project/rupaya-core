@@ -238,38 +238,100 @@ static void export_offline(rupx_net net, const uint8_t *raw, size_t raw_len, con
     }
 }
 
-/* import <bundle.rupxb | RUPX:text>: submit what it carries to the local node. */
+/* import <bundle.rupxb | RUPX:text>: submit what it carries to the local node. Transactions print
+ * the node's reply each; blocks (a chain bundle can hold thousands) are counted. */
+typedef struct {
+    rupx_net net;
+    unsigned long blocks_ok, blocks_bad; /* the node accepts a block it already has: re-imports are harmless */
+} import_ctx;
+
 static void submit_env(void *ctx, const uint8_t *env, size_t len) {
-    rupx_net net = *(rupx_net *)ctx;
+    import_ctx *c = ctx;
     uint8_t type;
     const uint8_t *pl;
     size_t plen, used;
     char *hex, *reply;
     const char *a[2];
-    if (rupx_envelope_decode(net, env, len, &type, &pl, &plen, &used) || (type != RUPX_MSG_TX && type != RUPX_MSG_BLOCK)) return;
+    if (rupx_envelope_decode(c->net, env, len, &type, &pl, &plen, &used) || (type != RUPX_MSG_TX && type != RUPX_MSG_BLOCK)) return;
     if (!(hex = malloc(2 * plen + 1))) return;
     rupx_tohex(pl, plen, hex);
     a[0] = type == RUPX_MSG_TX ? "sendrawtransaction" : "submitblock";
     a[1] = hex;
     reply = rupx_cli_call(2, a);
-    printf("%s", reply ? reply : "{\"error\":\"IO\"}\n");
+    if (type == RUPX_MSG_TX) printf("%s", reply ? reply : "{\"error\":\"IO\"}\n");
+    else if (reply && !strstr(reply, "\"error\"")) c->blocks_ok++;
+    else c->blocks_bad++;
     free(reply);
     free(hex);
 }
 
 int rupx_cli_import(rupx_net net, int argc, char **argv) {
+    import_ctx c;
+    memset(&c, 0, sizeof c);
+    c.net = net;
     if (argc < 1) return fail(RUPX_ERR_BAD_CONFIG);
     if (strncmp(argv[0], RUPX_TEXT_PREFIX, strlen(RUPX_TEXT_PREFIX)) == 0) {
         uint8_t env[RUPX_MAX_TX_SIZE + 32];
         long n = rupx_text_decode(argv[0], env, sizeof env);
         if (n <= 0) return fail(RUPX_ERR_BAD_CHECKSUM);
-        submit_env(&net, env, (size_t)n);
-        return 0;
+        submit_env(&c, env, (size_t)n);
+    } else {
+        long n = rupx_bundle_read(argv[0], net, submit_env, &c);
+        if (n < 0) return fail((int)-n);
     }
-    {
-        long n = rupx_bundle_read(argv[0], net, submit_env, &net);
-        return n < 0 ? fail((int)-n) : 0;
+    if (c.blocks_ok || c.blocks_bad)
+        printf("{\"blocks_accepted\":%lu,\"blocks_rejected\":%lu}\n", c.blocks_ok, c.blocks_bad);
+    return c.blocks_bad ? 1 : 0;
+}
+
+/* exportchain <file> [from height] [to height]: the node's blocks as a .rupxb chain bundle (FR-032),
+ * so a chain can travel by USB stick, torrent or IPFS and be loaded with `import`. */
+int rupx_cli_exportchain(rupx_net net, int argc, char **argv) {
+    rupx_bundle_writer w;
+    uint64_t tip, h, from = argc > 1 ? strtoull(argv[1], NULL, 10) : 1, to;
+    unsigned long n = 0;
+    const char *a[2];
+    char *reply, num[24];
+    if (argc < 1) return fail(RUPX_ERR_BAD_CONFIG);
+    a[0] = "getinfo";
+    if (!(reply = rupx_cli_call(1, a)) || !rupx_json_uint(reply, "height", &tip)) { free(reply); return fail(RUPX_ERR_IO); }
+    free(reply);
+    to = argc > 2 ? strtoull(argv[2], NULL, 10) : tip;
+    if (from < 1 || to > tip || from > to) return fail(RUPX_ERR_RANGE);
+    if (rupx_bundle_begin(&w, argv[0], net) != RUPX_OK) return fail(RUPX_ERR_IO);
+    for (h = from; h <= to && w.ok; h++) {
+        char *hash = NULL, *hex = NULL;
+        uint8_t *blk = NULL, *env = NULL;
+        long blen;
+        snprintf(num, sizeof num, "%llu", (unsigned long long)h);
+        a[0] = "getblockhash";
+        a[1] = num;
+        reply = rupx_cli_call(2, a);
+        hash = reply ? rupx_json_str(reply, "result", NULL) : NULL;
+        free(reply);
+        a[0] = "getblock";
+        a[1] = hash ? hash : "";
+        reply = hash ? rupx_cli_call(2, a) : NULL;
+        hex = reply ? rupx_json_str(reply, "result", NULL) : NULL;
+        free(reply);
+        if (hex && (blk = malloc(strlen(hex) / 2 + 1)) && (blen = rupx_unhex(hex, blk, strlen(hex) / 2)) > 0 &&
+            (env = malloc((size_t)blen + 64))) {
+            rupx_writer ew;
+            rupx_writer_init(&ew, env, (size_t)blen + 64);
+            rupx_envelope_encode(&ew, net, RUPX_MSG_BLOCK, blk, (size_t)blen);
+            if (rupx_bundle_add(&w, env, ew.len) == RUPX_OK) n++;
+        } else {
+            w.ok = 0;
+        }
+        free(hash);
+        free(hex);
+        free(blk);
+        free(env);
     }
+    if (rupx_bundle_end(&w) != RUPX_OK) return fail(RUPX_ERR_IO);
+    printf("{\"exported\":%lu,\"from\":%llu,\"to\":%llu,\"path\":\"%s\"}\n", n, (unsigned long long)from,
+           (unsigned long long)to, argv[0]);
+    return 0;
 }
 
 /* send <address> <amount RUPX> [fee_rate paisa/byte] [--offline [--export=file[:path]|qr|sms]] */

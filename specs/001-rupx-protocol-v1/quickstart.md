@@ -95,10 +95,16 @@ tests/bench/pi_bench.sh                  # on the Raspberry Pi itself: SC-006 an
 
 Expected: mean block time within 20% of 120 s within 100 blocks.
 
-## 8. Reproducible build (US-6, SC-007)
+## 8. Reproducible build, signatures, distribution (US-6, SC-007)
 
 ```bash
-contrib/guix/guix-build && sha256sum guix-build-*/output/*
+contrib/guix/guix-build && cat guix-build-*/output/SHA256SUMS        # Linux, with GNU Guix
+contrib/release/repro-check.sh                                       # anywhere: two folders, same bytes
+contrib/release/verify-sigs.sh <release dir>                         # ≥ 3 independent signers
+python3 -I tests/vectors/py/validate_tx.py tests/vectors             # spec-only second implementation
 ```
 
-Expected: hashes match those published by other signers.
+Expected: hashes match those published by other signers; `OK: ... 3 independent signers`;
+`195/195 vectors agree`. Releases, SPEC.md and chain bundles (`rupx-cli exportchain`) are
+published as torrents and IPFS CIDs (`contrib/distribution/publish.sh`) and on onion mirrors
+(`contrib/distribution/onion-mirror.md`).

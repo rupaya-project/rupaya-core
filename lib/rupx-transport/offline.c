@@ -82,23 +82,40 @@ long rupx_text_decode(const char *text, uint8_t *env, size_t cap) {
 /* ---------------- .rupxb bundles ---------------- */
 static const char BUNDLE_MAGIC[8] = {'R', 'U', 'P', 'X', 'B', '0', '1', '\n'};
 
-int rupx_bundle_write(const char *path, rupx_net net, const uint8_t *const *envs, const size_t *lens, size_t n) {
-    char tmp[1024];
-    FILE *f;
+int rupx_bundle_begin(rupx_bundle_writer *w, const char *path, rupx_net net) {
     uint8_t netb = (uint8_t)net;
-    size_t i;
-    int ok;
-    snprintf(tmp, sizeof tmp, "%s.tmp", path);
-    if (!(f = fopen(tmp, "wb"))) return RUPX_ERR_IO;
-    ok = fwrite(BUNDLE_MAGIC, 1, 8, f) == 8 && fwrite(&netb, 1, 1, f) == 1;
-    for (i = 0; i < n && ok; i++) ok = fwrite(envs[i], 1, lens[i], f) == lens[i];
-    ok = ok && fflush(f) == 0 && fsync(fileno(f)) == 0;
-    ok = fclose(f) == 0 && ok;
-    if (!ok || rename(tmp, path) != 0) {
-        remove(tmp);
+    snprintf(w->path, sizeof w->path, "%s", path);
+    snprintf(w->tmp, sizeof w->tmp, "%s.tmp", path);
+    if (!(w->f = fopen(w->tmp, "wb"))) return RUPX_ERR_IO;
+    w->ok = fwrite(BUNDLE_MAGIC, 1, 8, w->f) == 8 && fwrite(&netb, 1, 1, w->f) == 1;
+    return w->ok ? RUPX_OK : RUPX_ERR_IO;
+}
+
+int rupx_bundle_add(rupx_bundle_writer *w, const uint8_t *env, size_t len) {
+    w->ok = w->ok && fwrite(env, 1, len, w->f) == len;
+    return w->ok ? RUPX_OK : RUPX_ERR_IO;
+}
+
+int rupx_bundle_end(rupx_bundle_writer *w) {
+    int ok = w->ok && fflush(w->f) == 0 && fsync(fileno(w->f)) == 0;
+    ok = fclose(w->f) == 0 && ok;
+    w->f = NULL;
+    if (!ok || rename(w->tmp, w->path) != 0) { /* never leave a half-written bundle under its name */
+        remove(w->tmp);
         return RUPX_ERR_IO;
     }
     return RUPX_OK;
+}
+
+int rupx_bundle_write(const char *path, rupx_net net, const uint8_t *const *envs, const size_t *lens, size_t n) {
+    rupx_bundle_writer w;
+    size_t i;
+    if (rupx_bundle_begin(&w, path, net) != RUPX_OK) {
+        if (w.f) { fclose(w.f); remove(w.tmp); }
+        return RUPX_ERR_IO;
+    }
+    for (i = 0; i < n; i++) rupx_bundle_add(&w, envs[i], lens[i]);
+    return rupx_bundle_end(&w);
 }
 
 long rupx_bundle_read(const char *path, rupx_net net, rupx_bundle_cb cb, void *ctx) {

@@ -196,7 +196,7 @@ int rupx_cs_accept_header(rupx_chainstate *cs, const uint8_t header[RUPX_HEADER_
 
     rupx_reader_init(&r, header, RUPX_HEADER_LEN);
     rupx_header_read(&r, &h);
-    if (h.pow_type != 0) return RUPX_ERR_POW_TYPE; /* §5.5: merge-mining not yet specified (T117) */
+    if (h.pow_type != 0) return RUPX_ERR_POW_TYPE; /* §5.5: merge-mining not yet specified (T122-T123) */
     rupx_block_hash(&h, hash);
     if ((e = rupx_cs_find(cs, hash))) {
         *out = e;

@@ -22,3 +22,4 @@ leak-*
 timeout-*
 __pycache__/
 *.pyc
+guix-build-*/

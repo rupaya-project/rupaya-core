@@ -3,7 +3,8 @@
  *   rupx-cli ... generate <n> <payout x-only pubkey hex> [threads] [--fast]   (CPU mining)
  *   rupx-cli ... wallet create|restore "<24 words>" [birth]|address|mineaddress|sync|balance|history|coins
  *   rupx-cli ... send <address> <amount RUPX> [fee_rate] [--offline] [--export=file[:path]|qr|sms]
- *   rupx-cli ... import <bundle.rupxb | "RUPX:..." text>   (submit an offline payment to the node)
+ *   rupx-cli ... import <bundle.rupxb | "RUPX:..." text>   (submit an offline payment or chain bundle)
+ *   rupx-cli ... exportchain <file.rupxb> [from] [to]      (the node's blocks as a chain bundle)
  *   rupx-cli ... wallet keyaddress                 (the key for arrangements; payments out of them)
  *   rupx-cli ... arrange|pst|swap ...              (joint, escrow, inheritance, swaps: arrange_cmd.c)
  * The wallet file is <datadir>/wallet.dat; its passphrase comes from RUPX_WALLET_PASSPHRASE or a prompt.
@@ -104,6 +105,8 @@ int main(int argc, char **argv) {
         if (strcmp(argv[i], "send") == 0) return rupx_cli_send(n, wpath, argc - i - 1, argv + i + 1);
         return rupx_cli_arrange(n, wpath, argv[i], argc - i - 1, argv + i + 1);
     }
+    if (strcmp(argv[i], "exportchain") == 0)
+        return rupx_cli_exportchain(strcmp(net, "testnet") == 0 ? RUPX_NET_TESTNET : RUPX_NET_REGTEST, argc - i - 1, argv + i + 1);
     if (strcmp(argv[i], "import") == 0)
         return rupx_cli_import(strcmp(net, "testnet") == 0 ? RUPX_NET_TESTNET : RUPX_NET_REGTEST, argc - i - 1, argv + i + 1);
     if (strcmp(argv[i], "generate") == 0) {

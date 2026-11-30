@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+# Reproducible release build with GNU Guix (T117, FR-031, quickstart §8). Linux only.
+#   contrib/guix/guix-build [system ...]      default: x86_64-linux aarch64-linux
+# For each system, builds rupxd and rupx-cli from the committed source in a pure Guix container
+# (manifest.scm, at the Guix commit in channels.scm), statically linked, and packs them with SPEC.md
+# into a deterministic tarball:
+#   guix-build-<commit>/output/<system>/rupaya-<version>-<system>.tar.gz   and SHA256SUMS
+# Independent signers who run this at the same commit must get identical SHA256SUMS; they then
+# sign it with contrib/release/attest.sh. Other systems build under QEMU (binfmt) if configured.
+set -euo pipefail
+HERE="$(cd "$(dirname "$0")" && pwd)"
+SRC="$(cd "$HERE/../.." && pwd)"
+command -v guix >/dev/null || { echo "needs GNU Guix (Linux): https://guix.gnu.org"; exit 1; }
+[ -f "$HERE/channels.scm" ] || { echo "no contrib/guix/channels.scm: the release manager runs contrib/guix/pin.sh and commits it"; exit 1; }
+[ -z "$(git -C "$SRC" status --porcelain)" ] || { echo "uncommitted changes: build only committed source"; exit 1; }
+COMMIT="$(git -C "$SRC" rev-parse HEAD)"
+VERSION="$(sed -n 's/^project(rupaya VERSION \([0-9.]*\).*/\1/p' "$SRC/CMakeLists.txt")"
+EPOCH="$(git -C "$SRC" log -1 --format=%ct)"
+OUT="$SRC/guix-build-${COMMIT:0:12}"
+SYSTEMS=("$@"); [ ${#SYSTEMS[@]} -gt 0 ] || SYSTEMS=(x86_64-linux aarch64-linux)
+mkdir -p "$OUT/src" "$OUT/output"
+git -C "$SRC" archive "$COMMIT" | tar -x -C "$OUT/src"
+for sys in "${SYSTEMS[@]}"; do
+  mkdir -p "$OUT/output/$sys"
+  guix time-machine -C "$HERE/channels.scm" -- shell --system="$sys" --container --pure --no-cwd \
+    --expose="$OUT/src=/rupaya/src" --share="$OUT/output/$sys=/rupaya/out" -m "$HERE/manifest.scm" -- \
+    env SOURCE_DATE_EPOCH="$EPOCH" TZ=UTC LC_ALL=C bash -euc '
+      cmake -S /rupaya/src -B /tmp/build -DCMAKE_BUILD_TYPE=Release \
+        -DCMAKE_EXE_LINKER_FLAGS="-static -static-libgcc -static-libstdc++" \
+        -DCMAKE_C_FLAGS="-ffile-prefix-map=/rupaya/src=." -DCMAKE_CXX_FLAGS="-ffile-prefix-map=/rupaya/src=."
+      cmake --build /tmp/build -j"$(nproc)" --target rupxd rupx-cli
+      d=/tmp/rupaya-'"$VERSION"'-'"$sys"'; mkdir -p "$d/bin"
+      cp /tmp/build/src/rupxd/rupxd /tmp/build/src/rupx-cli/rupx-cli "$d/bin/"
+      strip --strip-all "$d/bin/rupxd" "$d/bin/rupx-cli"
+      cp /rupaya/src/SPEC.md /rupaya/src/docs/shariah-rationale.md /rupaya/src/docs/mining.md "$d/"
+      find "$d" -exec touch -h -d "@$SOURCE_DATE_EPOCH" {} +
+      tar --sort=name --mtime="@$SOURCE_DATE_EPOCH" --owner=0 --group=0 --numeric-owner --format=gnu \
+        -C /tmp -cf - "$(basename "$d")" | gzip -9n > /rupaya/out/"$(basename "$d")".tar.gz'
+done
+(cd "$OUT/output" && find . -type f -name '*.tar.gz' | LC_ALL=C sort | sed 's|^\./||' | xargs shasum -a 256 > SHA256SUMS)
+cat "$OUT/output/SHA256SUMS"
+echo "next: compare SHA256SUMS with other signers, then contrib/release/attest.sh $OUT/output <key> <name>"
