@@ -28,6 +28,36 @@ Format: Decision / Rationale / Alternatives considered.
 - **Alternatives**: SHA-256 (ASIC-dominated, unfair); separate per-algo difficulty like Tari
   (unnecessary with a single algorithm).
 
+- **Findings (T122, checked 2026-11-30 against Monero `master` and P2Pool `master`, then against
+  Monero mainnet block 3,000,000).**
+  - *Merge-mining tag* (`src/cryptonote_basic/tx_extra.h`, `add_mm_merkle_root_to_tx_extra`):
+    tx_extra field `0x03`, a length byte (= varint size + 32), a varint `depth`, a 32-byte
+    `merkle_root`. `depth` is not a tree depth: bits 0–2 hold `n_bits − 1`, the next `n_bits` bits
+    `n_aux_chains − 1`, then a 32-bit `nonce` (`encode_mm_depth` / `decode_mm_depth` in
+    `merge_mining.cpp`; P2Pool's MERGE_MINING.MD adds: higher bits reserved, zero).
+  - *Aux-chain slot*: `SHA256(unique_id[32] || nonce u32 LE || 'm') `, first 4 bytes as u32 LE, mod
+    `n_aux_chains` (`get_aux_slot`; `HASH_KEY_MM_SLOT = 'm'` in `cryptonote_config.h`). Pools brute-
+    force the nonce so every chain has its own slot (P2Pool `find_aux_nonce`), so no slot is empty.
+  - *Trees*: Monero's `tree_hash` (`src/crypto/tree-hash.c`) and P2Pool's `merkle_hash` build the
+    same shape: raw leaves; with `cnt` the largest power of two ≤ n, the first `2·cnt − n` leaves
+    stay, the rest are paired; then a binary tree. Nodes are `keccak(left || right)`. The aux-chain
+    root sits in the tag; the block's transaction root covers the miner tx (first leaf) then the
+    block's tx hashes.
+  - *Keccak*: `cn_fast_hash` is original Keccak-256 (padding byte 0x01, `src/crypto/keccak.c`), not
+    SHA3-256.
+  - *Hashes*: miner tx (v2, RingCT type null) id = `keccak(keccak(prefix) || keccak(0x00) || 0³²)`
+    (`calculate_transaction_hash`). Hashing blob = header (`major`, `minor`, `timestamp` varints,
+    `prev_id[32]`, `nonce` u32 LE) || tx tree root || varint(tx count incl. miner tx)
+    (`get_block_hashing_blob`). Block id = `keccak(varint(len(blob)) || blob)`.
+  - *Seed*: `rx_seedheight(h) = h ≤ 2112 ? 0 : (h − 65) & ~2047`; the RandomX key is the block id at
+    that height (`rx-slow-hash.c`).
+  - *Ground truth*: from block 3,000,000's decoded fields, the reference reproduces its miner tx id
+    `7f88a52a…dd1127f6` and block id `d29c51c4…8a92c69c`, and RandomX over the rebuilt hashing
+    blob with seed `3c512c1a…0ba7d448` (block 2,998,272) meets its difficulty 308,739,704,685.
+  - *Not available*: a public raw merge-mined block (p2pool.observer was down), so tagged vectors
+    are built on block 3,000,000 with a tag added; the hashing they rely on is the part checked
+    against the live chain above.
+
 ## R-3 Difficulty adjustment
 
 - **Decision**: LWMA-1 (zawy12), window N = 72 blocks, T = 120 s. Timestamps must exceed

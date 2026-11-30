@@ -146,6 +146,16 @@ void rupx_u256_div(rupx_u256 *q, const rupx_u256 *a, const rupx_u256 *d) {
 
 void rupx_u256_div_u64(rupx_u256 *q, const rupx_u256 *a, uint64_t d) {
     rupx_u256 dd;
+    if (d && d <= 0xffffffffu) { /* one word at a time: LWMA's divisor, once per header in sync */
+        uint64_t rem = 0;
+        int i;
+        for (i = 7; i >= 0; i--) {
+            uint64_t cur = rem << 32 | a->w[i];
+            q->w[i] = (uint32_t)(cur / d);
+            rem = cur % d;
+        }
+        return;
+    }
     rupx_u256_from_u64(&dd, d);
     rupx_u256_div(q, a, &dd);
 }

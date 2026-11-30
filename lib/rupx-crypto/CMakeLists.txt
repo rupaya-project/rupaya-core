@@ -35,7 +35,7 @@ target_link_libraries(rupx-crypto PUBLIC secp256k1 PRIVATE rupx_warnings)
 if(RUPX_MCU)
   target_compile_definitions(rupx-crypto PUBLIC RUPX_MCU_BUILD)
 else()
-  target_sources(rupx-crypto PRIVATE silentpay.c bech32m.c) # wallet protocol: host only
+  target_sources(rupx-crypto PRIVATE silentpay.c bech32m.c auxpow.c) # wallet protocol, merge mining: host only
   # trezor-crypto subset for wallets (BIP39, SHA-512/HMAC/PBKDF2, ChaCha20-Poly1305): vendor flags.
   set(TZ ${CMAKE_SOURCE_DIR}/vendor/trezor-crypto)
   add_library(rupx_trezor STATIC ${TZ}/bip39.c ${TZ}/bip39_english.c ${TZ}/sha2.c ${TZ}/hmac.c ${TZ}/pbkdf2.c

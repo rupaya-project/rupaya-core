@@ -28,21 +28,28 @@ int rupx_sched_send(rupx_node *n, rupx_peer *p, uint8_t type, const uint8_t *pay
     if (caps.direction == RUPX_DIR_BCAST_RX) return RUPX_ERR_IO;
     if (len + ENV_OVERHEAD <= caps.max_payload) return send_now(n, p, type, payload, len);
     if (type == RUPX_MSG_HEADERS && caps.max_payload > ENV_OVERHEAD + 2 + RUPX_HEADER_LEN) {
-        /* Re-chunk: varint count (1 byte for ≤ 127) + whole headers per message. */
-        size_t per = (caps.max_payload - ENV_OVERHEAD - 1) / RUPX_HEADER_LEN, off, total;
+        /* Re-chunk: varint count (1 byte for <= 127) + whole entries (header, and §5.5 proof if any). */
+        size_t room = caps.max_payload - ENV_OVERHEAD - 1, start, k, i;
         rupx_reader r;
         uint64_t count;
         uint8_t *chunk;
         int err = RUPX_OK;
-        if (per > 127) per = 127;
         rupx_reader_init(&r, payload, len);
-        if (rupx_read_varint(&r, &count) || rupx_reader_remaining(&r) != count * RUPX_HEADER_LEN) return RUPX_ERR_TOO_LONG;
-        if (!(chunk = malloc(1 + per * RUPX_HEADER_LEN))) return RUPX_ERR_IO;
-        for (off = 0; off < count && !err; off += per) {
-            total = count - off < per ? count - off : per;
-            chunk[0] = (uint8_t)total;
-            memcpy(chunk + 1, payload + r.pos + off * RUPX_HEADER_LEN, total * RUPX_HEADER_LEN);
-            err = send_now(n, p, RUPX_MSG_HEADERS, chunk, 1 + total * RUPX_HEADER_LEN);
+        if (rupx_read_varint(&r, &count)) return RUPX_ERR_TOO_LONG;
+        if (!(chunk = malloc(1 + room))) return RUPX_ERR_IO;
+        for (i = 0; i < count && !err;) {
+            start = r.pos;
+            for (k = 0; i < count && k < 127; k++, i++) {
+                size_t before = r.pos, alen;
+                const uint8_t *hdr, *aux;
+                if (rupx_cs_read_wire_header(&r, &hdr, &aux, &alen)) { err = RUPX_ERR_TOO_LONG; break; }
+                if (r.pos - start > room) { r.pos = before; break; } /* this entry starts the next chunk */
+            }
+            if (err) break;
+            if (k == 0) { err = RUPX_ERR_TOO_LONG; break; } /* one entry bigger than the link: skip */
+            chunk[0] = (uint8_t)k;
+            memcpy(chunk + 1, payload + start, r.pos - start);
+            err = send_now(n, p, RUPX_MSG_HEADERS, chunk, 1 + (r.pos - start));
         }
         free(chunk);
         return err;

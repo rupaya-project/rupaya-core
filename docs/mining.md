@@ -53,6 +53,36 @@ ones; Rupaya pays the block found on the last day exactly what it pays the block
 Regtest never adjusts difficulty, so a local test network can mine many blocks per second.
 Testnet and mainnet adjust every block.
 
+## Merge mining with Monero (pools)
+
+A Monero miner can secure RUPX with the same work it already does for Monero: the Monero coinbase
+commits to a RUPX block, and that Monero block's RandomX work, if it meets RUPX's (lower) target,
+makes the RUPX block valid too. Nothing extra is computed, so after issuance ends RUPX can stay as
+secure as the CPU work Monero miners are willing to point at it. The format is Monero's own
+merge-mining tag (as used by P2Pool and Tari); SPEC.md §5.5 has the exact rules.
+
+1. Ask the node for a template:
+
+   ```bash
+   rupx-cli createauxblock <payout key>
+   ```
+
+   It returns `aux_hash` (what to commit to), `chain_id` (RUPX's genesis hash, which picks its slot
+   in the merge-mining tree), the target and the height.
+2. Put `aux_hash` in the merge-mining tag of your Monero coinbase (alone, or in the tree with
+   other chains) and mine Monero as usual.
+3. When a Monero block (or share) meets the RUPX target, submit it:
+
+   ```bash
+   rupx-cli submitauxblock <aux_hash> <Monero block blob hex> <aux path hex, or -> <seed hash>
+   ```
+
+   The node builds the proof from the whole Monero block, checks it like any other block and
+   relays it. Templates are kept for the last 8 requests.
+
+A RandomX seed may be used for at most 2,112 RUPX blocks after its first use (Monero itself
+changes seed every 2,048 blocks), so pools must follow Monero's seed schedule.
+
 ## Verify there was no pre-mine
 
 Anyone can check the genesis block for themselves.

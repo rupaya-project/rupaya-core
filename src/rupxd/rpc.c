@@ -16,6 +16,7 @@
 
 #include "miner.h"
 #include "node.h"
+#include "auxrpc.h"
 #include "light.h"
 #include "rupx/error.h"
 #include "rupx/silentpay.h"
@@ -225,6 +226,47 @@ static void m_verifytx(rupx_node *n, sbuf *b, const char *txhex, const char *fro
     }
 }
 
+/* createauxblock <payout key hex>: a template for merge-mining pools (§5.5). */
+static void m_createauxblock(rupx_node *n, sbuf *b, const char *arg) {
+    uint8_t payout[32], aux[32];
+    uint32_t target, height;
+    int err;
+    if (unhex(arg, payout, 32) != 32) {
+        reply_error(b, RUPX_ERR_BAD_CONFIG);
+        return;
+    }
+    if ((err = rupx_aux_create(n, payout, aux, &target, &height))) {
+        reply_error(b, err);
+        return;
+    }
+    sb_printf(b, "{\"result\":{\"aux_hash\":\"");
+    sb_hex(b, aux, 32);
+    sb_printf(b, "\",\"chain_id\":\"");
+    sb_hex(b, rupx_cs_at(&n->cs, 0)->ce.hash, 32);
+    sb_printf(b, "\",\"target\":\"%08x\",\"height\":%u}}", target, height);
+}
+
+/* submitauxblock <aux_hash> <Monero block blob hex> <aux path hex, or -> <seed hash hex> */
+static void m_submitauxblock(rupx_node *n, sbuf *b, const char *aux_hex, const char *blob_hex, const char *path_hex,
+                             const char *seed_hex) {
+    uint8_t aux[32], seed[32], path[8][32];
+    long blen, plen = 0;
+    int err;
+    if (unhex(aux_hex, aux, 32) != 32 || unhex(seed_hex, seed, 32) != 32 ||
+        (strcmp(path_hex, "-") != 0 && ((plen = unhex(path_hex, path[0], sizeof path)) < 0 || plen % 32)) ||
+        (blen = unhex(blob_hex, n->rx, RUPX_MAX_BLOCK_SIZE)) < 0) {
+        reply_error(b, RUPX_ERR_BAD_CONFIG);
+        return;
+    }
+    if ((err = rupx_aux_submit(n, aux, n->rx, (size_t)blen, (const uint8_t(*)[32])path, (size_t)(plen / 32), seed))) {
+        reply_error(b, err);
+        return;
+    }
+    sb_printf(b, "{\"result\":{\"height\":%u,\"tip\":\"", n->cs.tip_height);
+    sb_hex(b, rupx_cs_tip(&n->cs)->ce.hash, 32);
+    sb_printf(b, "\"}}");
+}
+
 static void m_getrawmempool(rupx_node *n, sbuf *b) {
     rupx_mp_entry *e;
     sb_printf(b, "{\"result\":[");
@@ -375,6 +417,8 @@ static void dispatch(rupx_node *n, int argc, char **argv, sbuf *b) {
     else if (strcmp(m, "getrawmempool") == 0) { NEED(0); m_getrawmempool(n, b); }
     else if (strcmp(m, "getmerkleproof") == 0) { NEED(2); m_getmerkleproof(n, b, argv[1], argv[2]); }
     else if (strcmp(m, "verifytx") == 0) { NEED(2); m_verifytx(n, b, argv[1], argv[2]); }
+    else if (strcmp(m, "createauxblock") == 0) { NEED(1); m_createauxblock(n, b, argv[1]); }
+    else if (strcmp(m, "submitauxblock") == 0) { NEED(4); m_submitauxblock(n, b, argv[1], argv[2], argv[3], argv[4]); }
     else if (strcmp(m, "getblocktemplate") == 0) { NEED(1); m_getblocktemplate(n, b, argv[1]); }
     else if (strcmp(m, "submitblock") == 0) { NEED(1); m_submitblock(n, b, argv[1]); }
     else if (strcmp(m, "getpeerinfo") == 0) { NEED(0); m_getpeerinfo(n, b); }

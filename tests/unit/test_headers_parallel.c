@@ -30,6 +30,19 @@ static int mine(rupx_chainstate *cs) {
     return rupx_cs_accept_block(cs, blk, len, &e);
 }
 
+/* A run of standalone-mined headers laid end to end (no §5.5 proofs). */
+static int accept_flat(rupx_chainstate *cs, const uint8_t *flat, size_t n, size_t *kept, rupx_node_entry **last) {
+    static const uint8_t *h[N], *aux[N];
+    static size_t alen[N];
+    size_t i;
+    for (i = 0; i < n; i++) {
+        h[i] = flat + i * RUPX_HEADER_LEN;
+        aux[i] = NULL;
+        alen[i] = 0;
+    }
+    return rupx_cs_accept_headers(cs, h, aux, alen, n, kept, last);
+}
+
 static double seconds(void) {
     struct timespec ts;
     clock_gettime(CLOCK_MONOTONIC, &ts);
@@ -49,10 +62,10 @@ RUPX_TEST(test_parallel_matches_serial) {
     open_cs(&s, 1, 1);
     open_cs(&p, 2, 4);
     t0 = seconds();
-    RUPX_CHECK_EQ_INT(rupx_cs_accept_headers(&s, headers[0], N, &kept, &last), RUPX_OK);
+    RUPX_CHECK_EQ_INT(accept_flat(&s, headers[0], N, &kept, &last), RUPX_OK);
     RUPX_CHECK_EQ_INT((long)kept, (long)N);
     t1 = seconds();
-    RUPX_CHECK_EQ_INT(rupx_cs_accept_headers(&p, headers[0], N, &kept, &last), RUPX_OK);
+    RUPX_CHECK_EQ_INT(accept_flat(&p, headers[0], N, &kept, &last), RUPX_OK);
     t2 = seconds();
     RUPX_CHECK_EQ_INT((long)kept, (long)N);
     RUPX_CHECK(last && memcmp(last->ce.hash, rupx_cs_tip(&a)->ce.hash, 32) == 0);
@@ -60,7 +73,7 @@ RUPX_TEST(test_parallel_matches_serial) {
     RUPX_CHECK(memcmp(p.best_header->ce.hash, s.best_header->ce.hash, 32) == 0);
     printf("  %d headers: %.2f s on 1 thread, %.2f s on 4 (includes building the RandomX cache)\n", N, t1 - t0, t2 - t1);
     /* The same batch again: all already known, nothing new, no error. */
-    RUPX_CHECK_EQ_INT(rupx_cs_accept_headers(&p, headers[0], N, &kept, &last), RUPX_OK);
+    RUPX_CHECK_EQ_INT(accept_flat(&p, headers[0], N, &kept, &last), RUPX_OK);
     RUPX_CHECK_EQ_INT((long)kept, (long)N);
     rupx_cs_close(&s);
     rupx_cs_close(&p);
@@ -76,9 +89,9 @@ RUPX_TEST(test_throughput) {
         size_t kept;
         double t0, t1;
         open_cs(&c, 4, th[k]);
-        RUPX_CHECK_EQ_INT(rupx_cs_accept_headers(&c, headers[0], 20, &kept, &last), RUPX_OK); /* builds the cache */
+        RUPX_CHECK_EQ_INT(accept_flat(&c, headers[0], 20, &kept, &last), RUPX_OK); /* builds the cache */
         t0 = seconds();
-        RUPX_CHECK_EQ_INT(rupx_cs_accept_headers(&c, headers[20], N - 20, &kept, &last), RUPX_OK);
+        RUPX_CHECK_EQ_INT(accept_flat(&c, headers[20], N - 20, &kept, &last), RUPX_OK);
         t1 = seconds();
         printf("  %u thread%s: %.0f headers/s\n", th[k], th[k] == 1 ? "" : "s", (N - 20) / (t1 - t0));
         rupx_cs_close(&c);
@@ -107,12 +120,12 @@ RUPX_TEST(test_bad_pow_stops_there) {
         rupx_pow_hash(key, 32, bad[149], RUPX_HEADER_CORE_LEN, pow);
     } while (rupx_pow_meets_target(pow, &target));
     open_cs(&c, 3, 4);
-    RUPX_CHECK_EQ_INT(rupx_cs_accept_headers(&c, bad[0], N, &kept, &last), RUPX_ERR_BAD_POW);
+    RUPX_CHECK_EQ_INT(accept_flat(&c, bad[0], N, &kept, &last), RUPX_ERR_BAD_POW);
     RUPX_CHECK_EQ_INT((long)kept, 149L);
     RUPX_CHECK_EQ_INT((long)c.best_header->ce.height, 149L);
     RUPX_CHECK(last && last->ce.height == 149);
     /* The honest headers still go in afterwards: the forged one had another hash. */
-    RUPX_CHECK_EQ_INT(rupx_cs_accept_headers(&c, headers[0], N, &kept, &last), RUPX_OK);
+    RUPX_CHECK_EQ_INT(accept_flat(&c, headers[0], N, &kept, &last), RUPX_OK);
     RUPX_CHECK_EQ_INT((long)c.best_header->ce.height, (long)N);
     rupx_cs_close(&c);
     /* Restart: every accepted header was saved as it went, so sync resumes from 300. */
@@ -129,7 +142,7 @@ RUPX_TEST(test_bad_target_stops_there) {
     memcpy(bad, headers, sizeof bad);
     bad[40][76] ^= 0x01; /* header 41's target field */
     open_cs(&d, 4, 4);
-    RUPX_CHECK_EQ_INT(rupx_cs_accept_headers(&d, bad[0], N, &kept, &last), RUPX_ERR_BAD_TARGET);
+    RUPX_CHECK_EQ_INT(accept_flat(&d, bad[0], N, &kept, &last), RUPX_ERR_BAD_TARGET);
     RUPX_CHECK_EQ_INT((long)kept, 40L);
     RUPX_CHECK_EQ_INT((long)d.best_header->ce.height, 40L);
     rupx_cs_close(&d);

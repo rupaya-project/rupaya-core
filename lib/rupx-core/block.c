@@ -172,6 +172,8 @@ int rupx_block_parse(rupx_block *b, const uint8_t *buf, size_t len, rupx_tx *txs
     rupx_reader_init(&r, buf, len);
     if ((err = rupx_header_read(&r, &b->header))) return err;
     if (b->header.pow_type > 1) return RUPX_ERR_POW_TYPE;
+    if (b->header.pow_type == 1 && (err = rupx_read_bytes(&r, RUPX_BLOCK_AUXPOW_MAX, &b->auxpow, &b->auxpow_len)))
+        return err; /* checked in context (§5.5): here it only has to be well formed */
     if ((err = rupx_read_varint(&r, &n_tx))) return err;
     if (n_tx == 0) return RUPX_ERR_NO_TXS;
     if (n_tx > tx_cap) return RUPX_ERR_CAPACITY;

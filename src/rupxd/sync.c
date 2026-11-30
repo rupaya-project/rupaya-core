@@ -6,6 +6,7 @@
 #include "node.h"
 #include "rupx/error.h"
 
+#define HEADERS_BYTES (1 << 20) /* one HEADERS message, at most (within the 2 MiB envelope limit) */
 #define MAX_HEADERS 2000
 #define BLOCKS_PER_REQUEST 16
 #define REQUEST_TIMEOUT 30 /* seconds before a missing block may be requested again */
@@ -57,12 +58,14 @@ void rupx_sync_on_getheaders(rupx_node *n, rupx_peer *p, const uint8_t *pl, size
     }
     if (!start) start = rupx_cs_at(&n->cs, 0);
     stop = pl + r.pos + count * 32;
-    if (!(out = malloc(4 + MAX_HEADERS * RUPX_HEADER_LEN))) return;
-    rupx_writer_init(&w, out, 4 + MAX_HEADERS * RUPX_HEADER_LEN);
+    if (!(out = malloc(HEADERS_BYTES))) return;
+    rupx_writer_init(&w, out, HEADERS_BYTES);
     rupx_write_u8(&w, 0); rupx_write_u8(&w, 0); rupx_write_u8(&w, 0); /* room for the count */
     for (h = start->ce.height + 1; h <= n->cs.tip_height && sent < MAX_HEADERS; h++) {
         rupx_node_entry *e = rupx_cs_at(&n->cs, h);
-        rupx_write_raw(&w, e->header, RUPX_HEADER_LEN);
+        size_t used = rupx_cs_wire_header(e, out + w.len, HEADERS_BYTES - w.len); /* with any §5.5 proof */
+        if (!used) break; /* full: merge-mined headers are larger; the peer asks again from here */
+        w.len += used;
         sent++;
         if (memcmp(e->ce.hash, stop, 32) == 0) break;
     }
@@ -127,15 +130,23 @@ void rupx_sync_on_headers(rupx_node *n, rupx_peer *p, const uint8_t *pl, size_t 
     rupx_reader r;
     uint64_t count;
     rupx_node_entry *e = NULL;
+    static const uint8_t *hdrs[MAX_HEADERS], *auxs[MAX_HEADERS];
+    static size_t alens[MAX_HEADERS];
+    uint64_t i;
     rupx_reader_init(&r, pl, len);
-    if (rupx_read_varint(&r, &count) || count > MAX_HEADERS ||
-        rupx_reader_remaining(&r) != count * RUPX_HEADER_LEN) {
+    if (rupx_read_varint(&r, &count) || count > MAX_HEADERS) {
+        rupx_node_misbehave(n, p, 20);
+        return;
+    }
+    for (i = 0; i < count; i++)
+        if (rupx_cs_read_wire_header(&r, &hdrs[i], &auxs[i], &alens[i])) break;
+    if (i < count || rupx_reader_remaining(&r)) {
         rupx_node_misbehave(n, p, 20);
         return;
     }
     {
         size_t kept;
-        int err = rupx_cs_accept_headers(&n->cs, pl + r.pos, (size_t)count, &kept, &e);
+        int err = rupx_cs_accept_headers(&n->cs, hdrs, auxs, alens, (size_t)count, &kept, &e);
         if (err && getenv("RUPXD_DEBUG")) fprintf(stderr, "headers from %s: %zu kept, %s\n", p->addr, kept, rupx_err_name(err));
         sync_progress(n);
         if (err == RUPX_ERR_BAD_PREV) { /* we are on a different branch: ask again from our tip */

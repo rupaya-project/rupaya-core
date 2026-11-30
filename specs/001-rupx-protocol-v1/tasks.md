@@ -286,14 +286,14 @@ change (constitution, Development Workflow & Quality Gates).
 
 ### Tests for User Story 7 ⚠️
 
-- [ ] T120 [P] [US7] Build AuxPoW vectors `tests/vectors/auxpow.hex` from Monero stagenet blocks carrying merge-mining tag 0x03 (valid, wrong commitment, stale seed beyond 2,112-block reuse cap)
-- [ ] T121 [P] [US7] Write simulator scenario `tests/sim/scenarios/hashrate-drop-90.c` (SC-008: mean block time within 20% of 120 s within 100 blocks)
+- [X] T120 [P] [US7] Build AuxPoW vectors `tests/vectors/auxpow.hex` from Monero stagenet blocks carrying merge-mining tag 0x03 (valid, wrong commitment, stale seed beyond 2,112-block reuse cap) — built on Monero **mainnet** block 3,000,000 (its ids and RandomX work reproduced exactly) with tags added; no raw tagged block was obtainable; the seed cap is tested in `tests/unit/test_merge_mining.c` (needs a chain)
+- [X] T121 [P] [US7] Write simulator scenario `tests/sim/scenarios/hashrate-drop-90.c` (SC-008: mean block time within 20% of 120 s within 100 blocks) — `hashrate_drop_90.c`: 139.5 s at blocks 81-100 (limit 144), 400 seeds
 
 ### Implementation for User Story 7
 
-- [ ] T122 [US7] Verify merge-mining tag format and seed-hash handling against current Monero source before implementing; record findings in `specs/001-rupx-protocol-v1/research.md` R-2
-- [ ] T123 [US7] Implement AuxPoW verification `lib/rupx-crypto/auxpow.c` (Monero header blob, coinbase tx, coinbase branch, tag branch, seed hash, reuse cap)
-- [ ] T124 [US7] Implement merge-mining RPC (`createauxblock`/`submitauxblock`) for pools/P2Pool in `src/rupxd/auxrpc.c`
+- [X] T122 [US7] Verify merge-mining tag format and seed-hash handling against current Monero source before implementing; record findings in `specs/001-rupx-protocol-v1/research.md` R-2
+- [X] T123 [US7] Implement AuxPoW verification `lib/rupx-crypto/auxpow.c` (Monero header blob, coinbase tx, coinbase branch, tag branch, seed hash, reuse cap) — reuse cap in `src/rupxd/chainstate.c`; headers and blocks carry the proof (SPEC §4.3, §6.4)
+- [X] T124 [US7] Implement merge-mining RPC (`createauxblock`/`submitauxblock`) for pools/P2Pool in `src/rupxd/auxrpc.c` — fields as P2Pool's merge_mining_submit_solution; P2Pool talks HTTP JSON-RPC, so it still needs a small HTTP bridge to the node's socket
 
 **Checkpoint**: US7 passes quickstart §7 independently.
 

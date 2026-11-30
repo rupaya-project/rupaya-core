@@ -532,6 +532,110 @@ def merkle_proof_vectors():
     return lines
 
 
+# Monero mainnet block 3,000,000 (decoded fields from a public explorer; research.md R-2).
+M3_EXTRA = bytes.fromhex("017543af4f79becc9e3d8701bfc6c405696a52d60332692703faad3475e0a8cfe402110000007147a42756000000000000000000")
+M3_OUT = (603782160000, bytes.fromhex("1f214b304e74e9fe437ccd1f62b4777b204dea7afdf844420dc5214971ef8d6c"), b"\xf3")
+M3_HDR = (R.varint_encode(16) + R.varint_encode(16) + R.varint_encode(1697813342)
+          + bytes.fromhex("cc64d29f62794dbb5309732f74447d88389198cfbf86a499bd5b4b5347bc43ae") + (822116395).to_bytes(4, "little"))
+M3_TXS = [bytes.fromhex(x) for x in (
+    "e4516854a5984eaf5f8750ac7af41d1e0b2c602a2297a673001e8c0af88eba11 fc4f31a3c568e1584b7ceb2cb1b2ffb02c1a8a968f78d5a032baf82ff90187d0 "
+    "a0eed140d54e78336c4b04952fad9cbf4dd00504fc56178446ebb994f2e90d62 f3f4c1b5fc8bc98957d6d890f4e245ce72f78d505ba1d96dcd5e23c295e8cac3 "
+    "094fd49f5ec60f2b1f657123317785bc62eac5b7ee3518fe59d7ac1188054cf7 1ef22128e63987b203d0869c5ce313ab9c441531497e3b163c8942fae243737d "
+    "5417f9278d5c73e292e22df71e3fcf7eb09a21898b7b46e1aa2289572cf5e7ae d9ebf7466bb0f8276940eab0e34730a12f71f6e44947b06337488e67fa1d12ab "
+    "9db512c1b97fe028be832423661c0d2755f3c6899ad0f8dbd9a1025dd75d6abd e9702eff90d08d03d0f8cbcfecacf31df0b70ba4b293aea233eb14372cff9b8a "
+    "dd94e646fa8d98a4007206bac2ddf7f2a4746a4094eaa5be30f162509cf858e7 a5b8788446bccb3df59751f6e1da0048acd0f7a7d4e7f3dc6e88f0f10498b0c5 "
+    "631847b11cf027a066c445c08dfd35d9884ebf7ce0d1830061338706b9cda954 f84e65d3a6c4f1f06e6e24a87f122566523e395345fd57a8eb3e071dfabc91b9 "
+    "79b489f1426580d0a9b26b52f88b443fa0d474070e455f22c033cadd2d1594a0 f5602a78e8f81af85eb36a4b2eacd88d21ef4994e3c8a2982ffa60a9303212a2 "
+    "1e1584cb8f03af5ba61dfaa0b71ce40be519f74fdde908845eba0726452e2da0 a67169a6d6d4df8871368b68bfbf875a43a80e6b70f0196e02bed02097eb71aa "
+    "6a0819a62f928f761d67e539147ddc272288cb51730b6240c8265584f15c84eb c725f0601869da8a51f19be1dcdcf879d7de57ba739943bbbecb6b0510bd4867 "
+    "c2bf18cdd28082a766dceb4ec9925efd20cde34b0465918e94cc7c7b8062a454 a7c68dc7abfd5fa6855dd8f9a47e204af4711d0176aec7cb612402c577e47aee "
+    "1f632de75213303c1e2e2bd7fcd22de6a1b6e23899381364b15a7742c996d7f3 e2bc2f2258c08bb1b852e9ddebd108dc8744f07ffbf3030d052ab6d0202996be "
+    "a037ae64dc54257a68e1bfc466b6355d8fab3caecc6057aa1ea1c20fb04c12ab 17c3f6cac2ffed6e824619ca6aa5f439a64ab9a66512669e9c04b19dabaad4c1 "
+    "2e200d856efc21625712480f47e33c306703afbb7dbc4a862ebd7bf65403a0b9 3539854d443a4d1a3784dca49b6e57d2d396fc1a28419f06b969b358d1e4f2f7 "
+    "a9f2a9d99bf2841d4087ab7c4cccb5e4f6feb53ba0ffe10f0e9498d2438f1d89 9149feb5f584c2ee053596a6ee39189823eb4e34955a68f780c36a8765407aab "
+    "92b7c827c9c85e730388129cf61321af73c679549e2c6df95c45db7c5733b4fb 069b9933c262747199a3c8381634ebc757e899f211b8ba6bd1470dac50ef47fe "
+    "2919431ca85b132c82e402e2478c6522173bedf3de8927bca1e01865fc32ba5e 636104a3cb6387efc749a23210fcc0e156114f54c9935d4796adaa4c01a42f53 "
+    "adeaaf56b8567f5a78132af62cbd4665ac4c0d34ed93a9cef7f7cf484e5645e5 5234d3056dd30ad9204ff4f69ba7b1b1aaa277eb0a059d97adf6b070b2cc52d3 "
+    "c36cd1ced56c62850f54da082e90b612b32c676196a99dd4ca2688afb656c162").split()]
+M3_SEED = bytes.fromhex("3c512c1a6e8210e985b47e855eaf93af952abb61b9bd032872a376910ba7d448")
+
+
+def auxpow_vectors():
+    """§5.5 steps 1-4 on Monero block 3,000,000, as mined and with merge-mining tags added."""
+    # Ground truth first: the reference must reproduce Monero's own published ids for this block.
+    tx = R.monero_miner_tx(3000000, 3000060, [M3_OUT], M3_EXTRA)
+    assert R.monero_tx_id(tx).hex() == "7f88a52afdab303ddb9d444cb5b53adb5a12c63a82e898a9d2db9f76dd1127f6"
+    blob = M3_HDR + R.monero_tree_root([R.monero_tx_id(tx)] + M3_TXS) + R.varint_encode(1 + len(M3_TXS))
+    assert R.keccak256(R.varint_encode(len(blob)) + blob).hex() == "d29c51c4354a396f370335035540fc94372bd277c2f65b50cc5bd2608a92c69c"
+
+    lines = ["# auxpow: name | aux_hash[32] chain_id[32] auxpow | Monero hashing blob (RandomX input, SPEC.md §5.5 "
+             "step 5) or ERR (steps 1-4). Built on Monero mainnet block 3,000,000."]
+    aux, cid = h(8000), h(8001)
+
+    def build(extra, txs=M3_TXS, chains=1, aux_path=None, tamper=None):
+        t = R.monero_miner_tx(3000000, 3000060, [M3_OUT], extra)
+        leaves = [R.monero_tx_id(t)] + list(txs)
+        path = R.monero_tree_path(leaves, 0)
+        if tamper == "tx_path":
+            path[0] = bytes(32)
+        elif tamper == "short":
+            path = path[:-1]
+        elif tamper == "long":
+            path = path + [bytes(32)]
+        return R.auxpow_encode(M3_HDR, t, len(leaves), path, aux_path or [], M3_SEED)
+
+    def vec(name, auxpow, a=aux, expect=None):
+        try:
+            res = R.auxpow_check(a, cid, auxpow)[0].hex()
+        except R.Invalid as e:
+            res = "ERR:" + e.code
+        assert expect is None or res == expect or (expect == "OK" and not res.startswith("ERR")), (name, res)
+        lines.append(f"{name} | {(a + cid + auxpow).hex()} | {res}")
+
+    vec("block_3000000_as_mined", build(M3_EXTRA), expect="ERR:AUXPOW_TAG")  # no tag: commits to nothing
+    one = M3_EXTRA + R.mm_tag(1, 0, aux)
+    vec("tag_one_chain", build(one), expect="OK")
+    vec("tag_one_chain_only_miner_tx", build(one, txs=[]), expect="OK")
+    for n in (1, 2, 4, 7):
+        vec(f"tag_one_chain_{n + 1}_txs", build(one, txs=M3_TXS[:n]), expect="OK")
+    # Three chains: brute-force a nonce giving every chain its own slot (P2Pool find_aux_nonce).
+    ids = [cid, h(8002), h(8003)]
+    nonce = next(i for i in range(1 << 16) if len({R.mm_slot(x, i, 3) for x in ids}) == 3)
+    slots = [R.mm_slot(x, nonce, 3) for x in ids]
+    leaves = [None] * 3
+    for x_hash, sl in zip([aux, h(8004), h(8005)], slots):
+        leaves[sl] = x_hash
+    three = M3_EXTRA + R.mm_tag(3, nonce, R.monero_tree_root(leaves))
+    vec("tag_three_chains", build(three, aux_path=R.monero_tree_path(leaves, slots[0])), expect="OK")
+    vec("three_chains_wrong_slot_path", build(three, aux_path=R.monero_tree_path(leaves, (slots[0] + 1) % 3)),
+        expect="ERR:AUXPOW_COMMIT")
+    vec("tag_for_another_block", build(one), a=h(8006), expect="ERR:AUXPOW_COMMIT")
+    vec("one_chain_with_aux_path", build(one, aux_path=[h(8007)]), expect="ERR:AUXPOW_COMMIT")
+    vec("two_tags", build(one + R.mm_tag(1, 0, aux)), expect="ERR:AUXPOW_TAG")
+    d = R.varint_encode(R.mm_depth(1, 0))
+    vec("tag_extra_byte", build(M3_EXTRA + b"\x03" + bytes([len(d) + 33]) + d + aux + b"\x00"), expect="ERR:AUXPOW_TAG")
+    big = R.varint_encode(R.mm_depth(1, 0) | (1 << 40))  # a bit above the 32-bit nonce
+    vec("tag_reserved_bits", build(M3_EXTRA + b"\x03" + bytes([len(big) + 32]) + big + aux), expect="ERR:AUXPOW_TAG")
+    vec("extra_unknown_field", build(one + b"\x7f"), expect="ERR:AUXPOW_TAG")
+    honest = R.auxpow_check(aux, cid, build(one))[0]
+    bad = R.auxpow_check(aux, cid, build(one, tamper="tx_path"))[0]
+    assert bad != honest  # a wrong sibling gives a header nobody mined: step 5 rejects it
+    vec("tx_path_wrong_sibling_other_header", build(one, tamper="tx_path"), expect="OK")
+    vec("tx_path_too_short", build(one, tamper="short"), expect="ERR:AUXPOW_BRANCH")
+    vec("tx_path_too_long", build(one, tamper="long"), expect="ERR:AUXPOW_BRANCH")
+    good = build(one)
+    vec("truncated", good[:-1], expect="ERR:AUXPOW_FORMAT")
+    vec("trailing_byte", good + b"\x00", expect="ERR:AUXPOW_FORMAT")
+    v1 = b"\x01" + R.monero_miner_tx(3000000, 3000060, [M3_OUT], one)[1:]
+    leaves1 = [R.monero_tx_id(v1)] + M3_TXS
+    vec("miner_tx_version_1", R.auxpow_encode(M3_HDR, v1, len(leaves1), R.monero_tree_path(leaves1, 0), [], M3_SEED),
+        expect="ERR:AUXPOW_FORMAT")
+    vec("header_trailing_byte", R.auxpow_encode(M3_HDR + b"\x00", R.monero_miner_tx(3000000, 3000060, [M3_OUT], one),
+        len(M3_TXS) + 1, R.monero_tree_path([R.monero_tx_id(R.monero_miner_tx(3000000, 3000060, [M3_OUT], one))] + M3_TXS, 0),
+        [], M3_SEED), expect="ERR:AUXPOW_FORMAT")
+    return lines
+
+
 def make_block(txs_extra=(), height=1, prev=None, extra_cb_outputs=(), commit=True, target=0x207FFFFF):
     cb = {"version": 1, "inputs": [(R.ZERO32, height, 0)],
           "outputs": [(R.subsidy(height), R.PAY_KEY, h(3000))] + list(extra_cb_outputs),
@@ -752,6 +856,7 @@ def main(directory):
     write(directory, "tx_validate.hex", tx_validate_vectors())
     write(directory, "merkle.hex", merkle_vectors())
     write(directory, "merkle_proof.hex", merkle_proof_vectors())
+    write(directory, "auxpow.hex", auxpow_vectors())
     write(directory, "block.hex", block_vectors())
     write(directory, "subsidy.hex", subsidy_vectors())
     write(directory, "compact.hex", compact_vectors())

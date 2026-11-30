@@ -83,6 +83,12 @@ typedef enum {
     RUPX_ERR_BAD_MNEMONIC,
     RUPX_ERR_BAD_PASSPHRASE,
     RUPX_ERR_INSUFFICIENT_FUNDS,
+    /* §5.5 merge-mined proof of work */
+    RUPX_ERR_AUXPOW_FORMAT,
+    RUPX_ERR_AUXPOW_TAG,
+    RUPX_ERR_AUXPOW_COMMIT,
+    RUPX_ERR_AUXPOW_BRANCH,
+    RUPX_ERR_AUXPOW_SEED,
     /* Implementation limit (not a consensus rule): caller-supplied arrays too small. */
     RUPX_ERR_CAPACITY,
     RUPX_ERR_COUNT_ /* keep last */

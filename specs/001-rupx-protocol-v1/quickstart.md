@@ -90,7 +90,7 @@ tests/bench/pi_bench.sh                  # on the Raspberry Pi itself: SC-006 an
 ## 7. Difficulty shock (US-7, SC-008)
 
 ```bash
-./build/tests/sim --scenario=hashrate-drop-90
+./build/tests/hashrate_drop_90
 ```
 
 Expected: mean block time within 20% of 120 s within 100 blocks.

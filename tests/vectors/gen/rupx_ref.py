@@ -94,6 +94,9 @@ class Reader:
             raise Invalid("TOO_LONG")
         return self.raw(n)
 
+    def remaining(self):
+        return len(self.buf) - self.pos
+
 
 def ser_output(o):
     amount, typ, payload = o
@@ -719,6 +722,8 @@ def parse_block(buf):
           "pow_type": r.u8()}
     if hd["pow_type"] not in (0, 1):
         raise Invalid("POW_TYPE")
+    if hd["pow_type"] == 1:
+        hd["auxpow"] = r.bytes_(4000)  # §5.5 proof, checked in context
     n = r.varint()
     if n == 0:
         raise Invalid("NO_TXS")
@@ -1082,3 +1087,248 @@ def key_address(net, xonly):
 
 def script_address(net, script):
     return bech32m_encode(HRP[net], convertbits(b"\x02" + script_hash(script), 8, 5))
+
+
+# ---------------- §5.5 merge-mined proof of work (Monero formats, research.md R-2) ----------------
+_KRC = [0x0000000000000001, 0x0000000000008082, 0x800000000000808A, 0x8000000080008000, 0x000000000000808B,
+        0x0000000080000001, 0x8000000080008081, 0x8000000000008009, 0x000000000000008A, 0x0000000000000088,
+        0x0000000080008009, 0x000000008000000A, 0x000000008000808B, 0x800000000000008B, 0x8000000000008089,
+        0x8000000000008003, 0x8000000000008002, 0x8000000000000080, 0x000000000000800A, 0x800000008000000A,
+        0x8000000080008081, 0x8000000000008080, 0x0000000080000001, 0x8000000080008008]
+_KROT = [[0, 36, 3, 41, 18], [1, 44, 10, 45, 2], [62, 6, 43, 15, 61], [28, 55, 25, 21, 56], [27, 20, 39, 8, 14]]
+_M64 = (1 << 64) - 1
+
+
+def _rol(x, n):
+    return ((x << n) | (x >> (64 - n))) & _M64 if n else x
+
+
+def _keccak_f(a):
+    for rc in _KRC:
+        c = [a[x][0] ^ a[x][1] ^ a[x][2] ^ a[x][3] ^ a[x][4] for x in range(5)]
+        d = [c[(x - 1) % 5] ^ _rol(c[(x + 1) % 5], 1) for x in range(5)]
+        a = [[a[x][y] ^ d[x] for y in range(5)] for x in range(5)]
+        b = [[0] * 5 for _ in range(5)]
+        for x in range(5):
+            for y in range(5):
+                b[y][(2 * x + 3 * y) % 5] = _rol(a[x][y], _KROT[x][y])
+        a = [[b[x][y] ^ ((~b[(x + 1) % 5][y]) & b[(x + 2) % 5][y]) for y in range(5)] for x in range(5)]
+        a[0][0] ^= rc
+    return a
+
+
+def keccak256(m):
+    """Original Keccak-256 (padding 0x01), Monero's cn_fast_hash."""
+    rate = 136
+    m = bytearray(m) + b"\x01"
+    m += b"\x00" * (-len(m) % rate)
+    m[-1] |= 0x80
+    a = [[0] * 5 for _ in range(5)]
+    for off in range(0, len(m), rate):
+        for i in range(rate // 8):
+            a[i % 5][i // 5] ^= int.from_bytes(m[off + 8 * i:off + 8 * i + 8], "little")
+        a = _keccak_f(a)
+    return b"".join(a[i % 5][i // 5].to_bytes(8, "little") for i in range(4))
+
+
+def monero_tree_root(leaves):
+    n = len(leaves)
+    if n == 1:
+        return leaves[0]
+    cnt = 1
+    while cnt * 2 <= n:
+        cnt *= 2
+    k = 2 * cnt - n
+    level = list(leaves[:k]) + [keccak256(leaves[i] + leaves[i + 1]) for i in range(k, n, 2)]
+    while len(level) > 1:
+        level = [keccak256(level[i] + level[i + 1]) for i in range(0, len(level), 2)]
+    return level[0]
+
+
+def monero_tree_path(leaves, index):
+    """§5.5 path for leaf `index` (the order root_from_path consumes it)."""
+    n = len(leaves)
+    if n == 1:
+        return []
+    cnt = 1
+    while cnt * 2 <= n:
+        cnt *= 2
+    k = 2 * cnt - n
+    path = []
+    level = list(leaves[:k]) + [keccak256(leaves[i] + leaves[i + 1]) for i in range(k, n, 2)]
+    if index < k:
+        pos = index
+    else:
+        j = index - k
+        path.append(leaves[k + (j ^ 1)])
+        pos = k + j // 2
+    while len(level) > 1:
+        path.append(level[pos ^ 1])
+        level = [keccak256(level[i] + level[i + 1]) for i in range(0, len(level), 2)]
+        pos //= 2
+    return path
+
+
+def monero_root_from_path(x, index, n, path):
+    """§5.5 Monero tree path; None if the path does not have exactly the right length."""
+    if n < 1 or index >= n:
+        return None
+    if n == 1:
+        return x if not path else None
+    cnt = 1
+    while cnt * 2 <= n:
+        cnt *= 2
+    k = 2 * cnt - n
+    p = list(path)
+    if index < k:
+        pos, node = index, x
+    else:
+        if not p:
+            return None
+        sib = p.pop(0)
+        node = keccak256(x + sib) if (index - k) % 2 == 0 else keccak256(sib + x)
+        pos = k + (index - k) // 2
+    while cnt > 1:
+        if not p:
+            return None
+        sib = p.pop(0)
+        node = keccak256(sib + node) if pos & 1 else keccak256(node + sib)
+        pos //= 2
+        cnt //= 2
+    return node if not p else None
+
+
+def mm_depth(chains, nonce):
+    b = 1
+    while (1 << b) < chains:
+        b += 1
+    return (b - 1) | ((chains - 1) << 3) | (nonce << (3 + b))
+
+
+def mm_slot(chain_id, nonce, chains):
+    if chains == 1:
+        return 0
+    return int.from_bytes(sha256(chain_id + nonce.to_bytes(4, "little") + b"m")[:4], "little") % chains
+
+
+def monero_miner_tx(height, unlock, outs, extra):
+    """outs: [(amount, key32, view_tag or None)]."""
+    b = varint_encode(2) + varint_encode(unlock) + varint_encode(1) + b"\xff" + varint_encode(height) + varint_encode(len(outs))
+    for amount, key, vt in outs:
+        b += varint_encode(amount) + (b"\x03" + key + vt if vt is not None else b"\x02" + key)
+    return b + varint_encode(len(extra)) + extra + b"\x00"
+
+
+def monero_tx_id(miner_tx):
+    return keccak256(keccak256(miner_tx[:-1]) + keccak256(b"\x00") + bytes(32))
+
+
+def mm_tag(chains, nonce, root):
+    d = varint_encode(mm_depth(chains, nonce))
+    return b"\x03" + bytes([len(d) + 32]) + d + root
+
+
+def auxpow_encode(monero_header, miner_tx, n_tx, tx_path, aux_path, seed):
+    return (varint_encode(len(monero_header)) + monero_header + varint_encode(len(miner_tx)) + miner_tx
+            + varint_encode(n_tx) + varint_encode(len(tx_path)) + b"".join(tx_path)
+            + varint_encode(len(aux_path)) + b"".join(aux_path) + seed)
+
+
+def _parse_miner_tx(tx):
+    r = Reader(tx)
+    if r.varint() != 2:
+        raise Invalid("AUXPOW_FORMAT")
+    r.varint()  # unlock time
+    if r.varint() != 1 or r.u8() != 0xFF:
+        raise Invalid("AUXPOW_FORMAT")
+    r.varint()  # height
+    n_out = r.varint()
+    if n_out < 1:
+        raise Invalid("AUXPOW_FORMAT")
+    for _ in range(n_out):
+        r.varint()
+        t = r.u8()
+        if t == 2:
+            r.raw(32)
+        elif t == 3:
+            r.raw(33)
+        else:
+            raise Invalid("AUXPOW_FORMAT")
+    extra = r.raw(r.varint())
+    if r.u8() != 0 or r.remaining():
+        raise Invalid("AUXPOW_FORMAT")
+    return extra
+
+
+def _mm_field(extra):
+    r, tags = Reader(extra), []
+    while r.remaining():
+        t = r.u8()
+        if t == 0x00:
+            if any(r.raw(r.remaining())):
+                raise Invalid("AUXPOW_TAG")
+        elif t == 0x01:
+            r.raw(32)
+        elif t in (0x02, 0x03, 0xDE):
+            body = r.raw(r.varint())
+            if t == 0x03:
+                tags.append(body)
+        elif t == 0x04:
+            r.raw(32 * r.varint())
+        else:
+            raise Invalid("AUXPOW_TAG")
+    if len(tags) != 1:
+        raise Invalid("AUXPOW_TAG")
+    br = Reader(tags[0])
+    depth = br.varint()
+    root = br.raw(32)
+    if br.remaining():
+        raise Invalid("AUXPOW_TAG")
+    b = (depth & 7) + 1
+    chains = ((depth >> 3) & ((1 << b) - 1)) + 1
+    nonce = depth >> (3 + b)
+    if nonce >= 1 << 32:
+        raise Invalid("AUXPOW_TAG")
+    return chains, nonce, root
+
+
+def _as(code, fn, *a):
+    """Run a parsing step; any failure inside it is reported as `code`."""
+    try:
+        return fn(*a)
+    except Invalid:
+        raise Invalid(code)
+
+
+def _parse_auxpow(auxpow):
+    r = Reader(auxpow)
+    hdr, tx, n_tx = r.bytes_(64), r.bytes_(2000), r.varint()
+    n = r.varint()
+    if n > 32:
+        raise Invalid("TOO_MANY")
+    tx_path = [r.raw(32) for _ in range(n)]
+    m = r.varint()
+    if m > 8:
+        raise Invalid("TOO_MANY")
+    aux_path = [r.raw(32) for _ in range(m)]
+    seed = r.raw(32)
+    if r.remaining() or n_tx < 1:
+        raise Invalid("TRAILING_DATA")
+    hr = Reader(hdr)
+    hr.varint(), hr.varint(), hr.varint(), hr.raw(32), hr.raw(4)
+    if hr.remaining():
+        raise Invalid("TRAILING_DATA")
+    return hdr, tx, n_tx, tx_path, aux_path, seed
+
+
+def auxpow_check(aux_hash, chain_id, auxpow):
+    """§5.5 steps 1-4. Returns (the Monero hashing blob that step 5 hashes with RandomX, seed)."""
+    hdr, tx, n_tx, tx_path, aux_path, seed = _as("AUXPOW_FORMAT", _parse_auxpow, auxpow)
+    extra = _as("AUXPOW_FORMAT", _parse_miner_tx, tx)
+    chains, nonce, root = _as("AUXPOW_TAG", _mm_field, extra)
+    if monero_root_from_path(aux_hash, mm_slot(chain_id, nonce, chains), chains, aux_path) != root:
+        raise Invalid("AUXPOW_COMMIT")
+    tx_root = monero_root_from_path(monero_tx_id(tx), 0, n_tx, tx_path)
+    if tx_root is None:
+        raise Invalid("AUXPOW_BRANCH")
+    return hdr + tx_root + varint_encode(n_tx), seed

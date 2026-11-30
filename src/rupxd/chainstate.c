@@ -11,6 +11,7 @@
 #include "rupx/consensus.h"
 #include "rupx/error.h"
 #include "rupx/hash.h"
+#include "rupx/auxpow.h"
 #include "rupx/pow.h"
 
 #include <pthread.h>
@@ -115,13 +116,14 @@ static int set_active(rupx_chainstate *cs, uint32_t height, rupx_node_entry *e) 
 
 /* ---- index persistence ---- */
 static int persist_entry(rupx_chainstate *cs, MDB_txn *txn, const rupx_node_entry *e) {
-    uint8_t v[INDEX_VAL_LEN];
+    uint8_t v[INDEX_VAL_LEN + 2 + RUPX_AUXPOW_MAX];
     rupx_writer w;
     rupx_writer_init(&w, v, sizeof v);
     rupx_write_raw(&w, e->header, RUPX_HEADER_LEN);
     rupx_write_u8(&w, e->status);
     rupx_write_u64(&w, e->offset);
     rupx_write_u32(&w, e->len);
+    if (e->auxpow) rupx_write_bytes(&w, e->auxpow, e->auxpow_len); /* §5.5 proof, kept with its header */
     return rupx_db_put(&cs->db, txn, cs->db.index, e->ce.hash, v, w.len);
 }
 
@@ -147,7 +149,16 @@ static rupx_node_entry *new_entry(const uint8_t header[RUPX_HEADER_LEN]) {
     rupx_block_hash(&h, e->ce.hash);
     e->ce.target = h.target;
     e->timestamp = h.timestamp;
+    e->seed_first = UINT32_MAX;
     return e;
+}
+
+static int set_auxpow(rupx_node_entry *e, const uint8_t *aux, size_t len) {
+    if (!aux) return RUPX_OK;
+    if (len < 32 || len > RUPX_AUXPOW_MAX || !(e->auxpow = malloc(len))) return RUPX_ERR_IO;
+    memcpy(e->auxpow, aux, len);
+    e->auxpow_len = (uint16_t)len;
+    return RUPX_OK;
 }
 
 static void link_entry(rupx_node_entry *e, rupx_node_entry *prev) {
@@ -186,38 +197,100 @@ void rupx_cs_seed_key(rupx_node_entry *prev, uint32_t height, uint8_t key[32]) {
 }
 
 /* ---- headers (§4.4 steps 1–3) ---- */
+
+/* §5.5 step 6: the height at which e's seed was first used on e's branch (cached). */
+static uint32_t seed_first_of(rupx_node_entry *e);
+
+static uint32_t nearest_first(rupx_node_entry *prev, uint32_t height, const uint8_t seed[32]) {
+    rupx_node_entry *p;
+    uint32_t k;
+    for (p = prev, k = 0; p && k < RUPX_AUXPOW_SEED_CAP; p = PREV(p), k++)
+        if (p->auxpow && memcmp(p->auxpow + p->auxpow_len - 32, seed, 32) == 0) return seed_first_of(p);
+    return height;
+}
+
+static uint32_t seed_first_of(rupx_node_entry *e) {
+    if (e->seed_first == UINT32_MAX)
+        e->seed_first = nearest_first(PREV(e), e->ce.height, e->auxpow + e->auxpow_len - 32);
+    return e->seed_first;
+}
+
+/* §5.4 / §5.5: the RandomX key and input for a header extending prev, checking a merge-mining
+ * proof (steps 1-4 and 6) on the way. in must hold RUPX_MONERO_BLOB_MAX bytes. */
+static int pow_input(rupx_chainstate *cs, rupx_node_entry *prev, const rupx_block_header *h, const uint8_t *aux,
+                     size_t alen, uint8_t key[32], uint8_t *in, size_t *in_len) {
+    uint8_t hash[32];
+    uint32_t height = prev->ce.height + 1;
+    int err;
+    if (h->pow_type == 0) {
+        rupx_cs_seed_key(prev, height, key);
+        memcpy(in, h->core, RUPX_HEADER_CORE_LEN);
+        *in_len = RUPX_HEADER_CORE_LEN;
+        return RUPX_OK;
+    }
+    if (!aux) return RUPX_ERR_AUXPOW_FORMAT;
+    rupx_block_hash(h, hash);
+    if ((err = rupx_auxpow_check(aux, alen, hash, rupx_cs_at(cs, 0)->ce.hash, in, in_len, key))) return err;
+    if (height - nearest_first(prev, height, key) > RUPX_AUXPOW_SEED_CAP) return RUPX_ERR_AUXPOW_SEED;
+    return RUPX_OK;
+}
+
 int rupx_cs_accept_header(rupx_chainstate *cs, const uint8_t header[RUPX_HEADER_LEN], rupx_node_entry **out) {
+    return rupx_cs_accept_header_aux(cs, header, NULL, 0, out);
+}
+
+int rupx_cs_accept_header_aux(rupx_chainstate *cs, const uint8_t header[RUPX_HEADER_LEN], const uint8_t *aux,
+                              size_t alen, rupx_node_entry **out) {
     rupx_reader r;
     rupx_block_header h;
     rupx_node_entry *prev, *e;
-    uint8_t hash[32], key[32], pow[32];
+    uint8_t hash[32], key[32], pow[32], in[RUPX_MONERO_BLOB_MAX];
+    size_t in_len;
     rupx_u256 target;
-    uint32_t height;
+    int err;
 
     rupx_reader_init(&r, header, RUPX_HEADER_LEN);
     rupx_header_read(&r, &h);
-    if (h.pow_type != 0) return RUPX_ERR_POW_TYPE; /* §5.5: merge-mining not yet specified (T122-T123) */
+    if (h.pow_type > 1 || (h.pow_type == 1) != (aux != NULL)) return RUPX_ERR_POW_TYPE;
     rupx_block_hash(&h, hash);
     if ((e = rupx_cs_find(cs, hash))) {
         *out = e;
         return (e->status & RUPX_ENTRY_FAILED) ? RUPX_ERR_BAD_PREV : RUPX_OK;
     }
     if (!(prev = rupx_cs_find(cs, h.prev_hash)) || (prev->status & RUPX_ENTRY_FAILED)) return RUPX_ERR_BAD_PREV;
-    height = prev->ce.height + 1;
     if (h.timestamp <= rupx_cs_mtp(prev)) return RUPX_ERR_TIME_TOO_OLD;
     if (h.timestamp > cs->now() + RUPX_FUTURE_TIME_LIMIT) return RUPX_ERR_TIME_TOO_NEW;
     if (h.target != rupx_cs_next_target(cs, prev)) return RUPX_ERR_BAD_TARGET;
     if (rupx_compact_decode(h.target, &target) != RUPX_OK) return RUPX_ERR_BAD_TARGET;
-    rupx_cs_seed_key(prev, height, key);
-    if (rupx_pow_hash(key, 32, h.core, RUPX_HEADER_CORE_LEN, pow) != 0) return RUPX_ERR_IO;
+    if ((err = pow_input(cs, prev, &h, aux, alen, key, in, &in_len))) return err;
+    if (rupx_pow_hash(key, 32, in, in_len, pow) != 0) return RUPX_ERR_IO;
     if (!rupx_pow_meets_target(pow, &target)) return RUPX_ERR_BAD_POW;
 
     if (!(e = new_entry(header))) return RUPX_ERR_IO;
+    if (set_auxpow(e, aux, alen)) { free(e); return RUPX_ERR_IO; }
     link_entry(e, prev);
     e->status = RUPX_ENTRY_HEADER;
     if (insert(cs, e) || persist_entry_now(cs, e)) return RUPX_ERR_IO;
     if (rupx_chain_better(&e->ce, &cs->best_header->ce)) cs->best_header = e;
     *out = e;
+    return RUPX_OK;
+}
+
+size_t rupx_cs_wire_header(const rupx_node_entry *e, uint8_t *out, size_t cap) {
+    rupx_writer w;
+    rupx_writer_init(&w, out, cap);
+    rupx_write_raw(&w, e->header, RUPX_HEADER_LEN);
+    if (e->auxpow) rupx_write_bytes(&w, e->auxpow, e->auxpow_len);
+    return w.err ? 0 : w.len;
+}
+
+int rupx_cs_read_wire_header(rupx_reader *r, const uint8_t **header, const uint8_t **aux, size_t *alen) {
+    if (rupx_reader_remaining(r) < RUPX_HEADER_LEN) return r->err = RUPX_ERR_TRUNCATED;
+    *header = r->data + r->pos;
+    r->pos += RUPX_HEADER_LEN;
+    *aux = NULL;
+    *alen = 0;
+    if ((*header)[RUPX_HEADER_LEN - 1] == 1) return rupx_read_bytes(r, RUPX_AUXPOW_MAX, aux, alen);
     return RUPX_OK;
 }
 
@@ -230,8 +303,9 @@ typedef struct {
     unsigned thread, threads;
     rupx_node_entry **e;
     const uint8_t (*keys)[32];
-    const uint8_t *key;      /* this run's key */
-    size_t lo, hi;           /* entries [lo, hi) share it */
+    const uint8_t (*in)[RUPX_MONERO_BLOB_MAX]; /* what to hash: header core, or the Monero blob (§5.5) */
+    const size_t *in_len;
+    size_t lo, hi;           /* entries [lo, hi) share a key */
     uint8_t *ok;
     const rupx_u256 *targets;
 } pow_job;
@@ -242,14 +316,15 @@ static void *pow_worker(void *arg) {
     for (i = j->lo + j->thread; i < j->hi; i += j->threads) {
         uint8_t pow[32];
         if (!j->e[i]) continue;
-        rupx_pow_miner_hash(j->m, j->thread, j->e[i]->header, RUPX_HEADER_CORE_LEN, pow);
+        rupx_pow_miner_hash(j->m, j->thread, j->in[i], j->in_len[i], pow);
         j->ok[i] = (uint8_t)rupx_pow_meets_target(pow, &j->targets[i]);
     }
     return NULL;
 }
 
 /* Hash entries [lo, hi) (one key) on all threads with a miner kept for that key. */
-static int pow_run(rupx_chainstate *cs, rupx_node_entry **e, const uint8_t (*keys)[32], const rupx_u256 *targets,
+static int pow_run(rupx_chainstate *cs, rupx_node_entry **e, const uint8_t (*keys)[32],
+                   const uint8_t (*in)[RUPX_MONERO_BLOB_MAX], const size_t *in_len, const rupx_u256 *targets,
                    uint8_t *ok, size_t lo, size_t hi) {
     pthread_t th[64];
     pow_job jobs[64];
@@ -262,7 +337,7 @@ static int pow_run(rupx_chainstate *cs, rupx_node_entry **e, const uint8_t (*key
             for (i = lo; i < hi; i++) {
                 uint8_t pow[32];
                 if (!e[i]) continue;
-                if (rupx_pow_hash(keys[i], 32, e[i]->header, RUPX_HEADER_CORE_LEN, pow) != 0) return RUPX_ERR_IO;
+                if (rupx_pow_hash(keys[i], 32, in[i], in_len[i], pow) != 0) return RUPX_ERR_IO;
                 ok[i] = (uint8_t)rupx_pow_meets_target(pow, &targets[i]);
             }
             return RUPX_OK;
@@ -276,6 +351,8 @@ static int pow_run(rupx_chainstate *cs, rupx_node_entry **e, const uint8_t (*key
         jobs[t].threads = threads;
         jobs[t].e = e;
         jobs[t].keys = keys;
+        jobs[t].in = in;
+        jobs[t].in_len = in_len;
         jobs[t].lo = lo;
         jobs[t].hi = hi;
         jobs[t].ok = ok;
@@ -287,10 +364,11 @@ static int pow_run(rupx_chainstate *cs, rupx_node_entry **e, const uint8_t (*key
     return RUPX_OK;
 }
 
-int rupx_cs_accept_headers(rupx_chainstate *cs, const uint8_t *headers, size_t n, size_t *accepted,
-                           rupx_node_entry **last) {
+int rupx_cs_accept_headers(rupx_chainstate *cs, const uint8_t *const *headers, const uint8_t *const *auxpows,
+                           const size_t *auxpow_lens, size_t n, size_t *accepted, rupx_node_entry **last) {
     rupx_node_entry **e, **seen;
-    uint8_t (*keys)[32], *ok;
+    uint8_t (*keys)[32], *ok, (*in)[RUPX_MONERO_BLOB_MAX];
+    size_t *in_len;
     rupx_u256 *targets;
     size_t i, j, checked = 0;
     int err = RUPX_OK, err2;
@@ -298,7 +376,7 @@ int rupx_cs_accept_headers(rupx_chainstate *cs, const uint8_t *headers, size_t n
     *last = NULL;
     if (n < PARALLEL_MIN || cs->verify_threads <= 1) { /* one at a time, as before */
         for (i = 0; i < n; i++) {
-            if ((err = rupx_cs_accept_header(cs, headers + i * RUPX_HEADER_LEN, last))) return err;
+            if ((err = rupx_cs_accept_header_aux(cs, headers[i], auxpows[i], auxpow_lens[i], last))) return err;
             (*accepted)++;
         }
         return RUPX_OK;
@@ -308,7 +386,9 @@ int rupx_cs_accept_headers(rupx_chainstate *cs, const uint8_t *headers, size_t n
     keys = malloc(n * sizeof *keys);
     targets = malloc(n * sizeof *targets);
     ok = calloc(n, 1);
-    if (!e || !seen || !keys || !targets || !ok) { err = RUPX_ERR_IO; goto out; }
+    in = malloc(n * sizeof *in);
+    in_len = malloc(n * sizeof *in_len);
+    if (!e || !seen || !keys || !targets || !ok || !in || !in_len) { err = RUPX_ERR_IO; goto out; }
     /* 1. In order: everything but the hash (time, target, seed key), linking each header so the
      *    next can be checked against it. */
     for (i = 0; i < n; i++) {
@@ -316,10 +396,10 @@ int rupx_cs_accept_headers(rupx_chainstate *cs, const uint8_t *headers, size_t n
         rupx_block_header h;
         uint8_t hash[32];
         rupx_node_entry *prev, *known;
-        const uint8_t *hd = headers + i * RUPX_HEADER_LEN;
+        const uint8_t *hd = headers[i];
         rupx_reader_init(&r, hd, RUPX_HEADER_LEN);
         rupx_header_read(&r, &h);
-        if (h.pow_type != 0) { err = RUPX_ERR_POW_TYPE; break; }
+        if (h.pow_type > 1 || (h.pow_type == 1) != (auxpows[i] != NULL)) { err = RUPX_ERR_POW_TYPE; break; }
         rupx_block_hash(&h, hash);
         if ((known = rupx_cs_find(cs, hash))) {
             if (known->status & RUPX_ENTRY_FAILED) { err = RUPX_ERR_BAD_PREV; break; }
@@ -333,8 +413,9 @@ int rupx_cs_accept_headers(rupx_chainstate *cs, const uint8_t *headers, size_t n
             err = RUPX_ERR_BAD_TARGET;
             break;
         }
-        rupx_cs_seed_key(prev, prev->ce.height + 1, keys[i]);
+        if ((err = pow_input(cs, prev, &h, auxpows[i], auxpow_lens[i], keys[i], in[i], &in_len[i]))) break;
         if (!(e[i] = new_entry(hd))) { err = RUPX_ERR_IO; break; }
+        if (set_auxpow(e[i], auxpows[i], auxpow_lens[i])) { free(e[i]); e[i] = NULL; err = RUPX_ERR_IO; break; }
         link_entry(e[i], prev);
         e[i]->status = RUPX_ENTRY_HEADER | RUPX_ENTRY_PENDING;
         if (insert(cs, e[i])) { free(e[i]); e[i] = NULL; err = RUPX_ERR_IO; break; }
@@ -346,7 +427,8 @@ int rupx_cs_accept_headers(rupx_chainstate *cs, const uint8_t *headers, size_t n
         if (!e[i]) { j = i + 1; continue; }
         for (j = i + 1; j < checked && (!e[j] || memcmp(keys[j], keys[i], 32) == 0); j++) {
         }
-        if ((err2 = pow_run(cs, e, (const uint8_t(*)[32])keys, targets, ok, i, j))) { err = err2; break; }
+        if ((err2 = pow_run(cs, e, (const uint8_t(*)[32])keys, (const uint8_t(*)[RUPX_MONERO_BLOB_MAX])in, in_len,
+                            targets, ok, i, j))) { err = err2; break; }
     }
     /* 3. In order again: keep the good ones; a bad one, and anything built on it, fails. */
     for (i = 0; i < checked; i++) {
@@ -369,6 +451,8 @@ int rupx_cs_accept_headers(rupx_chainstate *cs, const uint8_t *headers, size_t n
         (*accepted)++;
     }
 out:
+    free(in);
+    free(in_len);
     free(e);
     free(seen);
     free(keys);
@@ -721,7 +805,7 @@ static int accept_block_at(rupx_chainstate *cs, const uint8_t *block, size_t len
     rupx_node_entry *e;
     int err;
     if ((err = rupx_block_parse(&b, block, len, cs->txs, POOL_TXS, cs->ins, POOL_IO, cs->outs, POOL_IO))) return err;
-    if ((err = rupx_cs_accept_header(cs, block, &e))) return err;
+    if ((err = rupx_cs_accept_header_aux(cs, block, b.auxpow, b.auxpow_len, &e))) return err;
     *out = e;
     if (e->status & RUPX_ENTRY_DATA) return RUPX_OK;
     if (!stored && (err = rupx_blockstore_append(&cs->bs, block, len, &offset))) return err;
@@ -799,11 +883,16 @@ static int load_index(rupx_chainstate *cs, const uint8_t genesis_hash[32]) {
     for (rc = mdb_cursor_get(cur, &k, &v, MDB_FIRST); rc == 0; rc = mdb_cursor_get(cur, &k, &v, MDB_NEXT)) {
         rupx_node_entry *e;
         rupx_reader r;
-        if (v.mv_size != INDEX_VAL_LEN || !(e = new_entry(v.mv_data))) continue;
-        rupx_reader_init(&r, (const uint8_t *)v.mv_data + RUPX_HEADER_LEN, INDEX_VAL_LEN - RUPX_HEADER_LEN);
+        if (v.mv_size < INDEX_VAL_LEN || !(e = new_entry(v.mv_data))) continue;
+        rupx_reader_init(&r, (const uint8_t *)v.mv_data + RUPX_HEADER_LEN, v.mv_size - RUPX_HEADER_LEN);
         rupx_read_u8(&r, &e->status);
         rupx_read_u64(&r, &e->offset);
         rupx_read_u32(&r, &e->len);
+        if (rupx_reader_remaining(&r)) { /* a merge-mined header's proof */
+            const uint8_t *aux;
+            size_t alen;
+            if (rupx_read_bytes(&r, RUPX_AUXPOW_MAX, &aux, &alen) || set_auxpow(e, aux, alen)) e->status |= RUPX_ENTRY_FAILED;
+        }
         if (all.n == all.cap) {
             size_t ncap = all.cap ? all.cap * 2 : 1024;
             rupx_node_entry **ni = realloc(all.items, ncap * sizeof *ni);
@@ -976,6 +1065,7 @@ void rupx_cs_close(rupx_chainstate *cs) {
         while (cs->buckets[i]) {
             rupx_node_entry *e = cs->buckets[i];
             cs->buckets[i] = e->hnext;
+            free(e->auxpow);
             free(e);
         }
     free(cs->buckets);

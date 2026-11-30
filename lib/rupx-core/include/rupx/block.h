@@ -21,8 +21,12 @@ typedef struct {
     const uint8_t *core;        /* the 88-byte header core */
 } rupx_block_header;
 
+#define RUPX_BLOCK_AUXPOW_MAX 4000 /* §4.3 / §5.5 */
+
 typedef struct {
     rupx_block_header header;
+    const uint8_t *auxpow;      /* §5.5 proof when pow_type is 1, else NULL */
+    size_t auxpow_len;
     rupx_tx *txs;
     size_t n_tx;
     const uint8_t *raw;

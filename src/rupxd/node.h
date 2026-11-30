@@ -43,6 +43,14 @@ typedef struct {
 } rupx_proof_req;
 #define RUPX_MAX_PROOFS 64
 
+/* auxrpc.c: block templates handed to merge-mining pools, by the hash they commit to. */
+typedef struct {
+    uint8_t aux_hash[32];
+    uint8_t *block;
+    size_t len;
+} rupx_aux_template;
+#define RUPX_AUX_TEMPLATES 8
+
 typedef struct rupx_node {
     rupx_net net;
     rupx_chainstate cs;
@@ -63,6 +71,8 @@ typedef struct rupx_node {
     int light;            /* -light: headers only, payments proved by FULL peers (light.c) */
     rupx_proof_req proofs[RUPX_MAX_PROOFS];
     size_t n_proofs;
+    rupx_aux_template aux[RUPX_AUX_TEMPLATES];
+    size_t aux_next;
     uint8_t *rx;          /* receive buffer */
     uint8_t *tx;          /* send buffer */
     int rpc_fd;

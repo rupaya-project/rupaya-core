@@ -2,6 +2,7 @@
 #define _POSIX_C_SOURCE 200809L
 #include "node.h"
 #include "discovery.h"
+#include "auxrpc.h"
 #include "light.h"
 
 #include <stdio.h>
@@ -10,6 +11,7 @@
 #include <time.h>
 #include <unistd.h>
 
+#include "rupx/auxpow.h"
 #include "rupx/envelope.h"
 #include "rupx/error.h"
 #include "rupx/tcp.h"
@@ -80,11 +82,11 @@ void rupx_node_relay_inv(rupx_node *n, const rupx_peer *except, uint8_t kind, co
             rupx_node_send(n, p, RUPX_MSG_INV, inv, sizeof inv);
         } else if (kind == 2) { /* nobody can ask a broadcast link for data: push the header */
             rupx_node_entry *e = rupx_cs_find(&n->cs, hash);
-            uint8_t h[1 + RUPX_HEADER_LEN];
-            if (!e) continue;
+            uint8_t h[1 + RUPX_HEADER_LEN + 3 + RUPX_AUXPOW_MAX];
+            size_t used;
+            if (!e || !(used = rupx_cs_wire_header(e, h + 1, sizeof h - 1))) continue;
             h[0] = 1;
-            memcpy(h + 1, e->header, RUPX_HEADER_LEN);
-            rupx_node_send(n, p, RUPX_MSG_HEADERS, h, sizeof h);
+            rupx_node_send(n, p, RUPX_MSG_HEADERS, h, 1 + used);
         } else {                 /* ... and the transaction itself */
             rupx_mp_entry *m = rupx_mempool_find(&n->mp, hash);
             if (m) rupx_node_send(n, p, RUPX_MSG_TX, m->raw, m->len);
@@ -395,6 +397,7 @@ int rupx_node_step(rupx_node *n) {
 
 void rupx_node_close(rupx_node *n) {
     rupx_rpc_close(n);
+    rupx_aux_free(n);
     if (n->tcp.ops && n->tcp.impl) n->tcp.ops->close(&n->tcp); /* other transports belong to the caller */
     rupx_mempool_free(&n->mp);
     rupx_cs_close(&n->cs);

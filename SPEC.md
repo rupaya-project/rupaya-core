@@ -305,7 +305,8 @@ nonce       u64       free for standalone miners
 pow_type    u8        0 = standalone RandomX, 1 = merge-mined (§5.5)
 ```
 
-The first 88 bytes (`version` … `nonce`) are the **header core**.
+The first 88 bytes (`version` … `nonce`) are the **header core**. (With `pow_type` 1 the `nonce`
+is unused: the work is in the AuxPoW proof, §5.5.)
 Block hash = `H_"RUPX/block"(header core)`. Any `pow_type` other than 0 or 1 is `POW_TYPE`.
 
 ### §4.2 Merkle tree
@@ -321,7 +322,8 @@ hashes has exactly one root and no other list shares it (short of a SHA-256 coll
 
 ### §4.3 Block
 
-`block = header || varint(n_tx) || transaction × n_tx` (full serializations, §2.1).
+`block = header || [bytes auxpow (≤ 4,000), only if pow_type = 1] || varint(n_tx) || transaction × n_tx`
+(full serializations, §2.1; the AuxPoW proof is §5.5).
 
 Context-free checks, in order:
 
@@ -401,9 +403,55 @@ every 2,048 blocks taking effect 64 blocks after it is mined.
 
 ### §5.5 Merge-mined proof of work (`pow_type` 1)
 
-Specified in tasks T122–T123 after the Monero merge-mining format is verified against Monero's
-source. **Until then `pow_type` 1 is `POW_TYPE`.**
+A Monero miner can secure a RUPX block with the same RandomX work it does for Monero, by
+committing to the RUPX block hash in its coinbase. The block then carries the proof; its header
+`nonce` is unused. Formats follow Monero and P2Pool exactly (research.md R-2). `K(m)` is original
+Keccak-256 (Monero's `cn_fast_hash`, padding byte `0x01`); Monero varints are the §1.2 varint.
 
+```text
+auxpow = bytes monero_header (≤ 64)   major varint | minor varint | timestamp varint | prev_id[32] | nonce u32
+       | bytes miner_tx (≤ 2,000)     a version-2 Monero coinbase (below)
+       | varint n_tx                  transactions in the Monero block, miner tx included (≥ 1)
+       | varint n (≤ 32) | hash[32] × n         tx path: the miner tx, leaf 0 of n_tx
+       | varint m (≤ 8)  | hash[32] × m         aux path: the RUPX block hash in the merge-mining tree
+       | seed_hash[32]                          the RandomX key
+```
+
+`miner_tx` = `varint 2 | varint unlock_time | varint 1 | 0xff | varint height | varint n_out (≥ 1) |
+{ varint amount | 0x02 key[32] or 0x03 key[32] view_tag[1] } × n_out | bytes extra | 0x00` (RingCT
+type null). Its id is `K(K(prefix) || K(0x00) || 0³²)`, where `prefix` is everything before the
+final `0x00`.
+
+**Monero tree path.** For leaf `x` at `index` among `n` leaves: if `n = 1` the path is empty and
+the root is `x`. Otherwise let `cnt` be the largest power of two ≤ `n` and `k = 2·cnt − n`. If
+`index < k`, start at position `index` with node `x`; else at position `k + (index − k) / 2` with
+node `K(x || p₀)` if `index − k` is even, `K(p₀ || x)` if odd, consuming `p₀`. Then while
+`cnt > 1`: `node = K(p || node)` if the position is odd, else `K(node || p)`, consuming the next
+`p`; halve the position and `cnt`. The path must be used up exactly.
+
+A `pow_type` 1 block is valid, checked in place of §5.4 and in this order, if:
+
+1. `auxpow`, `monero_header` and `miner_tx` parse exactly as above (`AUXPOW_FORMAT`).
+2. `extra` parses as Monero fields to its end (`0x00` padding: zeros to the end; `0x01`: 32 bytes;
+   `0x02`, `0x03`, `0xde`: `varint len | len bytes`; `0x04`: `varint c | 32·c bytes`), with exactly
+   one `0x03` field whose body is exactly `varint depth | root[32]`. From `depth`: `b = (depth & 7) + 1`
+   bits, `chains = ((depth >> 3) & (2ᵇ − 1)) + 1`, `nonce = depth >> (3 + b)` < 2³²; higher bits
+   zero (`AUXPOW_TAG`).
+3. The aux path takes the RUPX block hash (§4.1), as leaf `slot` of `chains`, to `root`, where
+   `slot = 0` if `chains = 1`, else the first 4 bytes of
+   `SHA256(chain_id || u32 LE nonce || 0x6d)` as a u32 LE, mod `chains`; `chain_id` is the network's
+   genesis block hash (`AUXPOW_COMMIT`).
+4. The tx path has exactly the length leaf 0 of `n_tx` needs (`AUXPOW_BRANCH`); it takes the miner
+   tx id to `tx_root`. (A wrong sibling cannot be detected here: it yields another `tx_root`, so a
+   Monero header nobody mined, which fails step 5.)
+5. `RandomX(seed_hash, monero_header || tx_root || varint(n_tx))` read little-endian ≤ the target
+   (`BAD_POW`).
+6. In context (§4.4 step 3): a seed's first use is the height of this block, unless one of the
+   2,112 blocks before it is `pow_type` 1 with the same `seed_hash`, in which case it is that
+   nearest block's first use. The block's height minus its seed's first use must be ≤ 2,112
+   (`AUXPOW_SEED`): a miner cannot keep a RandomX key for longer than Monero itself would.
+
+Vectors: `tests/vectors/auxpow.hex`
 ### §5.6 Chain selection
 
 `work(target) = ⌊2²⁵⁶ / (target + 1)⌋`. A node follows the valid chain with the greatest
@@ -463,7 +511,7 @@ Peer-protocol rules are not consensus: nodes that disagree here still agree on t
 | PING, PONG | `u64 nonce` (PONG echoes PING's nonce) |
 | INV, GETDATA | `varint n (≤ 1,000) \| { u8 kind (1 = tx, 2 = block) \| hash[32] } × n` (tx: txid) |
 | GETHEADERS | `varint n (≤ 32) \| locator hash[32] × n \| stop hash[32]` (zero stop = no limit) |
-| HEADERS | `varint n (≤ 2,000) \| header (89 bytes, §4.1) × n` |
+| HEADERS | `varint n (≤ 2,000) \| { header (89 bytes, §4.1) \| bytes auxpow (only if pow_type = 1, §5.5) } × n` |
 | TX | a §2.1 transaction |
 | BLOCK | a §4.3 block |
 | CMPCT_BLOCK | reserved (task T091); ignored for now |

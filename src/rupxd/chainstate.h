@@ -27,6 +27,9 @@ typedef struct rupx_node_entry {
     uint64_t offset;
     uint32_t len;
     uint64_t requested_at;         /* sync: when we last asked a peer for this block (not persisted) */
+    uint8_t *auxpow;               /* §5.5 proof when pow_type is 1 (its last 32 bytes are the seed) */
+    uint16_t auxpow_len;
+    uint32_t seed_first;           /* §5.5 step 6: height of this seed's first use; UINT32_MAX = not yet known */
 } rupx_node_entry;
 
 typedef struct {
@@ -81,11 +84,17 @@ rupx_node_entry *rupx_cs_ancestor(rupx_node_entry *e, uint32_t height);
 
 /* §4.4 steps 1–3 for a header (89 bytes). *out is the (new or existing) entry. */
 int rupx_cs_accept_header(rupx_chainstate *cs, const uint8_t header[RUPX_HEADER_LEN], rupx_node_entry **out);
+/* The same, for a header with its §5.5 proof (auxpow NULL when pow_type is 0). */
+int rupx_cs_accept_header_aux(rupx_chainstate *cs, const uint8_t header[RUPX_HEADER_LEN], const uint8_t *auxpow,
+                              size_t auxpow_len, rupx_node_entry **out);
+/* §6.4 HEADERS entry: the header, then `bytes auxpow` if pow_type is 1. */
+size_t rupx_cs_wire_header(const rupx_node_entry *e, uint8_t *out, size_t cap); /* 0 if cap is too small */
+int rupx_cs_read_wire_header(rupx_reader *r, const uint8_t **header, const uint8_t **auxpow, size_t *auxpow_len);
 /* n consecutive headers: the same checks, with proof of work hashed on verify_threads cores (each
  * accepted header is saved at once, so an interrupted sync resumes). *accepted counts those kept;
  * *last is the last header kept. The first error found is returned (as accept_header would). */
-int rupx_cs_accept_headers(rupx_chainstate *cs, const uint8_t *headers, size_t n, size_t *accepted,
-                           rupx_node_entry **last);
+int rupx_cs_accept_headers(rupx_chainstate *cs, const uint8_t *const *headers, const uint8_t *const *auxpows,
+                           const size_t *auxpow_lens, size_t n, size_t *accepted, rupx_node_entry **last);
 /* §4.3 + §4.4: validate, store, and make it the tip if it has the most work. */
 int rupx_cs_accept_block(rupx_chainstate *cs, const uint8_t *block, size_t len, rupx_node_entry **out);
 
