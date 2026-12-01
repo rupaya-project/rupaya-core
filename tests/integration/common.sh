@@ -10,6 +10,6 @@ start_node() {
 }
 node() { "$BIN/src/rupx-cli/rupx-cli" -regtest -datadir="$WORK/node" "$@"; }
 # wallet <name> <command...>: each wallet has its own directory but uses the one node.
-wallet() { local n="$1"; shift; mkdir -p "$WORK/$n"; "$BIN/src/rupx-cli/rupx-cli" -regtest -datadir="$WORK/$n" -rpc="$WORK/node/rpc.sock" "$@"; }
+wallet() { local n="$1"; shift; "$BIN/src/rupx-cli/rupx-cli" -regtest -datadir="$WORK/$n" -rpc="$WORK/node/rpc.sock" "$@"; }
 field() { sed -n "s/.*\"$1\":\"\{0,1\}\([^\",}]*\).*/\1/p" | head -1; }
 fail() { echo "FAIL: $*"; exit 1; }

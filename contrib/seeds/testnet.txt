@@ -4,4 +4,4 @@
 #   <52 chars>.b32.i2p          I2P destination
 # Seeds are only a first contact: after one handshake a node learns peers from PEERS messages and
 # never needs these again. No DNS seeds: names are never resolved (FR-025).
-# Empty until launch: seed operators are added here when the network goes live.
+# Empty until volunteers run seeds: see docs/testnet.md, "Run a seed node", to add yours.

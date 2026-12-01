@@ -313,6 +313,7 @@ change (constitution, Development Workflow & Quality Gates).
 - [ ] T130 Run the SC-005 onboarding check with at least 5 first-time users and record timings in `docs/validation-report.md`
 - [ ] T131 Have at least one party outside the core team rebuild release binaries with `contrib/guix/` and publish matching hashes; record in `docs/reproducibility.md` (SC-007)
 - [ ] T132 Launch public testnet ≥ 3 months with seeds in `contrib/seeds/testnet.txt` and operator guide `docs/testnet.md` (SC-010)
+  - Ready: operator guide `docs/testnet.md`; live two-node testnet check (real difficulty, mined and synced). Waiting on: volunteer seed operators in `contrib/seeds/testnet.txt`, then the 3-month run.
 - [ ] T133 Commission independent security audit and resolve all critical findings, tracked in `docs/audit.md` (SC-010)
 - [ ] T134 Publish code, reproducible binaries and genesis time ≥ 30 days before mainnet; mine genesis with `contrib/genesis/make_genesis.c` on launch day (human-run step)
 

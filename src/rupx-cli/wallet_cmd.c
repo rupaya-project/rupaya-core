@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <termios.h>
 #include <unistd.h>
 
@@ -98,12 +99,27 @@ static uint32_t node_height(void) {
     return (uint32_t)h;
 }
 
+/* Create every missing directory above `path`, owner-only (a wallet may be made before any node
+ * has run on this machine, e.g. on an offline computer). Existing directories are left as they are. */
+static void make_parents(const char *path) {
+    char d[700];
+    size_t i;
+    snprintf(d, sizeof d, "%s", path);
+    for (i = 1; d[i]; i++)
+        if (d[i] == '/') {
+            d[i] = 0;
+            mkdir(d, 0700);
+            d[i] = '/';
+        }
+}
+
 static int create_or_restore(rupx_net net, const char *path, const char *phrase, uint32_t birth) {
     rupx_wallet w;
     char pass[256], words[512];
     uint8_t ent[32];
     int err;
     if (access(path, F_OK) == 0) return fail(RUPX_ERR_ALREADY_KNOWN); /* never overwrite a wallet */
+    make_parents(path);
     if (phrase) {
         rupx_wallet_keys k;
         if ((err = rupx_keys_from_mnemonic(phrase, &k))) return fail(err);
