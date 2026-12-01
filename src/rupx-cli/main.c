@@ -27,6 +27,11 @@ char *rupx_cli_call(int argc, const char *const *argv) {
     int fd, i;
     size_t cap = 1 << 16, len = 0;
     char *reply;
+    if (strlen(rpc_path) >= sizeof a.sun_path) { /* would silently connect to a truncated path */
+        fprintf(stderr, "rupx-cli: RPC socket path is %zu characters; this system allows %zu. Use a shorter -datadir.\n",
+                strlen(rpc_path), sizeof a.sun_path - 1);
+        return NULL;
+    }
     if ((fd = socket(AF_UNIX, SOCK_STREAM, 0)) < 0) return NULL;
     memset(&a, 0, sizeof a);
     a.sun_family = AF_UNIX;

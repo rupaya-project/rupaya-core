@@ -851,6 +851,29 @@ def seed_height(H):
     return 0 if H <= 2048 + 64 else (H - 64 - 1) & ~(2048 - 1)
 
 
+# §8 Upgrades
+VB_WINDOW, VB_THRESHOLD = 5040, 4536
+VB_DEFINED, VB_STARTED, VB_LOCKED_IN, VB_ACTIVE, VB_FAILED = range(5)
+
+
+def vb_signals(version, bit):
+    return version >> 29 == 1 and (version >> bit) & 1 == 1
+
+
+def vb_state(bit, start, timeout, version_at, h):
+    """State of the deployment for the block at height h; version_at(x) gives block x's version."""
+    s = VB_DEFINED
+    for p in range(VB_WINDOW, h - h % VB_WINDOW + 1, VB_WINDOW):
+        if s == VB_DEFINED:
+            s = VB_FAILED if p >= timeout else VB_STARTED if p >= start else s
+        elif s == VB_STARTED:
+            n = sum(vb_signals(version_at(x), bit) for x in range(p - VB_WINDOW, p))
+            s = VB_LOCKED_IN if n >= VB_THRESHOLD else VB_FAILED if p >= timeout else s
+        elif s == VB_LOCKED_IN:
+            s = VB_ACTIVE
+    return s
+
+
 # §6 Envelope
 MAGIC = {"mainnet": b"RUPX", "testnet": b"rupt", "regtest": b"rupr"}
 MAX_PAYLOAD = 2 * 1024 * 1024

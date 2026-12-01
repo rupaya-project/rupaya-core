@@ -37,7 +37,7 @@ static int check_bip340(const rupx_vector *v, void *p) {
 
 RUPX_TEST(test_bip340_vectors) {
     counts c = {0, 0, 0};
-    RUPX_CHECK(rupx_vectors_load(RUPX_VECTOR_DIR "/bip340.hex", check_bip340, &c) > 0);
+    RUPX_CHECK_EQ_INT(rupx_vectors_load(RUPX_VECTOR_DIR "/bip340.hex", check_bip340, &c), 17);
     RUPX_CHECK_EQ_INT(c.sign, 4);
     /* BIP340 vectors 0-4 valid; 6-13 invalid. Vectors 5 and 14 (bad public keys) are tested
      * through key parsing in libsecp256k1, so they are covered by test_invalid_pubkey below. */

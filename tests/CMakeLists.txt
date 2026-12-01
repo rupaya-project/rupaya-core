@@ -29,6 +29,7 @@ rupx_add_test(test_tx_validate unit/test_tx_validate.c LIBS rupx-core)
 rupx_add_test(test_block unit/test_block.c LIBS rupx-core)
 rupx_add_test(test_subsidy unit/test_subsidy.c LIBS rupx-core)
 rupx_add_test(test_lwma unit/test_lwma.c LIBS rupx-core)
+rupx_add_test(test_versionbits unit/test_versionbits.c LIBS rupx-core)
 rupx_add_test(test_chain unit/test_chain.c LIBS rupx-core)
 rupx_add_test(test_pow unit/test_pow.c LIBS rupx-core rupx-pow)
 rupx_add_test(test_envelope unit/test_envelope.c LIBS rupx-transport)
@@ -101,3 +102,5 @@ set_tests_properties(spec_only_validator PROPERTIES PASS_REGULAR_EXPRESSION "^19
 
 # T116: every consensus rule in SPEC.md is in the Shariah rationale table, citing real code and tests.
 add_test(NAME rationale_complete COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_SOURCE_DIR}/tests/docs/check_rationale.py ${CMAKE_SOURCE_DIR})
+add_test(NAME spec_coverage COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_SOURCE_DIR}/tests/docs/check_spec_coverage.py ${CMAKE_SOURCE_DIR})
+add_test(NAME constitution COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_SOURCE_DIR}/tests/docs/check_constitution.py ${CMAKE_SOURCE_DIR})

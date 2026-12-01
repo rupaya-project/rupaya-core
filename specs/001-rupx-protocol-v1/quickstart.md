@@ -1,7 +1,8 @@
 # Quickstart Validation Guide: Rupaya (RUPX) Protocol v1
 
-These scenarios prove the feature works end to end once implemented. Commands are the intended
-interface; they become runnable as the corresponding tasks land.
+These scenarios prove the feature works end to end. `tests/integration/run_quickstart.sh build`
+runs every one this machine can and prints a results table; the latest run is recorded in
+[docs/validation-report.md](../../docs/validation-report.md).
 
 ## Prerequisites
 
@@ -28,12 +29,16 @@ Expected: sums subsidy over heights 0…600,000 → `10000000000000000` paisa; h
 ## 2. Local network payment (US-1)
 
 ```bash
-./build/rupxd -regtest -datadir=/tmp/a &
-./build/rupx-cli -regtest wallet create
-./build/rupx-cli -regtest generate 200        # mature coinbase
-./build/rupx-cli -regtest wallet address      # silent-payment address
-./build/rupx-cli -regtest send <address> 10
+./build/src/rupxd/rupxd -regtest -datadir=/tmp/a &
+node() { ./build/src/rupx-cli/rupx-cli -regtest -datadir=/tmp/a "$@"; }                         # node RPC
+cli() { ./build/src/rupx-cli/rupx-cli -regtest -datadir=/tmp/w -rpc=/tmp/a/rpc.sock "$@"; }   # a wallet
+cli wallet create
+node generate 181 "$(cli wallet mineaddress | sed -n 's/.*"mining_key":"\([^"]*\)".*/\1/p')"
+cli wallet address                              # silent-payment address (rrupx1...)
+cli send <address> 10
 ```
+
+Scripted, with two wallets and every expectation checked: `tests/integration/test_payment.sh build`.
 
 Expected: recipient wallet shows `SEEN_BY_NETWORK`, then `CONFIRMED(1)` after one block; the
 output key on chain differs for two sends to the same address. Usability check (SC-005): a
@@ -43,10 +48,13 @@ under 5 minutes without entering personal information.
 ## 3. Offline payment by QR / file / SMS (US-3, SC-002, SC-003)
 
 ```bash
-./build/rupx-cli -regtest send <address> 5 --offline --export=qr   # writes tx.png
-./build/rupx-cli -regtest send <address> 5 --offline --export=file # writes tx.rupxb
-./build/rupx-cli -regtest import tx.rupxb                          # on a connected node
+cli send <address> 5 --export=file:tx.rupxb    # signed offline, written to a file (or USB stick)
+cli send <address> 5 --export=qr               # prints the QR as text and writes an SVG
+node import tx.rupxb                           # on any connected node (or drop it in its file inbox)
 ```
+
+Scripted: `tests/integration/test_offline.sh build`; QR and SMS limits: `build/tests/test_qr`,
+`build/tests/test_sms_codec`.
 
 Expected: QR decodes to ≤ 198 bytes; recipient sees `SIGNED_OFFLINE` before import and
 `CONFIRMED` after.
@@ -54,7 +62,8 @@ Expected: QR decodes to ≤ 198 bytes; recipient sees `SIGNED_OFFLINE` before im
 ## 4. Partition and rejoin (US-3, SC-004)
 
 ```bash
-./build/tests/sim --scenario=partition-7d-doublespend
+./build/tests/sim/sim_partition_doublespend
+tests/integration/test_doublespend.sh build      # the same coin spent twice through the real node
 ```
 
 Expected: all nodes converge on the most-work chain; exactly one double-spend survives; losing

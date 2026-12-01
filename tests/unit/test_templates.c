@@ -113,7 +113,7 @@ static int check_arrangement(const rupx_vector *v, void *p) {
 
 RUPX_TEST(test_arrangement_vectors) {
     counts c = {0, 0, 0};
-    RUPX_CHECK(rupx_vectors_load(RUPX_VECTOR_DIR "/scripts_arrangements.hex", check_arrangement, &c) > 0);
+    RUPX_CHECK_EQ_INT(rupx_vectors_load(RUPX_VECTOR_DIR "/scripts_arrangements.hex", check_arrangement, &c), 31);
     printf("arrangement vectors: %d total, %d valid (all rebuilt: %d)\n", c.total, c.ok, c.rebuilt);
     RUPX_CHECK_EQ_INT(c.total, 31);
     RUPX_CHECK_EQ_INT(c.rebuilt, c.ok);
@@ -153,7 +153,7 @@ static int check_addr(const rupx_vector *v, void *p) {
 
 RUPX_TEST(test_addresses) {
     int n = 0;
-    RUPX_CHECK(rupx_vectors_load(RUPX_VECTOR_DIR "/wallet_addrs.hex", check_addr, &n) > 0);
+    RUPX_CHECK_EQ_INT(rupx_vectors_load(RUPX_VECTOR_DIR "/wallet_addrs.hex", check_addr, &n), 2);
     RUPX_CHECK_EQ_INT(n, 2);
 }
 
@@ -221,6 +221,10 @@ RUPX_TEST(test_pst_joint) {
     RUPX_CHECK_EQ_INT((long)n_signed, 2L);
     RUPX_CHECK_EQ_INT(rupx_pst_finalize(&a, &raw, &rlen), RUPX_ERR_INVALID_SIG); /* one is not enough */
     RUPX_CHECK_EQ_INT(rupx_pst_serialize(&a, &ser, &len), RUPX_OK);
+    if (getenv("RUPX_DUMP_PST")) { /* a real PST to seed tests/fuzz/corpus/fuzz_pst */
+        FILE *f = fopen(getenv("RUPX_DUMP_PST"), "wb");
+        if (f) { fwrite(ser, 1, len, f); fclose(f); }
+    }
     RUPX_CHECK_EQ_INT(rupx_pst_parse(&b, ser, len), RUPX_OK);
     RUPX_CHECK_EQ_INT(rupx_pst_sign(&b, sk[2], &n_signed), RUPX_OK);
     RUPX_CHECK_EQ_INT((long)rupx_pst_missing(&b), 0L);

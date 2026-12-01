@@ -39,7 +39,7 @@
       "cacheVariables": {
         "CMAKE_C_COMPILER": "clang",
         "RUPX_FUZZ": "ON",
-        "CMAKE_C_FLAGS": "-fsanitize=fuzzer-no-link,address,undefined -fno-omit-frame-pointer",
+        "CMAKE_C_FLAGS": "-fsanitize=fuzzer-no-link,address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer",
         "SECP256K1_ASM": "OFF"
       }
     },

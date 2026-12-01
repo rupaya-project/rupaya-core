@@ -320,6 +320,9 @@ For a list `D = d₀ … dₙ₋₁` (n ≥ 1) of 32-byte hashes, as in RFC 6962
 Leaves are never duplicated, and leaf and node hashes use different tags, so a list of
 hashes has exactly one root and no other list shares it (short of a SHA-256 collision).
 
+An inclusion path for leaf `i` is the RFC 9162 audit path, with these hashes; light clients use it
+(§6.4 `PROOF`). Vectors: `tests/vectors/merkle_proof.hex`.
+
 ### §4.3 Block
 
 `block = header || [bytes auxpow (≤ 4,000), only if pow_type = 1] || varint(n_tx) || transaction × n_tx`
@@ -632,7 +635,47 @@ and 2 addresses)
 
 ## §8 Upgrades
 
-_To be written in T125._ Version-bits soft-fork deployment.
+After launch the rules in this document change only by **soft fork**: a change that makes some
+previously valid blocks or transactions invalid and never the reverse, so a node that does not
+upgrade still follows the chain. A soft fork is proposed as a **deployment** and activated only
+by miners signalling for it in block headers. No key, body or checkpoint can activate, block or
+cancel one, and each node operator alone decides whether to run software that contains it.
+Rules that would need a hard fork (more coins, value-creating opcodes, admin keys) are out of
+scope for this mechanism and for the protocol.
+
+A deployment is `(name, bit, start, timeout)`: `bit` in 0–28, and block heights `start` <
+`timeout`. **v1 defines no deployments.** Two deployments MUST NOT use the same `bit` while
+either is `STARTED` or `LOCKED_IN`.
+
+A block **signals** for a deployment when its header `version` (§4.1) has top three bits `001`
+and the deployment's bit set: `version >> 29 = 1` and `(version >> bit) & 1 = 1`. Every `u32`
+`version` is valid; signalling never makes a block invalid.
+
+Heights are grouped into **periods** of 5,040 blocks (7 days): period *k* holds heights
+`5040k … 5040k + 5039`. Every block in a period has the same **state** for a deployment. Period 0
+is `DEFINED`. The state of period *k* ≥ 1, which starts at height `p = 5040k`, follows from the
+state of period *k* − 1:
+
+| Previous state | Next state |
+|---|---|
+| `DEFINED` | `FAILED` if `p ≥ timeout`; else `STARTED` if `p ≥ start`; else `DEFINED` |
+| `STARTED` | `LOCKED_IN` if at least **4,536** (90%) blocks of period *k* − 1 signal; else `FAILED` if `p ≥ timeout`; else `STARTED` |
+| `LOCKED_IN` | `ACTIVE` |
+| `ACTIVE` | `ACTIVE` |
+| `FAILED` | `FAILED` |
+
+Reaching the threshold wins over the timeout in the same period. `LOCKED_IN` lasts exactly one
+period, giving nodes 7 days' notice. A deployment's rules apply to every block whose state is
+`ACTIVE`, and only to those. `ACTIVE` and `FAILED` are final: a failed proposal needs a new
+deployment, with a new `start`, to be tried again.
+
+Miners SHOULD signal (version `0x20000000` with the bits of deployments they support) while a
+deployment is `STARTED` or `LOCKED_IN`. Nodes SHOULD warn their operator when blocks signal
+bits for deployments the node does not know.
+
+Vectors: `tests/vectors/versionbits.hex` (each gives a deployment and, per period, how many
+blocks signal, how many set the bit with other top bits, and how many signal another bit; the
+expected state of every period).
 
 ## §9 Silent payments (wallet protocol, not consensus)
 

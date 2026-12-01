@@ -65,9 +65,9 @@ static int check_keys(const rupx_vector *v, void *p) {
 
 RUPX_TEST(test_vectors) {
     int a = 0, b = 0, c = 0;
-    RUPX_CHECK(rupx_vectors_load(RUPX_VECTOR_DIR "/bip39.hex", check_bip39, &a) > 0);
-    RUPX_CHECK(rupx_vectors_load(RUPX_VECTOR_DIR "/bech32m.hex", check_bech32, &b) > 0);
-    RUPX_CHECK(rupx_vectors_load(RUPX_VECTOR_DIR "/wallet_keys.hex", check_keys, &c) > 0);
+    RUPX_CHECK_EQ_INT(rupx_vectors_load(RUPX_VECTOR_DIR "/bip39.hex", check_bip39, &a), 24);
+    RUPX_CHECK_EQ_INT(rupx_vectors_load(RUPX_VECTOR_DIR "/bech32m.hex", check_bech32, &b), 40);
+    RUPX_CHECK_EQ_INT(rupx_vectors_load(RUPX_VECTOR_DIR "/wallet_keys.hex", check_keys, &c), 4);
     printf("bip39 %d, bech32 %d, wallet keys %d\n", a, b, c);
     RUPX_CHECK(a == 24 && b == 40 && c == 4);
 }

@@ -116,10 +116,19 @@ RUPX_TEST(test_standard_payment_size) {
     RUPX_CHECK(w.len <= 200);
 }
 
+RUPX_TEST(test_tx_too_large) { /* SPEC.md §2.1: checked before parsing, so no vector carries 1 MB */
+    static uint8_t big[RUPX_MAX_TX_SIZE + 1];
+    static rupx_txin in[4];
+    static rupx_txout out[4];
+    rupx_tx tx;
+    RUPX_CHECK_EQ_INT(rupx_tx_parse(&tx, big, sizeof big, in, 4, out, 4), RUPX_ERR_TX_TOO_LARGE);
+}
+
 int main(void) {
     RUPX_RUN(test_tx_vectors);
     RUPX_RUN(test_txid_ignores_signature);
     RUPX_RUN(test_fields_and_capacity);
     RUPX_RUN(test_standard_payment_size);
+    RUPX_RUN(test_tx_too_large);
     return RUPX_TEST_RESULT();
 }

@@ -843,6 +843,55 @@ def wallet_key_vectors(directory):
     return lines
 
 
+def vb_version(bit, period_counts, x):
+    """Block x's version in a versionbits vector: per period, `sig` blocks signal, then `top`
+    set the bit under other top bits, then `other` signal another bit; the rest are version 1."""
+    k, i = divmod(x, R.VB_WINDOW)
+    if k >= len(period_counts):
+        return 1
+    sig, top, other = period_counts[k]
+    if i < sig:
+        return 0x20000000 | 1 << bit
+    if i < sig + top:
+        return 0x40000000 | 1 << bit
+    if i < sig + top + other:
+        return 0x20000000 | 1 << (bit + 1) % 29
+    return 1
+
+
+def versionbits_vectors():
+    lines = ["# versionbits: name | bit u8, start u32, timeout u32, n u8, {signal u16, bit_other_top u16, "
+             "other_bit u16}×n | state u8 of periods 0..n (0 DEFINED 1 STARTED 2 LOCKED_IN 3 ACTIVE "
+             "4 FAILED) (SPEC.md §8; versions built as in gen_vectors.vb_version)"]
+    W, T = R.VB_WINDOW, R.VB_THRESHOLD
+
+    def vec(name, bit, start, timeout, counts, expect):
+        inp = bytes([bit]) + start.to_bytes(4, "little") + timeout.to_bytes(4, "little") + bytes([len(counts)])
+        inp += b"".join(a.to_bytes(2, "little") + b.to_bytes(2, "little") + c.to_bytes(2, "little")
+                        for a, b, c in counts)
+        states = [R.vb_state(bit, start, timeout, lambda x: vb_version(bit, counts, x), k * W)
+                  for k in range(len(counts) + 1)]
+        assert states == expect, (name, states)
+        lines.append(f"{name} | {inp.hex()} | {bytes(states).hex()}")
+
+    D, S, L, A, F = R.VB_DEFINED, R.VB_STARTED, R.VB_LOCKED_IN, R.VB_ACTIVE, R.VB_FAILED
+    z = (0, 0, 0)
+    vec("not_started_yet", 1, 10 * W, 20 * W, [(W, 0, 0)] * 4, [D] * 5)
+    vec("activates", 1, W, 10 * W, [z, (T, 0, 0), z, z], [D, S, L, A, A])
+    vec("every_block_signals", 0, W, 10 * W, [(W, 0, 0)] * 4, [D, S, L, A, A])
+    vec("one_short_then_times_out", 2, W, 3 * W, [z, (T - 1, 0, 0), (T - 1, 0, 0), (W, 0, 0)], [D, S, S, F, F])
+    vec("threshold_beats_timeout", 2, W, 2 * W, [z, (T, 0, 0), z], [D, S, L, A])
+    vec("other_top_bits_do_not_count", 3, W, 10 * W, [z, (T - 1, 1, 0), (0, W, 0)], [D, S, S, S])
+    vec("other_bit_does_not_count", 3, W, 10 * W, [z, (0, 0, W), (T - 1, 0, 1)], [D, S, S, S])
+    vec("start_mid_period", 4, W + 1, 10 * W, [z, (W, 0, 0), (T, 0, 0), z], [D, D, S, L, A])
+    vec("start_at_or_after_timeout", 5, 2 * W, 2 * W, [z, (W, 0, 0), (W, 0, 0)], [D, D, F, F])
+    vec("failed_is_final", 6, W, 2 * W, [z, z, (W, 0, 0), (W, 0, 0)], [D, S, F, F, F])
+    vec("active_is_final", 7, W, 3 * W, [z, (T, 0, 0), z, z, z], [D, S, L, A, A, A])
+    vec("period_zero_never_counts", 8, 0, 10 * W, [(W, 0, 0), (T, 0, 0), z], [D, S, L, A])
+    vec("bit_28", 28, W, 10 * W, [z, (T, 0, 0), z], [D, S, L, A])
+    return lines
+
+
 def write(directory, name, lines):
     with open(os.path.join(directory, name), "w") as f:
         f.write(HEADER + "\n".join(lines) + "\n")
@@ -861,6 +910,7 @@ def main(directory):
     write(directory, "subsidy.hex", subsidy_vectors())
     write(directory, "compact.hex", compact_vectors())
     write(directory, "lwma.hex", lwma_vectors())
+    write(directory, "versionbits.hex", versionbits_vectors())
     write(directory, "envelope.hex", envelope_vectors())
     write(directory, "silentpay.hex", silentpay_vectors())
     write(directory, "wallet_keys.hex", wallet_key_vectors(directory))

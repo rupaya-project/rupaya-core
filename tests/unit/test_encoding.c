@@ -35,7 +35,7 @@ static int check_varint(const rupx_vector *v, void *ctx) {
 }
 
 RUPX_TEST(test_varint_vectors) {
-    RUPX_CHECK(rupx_vectors_load(RUPX_VECTOR_DIR "/encoding.hex", check_varint, NULL) > 20);
+    RUPX_CHECK_EQ_INT(rupx_vectors_load(RUPX_VECTOR_DIR "/encoding.hex", check_varint, NULL), 25);
 }
 
 RUPX_TEST(test_fixed_ints_and_bounds) {

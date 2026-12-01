@@ -148,6 +148,31 @@ RUPX_TEST(test_bad_target_stops_there) {
     rupx_cs_close(&d);
 }
 
+/* SPEC.md §4.4 context rules on header 41: unknown parent, timestamp not after the median of the
+ * past, timestamp too far ahead of the node's clock. Each stops the batch there. */
+RUPX_TEST(test_header_context_rules) {
+    static uint8_t bad[N][RUPX_HEADER_LEN];
+    static const struct { int field, err; } cases[] = {
+        {4, RUPX_ERR_BAD_PREV}, {68, RUPX_ERR_TIME_TOO_OLD}, {69, RUPX_ERR_TIME_TOO_NEW}};
+    size_t k;
+    for (k = 0; k < sizeof cases / sizeof cases[0]; k++) {
+        rupx_chainstate d;
+        rupx_node_entry *last;
+        size_t kept;
+        char cmd[400];
+        snprintf(cmd, sizeof cmd, "rm -rf '%s'", dirs[4]); /* earlier tests left headers there */
+        if (system(cmd)) {}
+        memcpy(bad, headers, sizeof bad);
+        if (cases[k].field == 4) bad[40][4] ^= 0x01;                       /* prev_hash */
+        else if (cases[k].field == 68) memset(bad[40] + 68, 0, 8);         /* timestamp 0 */
+        else bad[40][68 + 5] = 0x7f;                                       /* timestamp ~2^62 */
+        open_cs(&d, 4, 4);
+        RUPX_CHECK_EQ_INT(accept_flat(&d, bad[0], N, &kept, &last), cases[k].err);
+        RUPX_CHECK_EQ_INT((long)kept, 40L);
+        rupx_cs_close(&d);
+    }
+}
+
 int main(void) {
     const char *tmp = getenv("TMPDIR") ? getenv("TMPDIR") : ".";
     uint8_t msg[32] = {0}, sig[64], sk[32];
@@ -164,6 +189,7 @@ int main(void) {
     if (getenv("RUPX_BENCH")) RUPX_RUN(test_throughput); /* a measurement, not a check: opt in */
     RUPX_RUN(test_bad_pow_stops_there);
     RUPX_RUN(test_bad_target_stops_there);
+    RUPX_RUN(test_header_context_rules);
     rupx_cs_close(&a);
     j = snprintf(cmd, sizeof cmd, "rm -rf");
     for (i = 0; i < 5; i++) j += snprintf(cmd + j, sizeof cmd - (size_t)j, " '%s'", dirs[i]);

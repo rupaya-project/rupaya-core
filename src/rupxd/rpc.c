@@ -437,7 +437,11 @@ static void dispatch(rupx_node *n, int argc, char **argv, sbuf *b) {
 int rupx_rpc_open(rupx_node *n, const char *path) {
     struct sockaddr_un a;
     int flags;
-    if (strlen(path) >= sizeof a.sun_path) return RUPX_ERR_BAD_CONFIG;
+    if (strlen(path) >= sizeof a.sun_path) {
+        fprintf(stderr, "rupxd: RPC socket path is %zu characters; this system allows %zu. Use a shorter -datadir.\n",
+                strlen(path), sizeof a.sun_path - 1);
+        return RUPX_ERR_BAD_CONFIG;
+    }
     snprintf(n->rpc_path, sizeof n->rpc_path, "%s", path);
     unlink(path);
     if ((n->rpc_fd = socket(AF_UNIX, SOCK_STREAM, 0)) < 0) return RUPX_ERR_IO;

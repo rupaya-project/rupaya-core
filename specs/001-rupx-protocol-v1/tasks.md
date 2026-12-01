@@ -301,10 +301,13 @@ change (constitution, Development Workflow & Quality Gates).
 
 ## Phase 10: Polish & Cross-Cutting Concerns
 
-- [ ] T125 Write `SPEC.md` §8 and implement version-bits soft-fork deployments `lib/rupx-core/versionbits.c` with tests `tests/unit/test_versionbits.c` (5,040-block windows, 90% threshold, timeout)
+- [X] T125 Write `SPEC.md` §8 and implement version-bits soft-fork deployments `lib/rupx-core/versionbits.c` with tests `tests/unit/test_versionbits.c` (5,040-block windows, 90% threshold, timeout)
+  - Done: §8 + Python reference + 13 vectors (`versionbits.hex`). v1 defines no deployments, so `rupxd` has no deployment table and miners keep version 1; the first soft fork adds its entry and a per-period state cache via `rupx_vb_next`.
 - [ ] T126 [P] Run fuzz campaigns ≥ 10⁹ inputs per parser with zero crashes and record results in `docs/fuzzing.md` (SC-009)
-- [ ] T127 [P] Audit `SPEC.md` against implementation: every rule has a vector, every vector is referenced, in `docs/spec-coverage.md`
-- [ ] T128 [P] Write constitution compliance review checklist `docs/review-checklist.md` and run it over the codebase (no admin keys, checkpoints, oracles, value-creating opcodes)
+- [X] T127 [P] Audit `SPEC.md` against implementation: every rule has a vector, every vector is referenced, in `docs/spec-coverage.md`
+  - Done: `tests/docs/check_spec_coverage.py` (CTest `spec_coverage`) + `docs/spec-coverage.md`. Found and fixed: 4 untested SPEC errors (TX_TOO_LARGE, BAD_PREV, TIME_TOO_OLD, TIME_TOO_NEW), 9 unpinned vector counts, `merkle_proof.hex` unnamed in SPEC.
+- [X] T128 [P] Write constitution compliance review checklist `docs/review-checklist.md` and run it over the codebase (no admin keys, checkpoints, oracles, value-creating opcodes)
+  - Done: `tests/docs/check_constitution.py` (CTest `constitution`, verified against planted violations). Phase 10 changes reviewed by the project owner; outside review of consensus code still needed before T132.
 - [ ] T129 Run all quickstart.md scenarios end to end and record results in `docs/validation-report.md`
 - [ ] T130 Run the SC-005 onboarding check with at least 5 first-time users and record timings in `docs/validation-report.md`
 - [ ] T131 Have at least one party outside the core team rebuild release binaries with `contrib/guix/` and publish matching hashes; record in `docs/reproducibility.md` (SC-007)
