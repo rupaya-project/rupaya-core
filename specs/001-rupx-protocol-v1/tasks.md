@@ -308,7 +308,8 @@ change (constitution, Development Workflow & Quality Gates).
   - Done: `tests/docs/check_spec_coverage.py` (CTest `spec_coverage`) + `docs/spec-coverage.md`. Found and fixed: 4 untested SPEC errors (TX_TOO_LARGE, BAD_PREV, TIME_TOO_OLD, TIME_TOO_NEW), 9 unpinned vector counts, `merkle_proof.hex` unnamed in SPEC.
 - [X] T128 [P] Write constitution compliance review checklist `docs/review-checklist.md` and run it over the codebase (no admin keys, checkpoints, oracles, value-creating opcodes)
   - Done: `tests/docs/check_constitution.py` (CTest `constitution`, verified against planted violations). Phase 10 changes reviewed by the project owner; outside review of consensus code still needed before T132.
-- [ ] T129 Run all quickstart.md scenarios end to end and record results in `docs/validation-report.md`
+- [X] T129 Run all quickstart.md scenarios end to end and record results in `docs/validation-report.md`
+  - Done: `tests/integration/run_quickstart.sh`; run 1 (3c1bdcf): 21 pass, 0 fail, 3 skipped (people, Pi, Guix). Quickstart commands corrected.
 - [ ] T130 Run the SC-005 onboarding check with at least 5 first-time users and record timings in `docs/validation-report.md`
 - [ ] T131 Have at least one party outside the core team rebuild release binaries with `contrib/guix/` and publish matching hashes; record in `docs/reproducibility.md` (SC-007)
 - [ ] T132 Launch public testnet ≥ 3 months with seeds in `contrib/seeds/testnet.txt` and operator guide `docs/testnet.md` (SC-010)

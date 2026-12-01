@@ -10,7 +10,7 @@ if [ $# -gt 0 ]; then HARNESSES=("$@"); else
 LLVM="${LLVM:-/usr/local/opt/llvm}"
 CC="${CC:-$LLVM/bin/clang}"; CXX="${CXX:-$LLVM/bin/clang++}"
 cmake --preset fuzz -DCMAKE_C_COMPILER="$CC" -DCMAKE_CXX_COMPILER="$CXX" >/dev/null
-cmake --build --preset fuzz -j"$W" >/dev/null
+cmake --build build-fuzz -j"$W" --target "${HARNESSES[@]}" >/dev/null  # unit tests do not link under -fsanitize=fuzzer
 ROOT="$PWD"; OUT="$ROOT/build-fuzz/campaign"
 echo "| Harness | Inputs run | Corpus | Coverage (features) | Time | Crashes |"
 echo "|---|---|---|---|---|---|"
