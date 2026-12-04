@@ -1,7 +1,7 @@
 # Bare-metal vector harness (T106, T110): one image per target, all of the device core and the
 # published vectors, linked -nostdlib with libc_min.c only. Run with tests/mcu/run_qemu.sh.
 include(${CMAKE_CURRENT_SOURCE_DIR}/vectors.cmake)
-set(common main.c checks.c libc_min.c ${RUPX_MCU_VECTORS_C})
+set(common main.c checks.c libc_min.c)
 
 if(RUPX_MCU_ARCH STREQUAL "arm")
   set(arch_src arm/start.c)
@@ -24,7 +24,11 @@ endif()
 
 foreach(img IN LISTS images)
   set(t rupx-mcu-${img})
-  add_executable(${t} ${common} ${arch_src})
+  set(vsrc ${RUPX_MCU_VECTORS_C})
+  if(img STREQUAL rp2040)
+    set(vsrc ${RUPX_MCU_VECTORS_RP2040_C})
+  endif()
+  add_executable(${t} ${common} ${vsrc} ${arch_src})
   set_target_properties(${t} PROPERTIES SUFFIX ".elf")
   target_include_directories(${t} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
   target_link_libraries(${t} PRIVATE rupx-core rupx-vm rupx-crypto secp256k1 rupx_warnings gcc)

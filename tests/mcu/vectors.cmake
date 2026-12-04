@@ -12,3 +12,13 @@ add_custom_command(OUTPUT ${RUPX_MCU_VECTORS_C}
   COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/mcu/embed_vectors.py ${RUPX_MCU_VECTORS_C} ${RUPX_MCU_VECTOR_FILES}
   DEPENDS ${CMAKE_SOURCE_DIR}/tests/mcu/embed_vectors.py ${RUPX_MCU_VECTOR_FILES}
   COMMENT "Embedding test vectors for the device harness")
+
+# The RP2040 image gets the same vectors minus SLH-DSA: its ~100 KB of signatures do not fit the
+# RP2040's 264 KB SRAM image, and SLH-DSA runs on the M0+ QEMU target (stm32f405 image) instead.
+set(RUPX_MCU_VECTOR_FILES_RP2040 ${RUPX_MCU_VECTOR_FILES})
+list(FILTER RUPX_MCU_VECTOR_FILES_RP2040 EXCLUDE REGEX "slhdsa\\.hex$")
+set(RUPX_MCU_VECTORS_RP2040_C ${CMAKE_CURRENT_BINARY_DIR}/vectors_embedded_rp2040.c)
+add_custom_command(OUTPUT ${RUPX_MCU_VECTORS_RP2040_C}
+  COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/mcu/embed_vectors.py ${RUPX_MCU_VECTORS_RP2040_C} ${RUPX_MCU_VECTOR_FILES_RP2040}
+  DEPENDS ${CMAKE_SOURCE_DIR}/tests/mcu/embed_vectors.py ${RUPX_MCU_VECTOR_FILES_RP2040}
+  COMMENT "Embedding test vectors for the RP2040 image (no SLH-DSA)")
