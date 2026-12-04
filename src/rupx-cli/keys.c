@@ -8,6 +8,7 @@
 #include "rupx/bech32m.h"
 #include "rupx/error.h"
 #include "rupx/silentpay.h"
+#include "rupx/tx.h"
 #include "secp256k1.h"
 #include "secp256k1_extrakeys.h"
 
@@ -136,6 +137,14 @@ int rupx_scriptaddr_encode(rupx_net net, const uint8_t script_hash[32], char *ou
     return encode_v(net, 2, script_hash, out, cap);
 }
 
+int rupx_pqaddr_encode(rupx_net net, const uint8_t pk[32], char *out, size_t cap) {
+    return encode_v(net, 3, pk, out, cap);
+}
+
+uint8_t rupx_dest_output_type(int kind) {
+    return kind == RUPX_DEST_KEY ? RUPX_PAY_KEY : kind == RUPX_DEST_PQ ? RUPX_PAY_PQ : RUPX_PAY_SCRIPT;
+}
+
 int rupx_dest_decode(rupx_net net, const char *addr, rupx_dest *d) {
     char hrp[16];
     uint8_t payload[80];
@@ -143,7 +152,7 @@ int rupx_dest_decode(rupx_net net, const char *addr, rupx_dest *d) {
     memset(d, 0, sizeof *d);
     if (rupx_address_decode(net, addr, d->B_scan, d->B_spend) == RUPX_OK) return RUPX_OK; /* version 0 */
     if (rupx_bech32m_decode(addr, RUPX_BECH32M_MAX_LEN, hrp, sizeof hrp, payload, sizeof payload, &len) ||
-        strcmp(hrp, HRP[net]) != 0 || len != 33 || (payload[0] != 1 && payload[0] != 2))
+        strcmp(hrp, HRP[net]) != 0 || len != 33 || (payload[0] < 1 || payload[0] > 3))
         return RUPX_ERR_BAD_ADDRESS;
     d->kind = payload[0];
     memcpy(d->payload, payload + 1, 32);

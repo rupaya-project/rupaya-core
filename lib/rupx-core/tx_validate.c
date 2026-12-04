@@ -5,6 +5,7 @@
 
 #include "rupx/error.h"
 #include "rupx/schnorr.h"
+#include "rupx/slhdsa.h"
 
 /* MTP(h − 1), treating heights below 0 as 0 (no spendable coin exists at height 0). */
 static uint64_t mtp_before(const rupx_utxo_view *view, uint32_t h) {
@@ -38,6 +39,12 @@ int rupx_tx_check_input(const rupx_tx *tx, size_t i, const rupx_txout *spent, co
         size_t sig_len;
         if (in->n_items != 1 || rupx_tx_witness_item(tx, i, 0, &sig, &sig_len) != RUPX_OK || sig_len != 64 ||
             rupx_schnorr_verify(sig, sighash, spent[i].payload) != RUPX_OK)
+            return RUPX_ERR_INVALID_SIG;
+    } else if (spent[i].type == RUPX_PAY_PQ) {
+        const uint8_t *sig;
+        size_t sig_len;
+        if (in->n_items != 1 || rupx_tx_witness_item(tx, i, 0, &sig, &sig_len) != RUPX_OK ||
+            sig_len != RUPX_SLHDSA_SIG_LEN || rupx_slhdsa_verify(spent[i].payload, sighash, 32, sig) != RUPX_OK)
             return RUPX_ERR_INVALID_SIG;
     } else {
         const uint8_t *script;
@@ -76,7 +83,8 @@ static int context_checks(const rupx_tx *tx, const rupx_utxo_view *view, uint32_
         if (!view->get_coin(view->ctx, tx->in[i].prev_txid, tx->in[i].prev_index, &coins[i]) ||
             (coins[i].is_coinbase && coins[i].height == 0)) /* genesis outputs are never spendable */
             return RUPX_ERR_MISSING_INPUT;
-        if (coins[i].type != RUPX_PAY_KEY && coins[i].type != RUPX_PAY_SCRIPT) return RUPX_ERR_OUTPUT_TYPE;
+        if (coins[i].type != RUPX_PAY_KEY && coins[i].type != RUPX_PAY_SCRIPT && coins[i].type != RUPX_PAY_PQ)
+            return RUPX_ERR_OUTPUT_TYPE;
     }
 
     /* 3. Coinbase maturity. */

@@ -190,7 +190,7 @@ static int parse_out(rupx_net net, const char *arg, rupx_pst_out *o, int *is_res
                         "ask the recipient for their key address (rupx-cli wallet keyaddress)\n");
         return RUPX_ERR_BAD_ADDRESS;
     }
-    o->type = d.kind == RUPX_DEST_KEY ? RUPX_PAY_KEY : RUPX_PAY_SCRIPT;
+    o->type = rupx_dest_output_type(d.kind);
     memcpy(o->payload, d.payload, 32);
     *is_rest = strcmp(colon + 1, "rest") == 0;
     o->amount = 0;
@@ -244,6 +244,7 @@ static void show_pst(rupx_net net, const rupx_pst *p, const char *path) {
         char addr[RUPX_ADDRESS_MAX];
         int back = out[i].type == RUPX_PAY_SCRIPT && memcmp(out[i].payload, p->in[0].payload, 32) == 0;
         if (out[i].type == RUPX_PAY_KEY) rupx_keyaddr_encode(net, out[i].payload, addr, sizeof addr);
+        else if (out[i].type == RUPX_PAY_PQ) rupx_pqaddr_encode(net, out[i].payload, addr, sizeof addr);
         else rupx_scriptaddr_encode(net, out[i].payload, addr, sizeof addr);
         printf("%s{\"address\":\"%s\",%s", i ? "," : "", addr, back ? "\"back_to_arrangement\":true," : "");
         rupx_cli_print_rupx("amount", out[i].amount, "}");

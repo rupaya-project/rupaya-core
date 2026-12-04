@@ -42,8 +42,8 @@ static int check_tx(const rupx_vector *v, void *ctx) {
 
 RUPX_TEST(test_tx_vectors) {
     int n = 0;
-    RUPX_CHECK_EQ_INT(rupx_vectors_load(RUPX_VECTOR_DIR "/tx.hex", check_tx, &n), 26);
-    RUPX_CHECK_EQ_INT(n, 26);
+    RUPX_CHECK_EQ_INT(rupx_vectors_load(RUPX_VECTOR_DIR "/tx.hex", check_tx, &n), 27);
+    RUPX_CHECK_EQ_INT(n, 27);
 }
 
 /* A signature change moves the wtxid but never the txid (no malleability, FR-015). */

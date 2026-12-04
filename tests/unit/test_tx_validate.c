@@ -105,8 +105,8 @@ static int check(const rupx_vector *v, void *p) {
 
 RUPX_TEST(test_tx_validate_vectors) {
     int n = 0;
-    RUPX_CHECK_EQ_INT(rupx_vectors_load(RUPX_VECTOR_DIR "/tx_validate.hex", check, &n), 29);
-    RUPX_CHECK_EQ_INT(n, 29);
+    RUPX_CHECK_EQ_INT(rupx_vectors_load(RUPX_VECTOR_DIR "/tx_validate.hex", check, &n), 39);
+    RUPX_CHECK_EQ_INT(n, 39);
 }
 
 int main(void) {

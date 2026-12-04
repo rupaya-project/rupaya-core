@@ -125,8 +125,20 @@ static int check_addr(const rupx_vector *v, void *p) {
     rupx_dest d;
     uint8_t script[RUPX_TPL_MAX_SCRIPT], h[32];
     char ka[RUPX_ADDRESS_MAX], sa[RUPX_ADDRESS_MAX];
-    size_t kl = strlen((const char *)v->expected + 64), slen;
+    size_t kl, slen;
     int *n = p;
+    if (strcmp(v->name, "pq_key") == 0) { /* §7.4 version 3: input = SLH-DSA key, expected = key || address */
+        char pa[RUPX_ADDRESS_MAX];
+        RUPX_CHECK_EQ_INT(rupx_pqaddr_encode(RUPX_NET_REGTEST, v->input, pa, sizeof pa), RUPX_OK);
+        RUPX_CHECK(strlen(pa) == v->expected_len - 32 && memcmp(pa, v->expected + 32, strlen(pa)) == 0);
+        RUPX_CHECK(rupx_dest_decode(RUPX_NET_REGTEST, pa, &d) == RUPX_OK && d.kind == RUPX_DEST_PQ &&
+                   memcmp(d.payload, v->input, 32) == 0);
+        RUPX_CHECK(rupx_dest_decode(RUPX_NET_TESTNET, pa, &d) == RUPX_ERR_BAD_ADDRESS);
+        RUPX_CHECK_EQ_INT(rupx_dest_output_type(RUPX_DEST_PQ), RUPX_PAY_PQ);
+        (*n)++;
+        return 0;
+    }
+    kl = strlen((const char *)v->expected + 64);
     RUPX_CHECK_EQ_INT(rupx_keys_from_entropy(v->input, &k), RUPX_OK);
     RUPX_CHECK_EQ_BYTES(k.arrange, v->expected, 32);
     RUPX_CHECK_EQ_BYTES(k.arrange_x, v->expected + 32, 32);
@@ -153,8 +165,8 @@ static int check_addr(const rupx_vector *v, void *p) {
 
 RUPX_TEST(test_addresses) {
     int n = 0;
-    RUPX_CHECK_EQ_INT(rupx_vectors_load(RUPX_VECTOR_DIR "/wallet_addrs.hex", check_addr, &n), 2);
-    RUPX_CHECK_EQ_INT(n, 2);
+    RUPX_CHECK_EQ_INT(rupx_vectors_load(RUPX_VECTOR_DIR "/wallet_addrs.hex", check_addr, &n), 3);
+    RUPX_CHECK_EQ_INT(n, 3);
 }
 
 RUPX_TEST(test_parse_rejects) {

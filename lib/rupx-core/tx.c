@@ -20,6 +20,7 @@ int rupx_read_txout(rupx_reader *r, rupx_txout *out) {
     switch (type) {
     case RUPX_PAY_KEY:
     case RUPX_PAY_SCRIPT:
+    case RUPX_PAY_PQ:
         if (rupx_reader_remaining(r) < 32) return r->err = RUPX_ERR_TRUNCATED;
         out->payload = r->data + r->pos;
         out->payload_len = 32;

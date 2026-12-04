@@ -93,6 +93,7 @@ def tx_vectors():
     t2 = base_tx(); t2["witnesses"] = [[bytes([0xAB]) * 64]]
     ok("same_tx_other_signature", t2)  # same txid, different wtxid
     ok("null_data", dict(base_tx(), outputs=[(0, R.NULL_DATA, b"rupaya"), (5, R.PAY_KEY, h(4))]))
+    ok("pay_pq", dict(base_tx(), outputs=[(1_000_000, R.PAY_PQ, h(10)), (2_500, R.PAY_KEY, h(3))]))
     ok("null_data_80", dict(base_tx(), outputs=[(0, R.NULL_DATA, bytes(80))]))
     ok("max_amount", dict(base_tx(), outputs=[(R.MAX_SUPPLY, R.PAY_KEY, h(5))]))
     ok("multi_input", dict(base_tx(), inputs=[(h(6), 1, 10), (h(7), 300, 0x400010)],
@@ -109,7 +110,7 @@ def tx_vectors():
     bad("amount_over_supply", R.ser_full(dict(base_tx(), outputs=[(R.MAX_SUPPLY + 1, R.PAY_KEY, h(5))])))
     bad("null_data_nonzero", R.ser_full(dict(base_tx(), outputs=[(1, R.NULL_DATA, b"x")])))
     bad("null_data_81", R.ser_full(dict(base_tx(), outputs=[(0, R.NULL_DATA, bytes(81))])))
-    bad("unknown_output_type", R.ser_full(dict(base_tx(), outputs=[(1, 3, h(5))])))
+    bad("unknown_output_type", R.ser_full(dict(base_tx(), outputs=[(1, 4, h(5))])))
     bad("prev_index_range", R.ser_full(dict(base_tx(), inputs=[(h(1), 2**32, 0)])))
     bad("sequence_range", R.ser_full(dict(base_tx(), inputs=[(h(1), 0, 2**32)])))
     bad("nonminimal_version", b"\x81\x00" + raw[1:])
@@ -411,6 +412,33 @@ def tx_validate_vectors():
     genesis_coin = (1_000_000, R.PAY_KEY, pk_a, 0, 1)
     vec("spend_genesis_coinbase", build(inp1, [genesis_coin], out, signers=[sk_a]), [genesis_coin], 10**6, "ERR:MISSING_INPUT")
     vec("coinbase_rejected", dict(base_tx(), inputs=[(R.ZERO32, 5, 0)], witnesses=[[]]), [None], 200, "ERR:COINBASE_FORM")
+    pq_pk, pq_sk = R.slh_keygen(R.sha256(b"rupx pq coin")[:32] + R.sha256(b"rupx pq seed")[:16])
+    pq_pk2, _ = R.slh_keygen(R.sha256(b"rupx pq other")[:32] + R.sha256(b"rupx pq seed2")[:16])
+    coin_q = (2_000_000, R.PAY_PQ, pq_pk, 100, 0)
+
+    def pq_tx(coin, outs, sig_mut=None, items=None):
+        tx = build(inp1, [coin], outs)
+        if items is not None:
+            tx["witnesses"] = [items]
+            return tx
+        spent = [(coin[0], coin[1], coin[2])]
+        sig = R.slh_sign(pq_sk, R.sighash(tx, spent, 0))
+        tx["witnesses"] = [[sig_mut(sig) if sig_mut else sig]]
+        return tx
+
+    flip = lambda s, i: s[:i] + bytes([s[i] ^ 1]) + s[i + 1:]
+    out_q = [(1_990_000, R.PAY_PQ, pq_pk2)]
+    vec("pay_pq_ok", pq_tx(coin_q, out_q), [coin_q], 200, "OK")
+    vec("pay_pq_to_key_ok", pq_tx(coin_q, [(1_990_000, R.PAY_KEY, h(41))]), [coin_q], 200, "OK")
+    vec("pay_pq_wrong_key", pq_tx((2_000_000, R.PAY_PQ, pq_pk2, 100, 0), out_q), [(2_000_000, R.PAY_PQ, pq_pk2, 100, 0)], 200, "ERR:INVALID_SIG")
+    vec("pay_pq_bit_flip", pq_tx(coin_q, out_q, lambda s: flip(s, 4000)), [coin_q], 200, "ERR:INVALID_SIG")
+    vec("pay_pq_short_sig", pq_tx(coin_q, out_q, lambda s: s[:-1]), [coin_q], 200, "ERR:INVALID_SIG")
+    vec("pay_pq_long_sig", pq_tx(coin_q, out_q, lambda s: s + b"\x00"), [coin_q], 200, "ERR:INVALID_SIG")
+    vec("pay_pq_schnorr_sig", pq_tx(coin_q, out_q, items=[bytes(64)]), [coin_q], 200, "ERR:INVALID_SIG")
+    vec("pay_pq_two_items", pq_tx(coin_q, out_q, items=[bytes(R.SLH_SIG_LEN), b""]), [coin_q], 200, "ERR:INVALID_SIG")
+    vec("pay_pq_empty_witness", pq_tx(coin_q, out_q, items=[]), [coin_q], 200, "ERR:INVALID_SIG")
+    cb_q = (2_000_000, R.PAY_PQ, pq_pk, 100, 1)
+    vec("pay_pq_coinbase_mature", pq_tx(cb_q, out_q), [cb_q], 280, "OK")
     return lines
 
 
@@ -495,7 +523,7 @@ def wallet_addr_vectors(directory):
     """§7.4: the arrangement key (m/352'/7865'/0'/3'/0) and version 1 / 2 addresses."""
     words = R.bip39_wordlist(os.path.join(directory, "..", "..", "vendor", "trezor-crypto", "bip39_english.c"))
     lines = ["# wallet addresses: name | entropy[32] | arrange_sk[32] arrange_x[32] || key address utf-8 || 00 || "
-             "script address utf-8 for the joint 1-of-1 script of arrange_x"]
+             "script address utf-8 for the joint 1-of-1 script of arrange_x; pq_key: SLH-DSA key[32] | key[32] || version 3 address utf-8"]
     for i, ent in enumerate([bytes(32), h(6000)]):
         seed = R.bip39_seed(R.bip39_mnemonic(ent, words))
         sk = R.derive(seed, R.PATH_ARRANGE)
@@ -503,6 +531,8 @@ def wallet_addr_vectors(directory):
         ka = R.key_address("regtest", x)
         sa = R.script_address("regtest", R.tpl_joint(1, [x]))
         lines.append(f"arrange_{i} | {ent.hex()} | {(sk + x).hex()}{ka.encode().hex()}00{sa.encode().hex()}")
+    pq_pk, _ = R.slh_keygen(R.sha256(b"rupx pq coin")[:32] + R.sha256(b"rupx pq seed")[:16])
+    lines.append(f"pq_key | {pq_pk.hex()} | {pq_pk.hex()}{R.pq_address('regtest', pq_pk).encode().hex()}")
     return lines
 
 

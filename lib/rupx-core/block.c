@@ -138,7 +138,7 @@ static int tx_extent(const uint8_t *buf, size_t len, size_t start, size_t *end) 
     if (n_out > RUPX_MAX_TX_IO) return RUPX_ERR_TOO_MANY;
     for (i = 0; i < n_out; i++) {
         if ((err = rupx_read_varint(&r, &v)) || (err = rupx_read_u8(&r, &type))) return err;
-        if (type == RUPX_PAY_KEY || type == RUPX_PAY_SCRIPT) {
+        if (type == RUPX_PAY_KEY || type == RUPX_PAY_SCRIPT || type == RUPX_PAY_PQ) {
             if (rupx_reader_remaining(&r) < 32) return RUPX_ERR_TRUNCATED;
             r.pos += 32;
         } else if (type == RUPX_NULL_DATA) {

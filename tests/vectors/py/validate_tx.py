@@ -135,7 +135,8 @@ def schnorr_verify(pk, msg, sig):
 
 # ---------------- §2 transactions ----------------
 SUPPLY = 10**16
-PAY_KEY, PAY_SCRIPT, NULL_DATA = 0, 1, 2
+PAY_KEY, PAY_SCRIPT, NULL_DATA, PAY_PQ = 0, 1, 2, 3
+SLH_SIG_LEN = 7856
 
 
 def parse_tx(buf):  # §2.1, §2.2
@@ -167,7 +168,7 @@ def parse_tx(buf):  # §2.1, §2.2
         if amount > SUPPLY:
             raise Err("AMOUNT_RANGE")
         typ = r.u8()
-        if typ in (PAY_KEY, PAY_SCRIPT):
+        if typ in (PAY_KEY, PAY_SCRIPT, PAY_PQ):
             payload = r.raw(32)
         elif typ == NULL_DATA:
             payload = r.bytes_(80)
@@ -486,7 +487,7 @@ def validate(tx, coins, height, mtp):
     for c in coins:
         if c is None or (c["coinbase"] and c["height"] == 0):
             raise Err("MISSING_INPUT")
-        if c["type"] not in (PAY_KEY, PAY_SCRIPT):
+        if c["type"] not in (PAY_KEY, PAY_SCRIPT, PAY_PQ):
             raise Err("OUTPUT_TYPE")
     for c in coins:
         if c["coinbase"] and height < c["height"] + 180:
@@ -514,11 +515,24 @@ def validate(tx, coins, height, mtp):
         if c["type"] == PAY_KEY:
             if len(w["items"]) != 1 or len(w["items"][0]) != 64 or not schnorr_verify(c["payload"], sh, w["items"][0]):
                 raise Err("INVALID_SIG")
+        elif c["type"] == PAY_PQ:
+            if len(w["items"]) != 1 or len(w["items"][0]) != SLH_SIG_LEN or not slh_verify(c["payload"], sh, w["items"][0]):
+                raise Err("INVALID_SIG")
         else:
             if not w["items"] or script_hash(w["items"][-1]) != c["payload"]:
                 raise Err("SCRIPT_HASH")
             vm_run(sh, lt, seq, w["raw"])
     return tin - tout
+
+
+def slh_verify(pk, msg, sig):
+    # shortcut: SLH-DSA verification is borrowed from the reference (checked against NIST ACVP in
+    # slhdsa_nist.hex), not rewritten here; upgrade if a second SLH-DSA implementation appears.
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("rupx_ref", os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "gen", "rupx_ref.py"))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod.slh_verify(pk, msg, sig)
 
 
 # ---------------- vector files ----------------

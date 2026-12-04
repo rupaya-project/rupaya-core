@@ -124,7 +124,7 @@ int rupx_wallet_send(rupx_wallet *w, const rupx_recipient *to, size_t n_to, uint
         uint32_t k = 0;
         if (outs[i].dest.kind != RUPX_DEST_SP) { /* §7.4: a plain key or an arrangement script */
             rupx_write_varint(&wr, outs[i].amount);
-            rupx_write_u8(&wr, outs[i].dest.kind == RUPX_DEST_KEY ? RUPX_PAY_KEY : RUPX_PAY_SCRIPT);
+            rupx_write_u8(&wr, rupx_dest_output_type(outs[i].dest.kind));
             rupx_write_raw(&wr, outs[i].dest.payload, 32);
             continue;
         }

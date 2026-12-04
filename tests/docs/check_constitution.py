@@ -83,7 +83,7 @@ for p in files("lib/rupx-core/CMakeLists.txt", "lib/rupx-vm/CMakeLists.txt"):
 for p in CONSENSUS:
     for line in read(p).splitlines():
         m = re.match(r'\s*#\s*include\s*"([^"]+)"', line)
-        if m and not re.match(r"rupx/(encoding|hash|schnorr|u256|error|tx|block|consensus|chain|vm|num|"
+        if m and not re.match(r"rupx/(encoding|hash|schnorr|slhdsa|u256|error|tx|block|consensus|chain|vm|num|"
                               r"opcodes|sighash|tx_validate|utxo_view|versionbits|merkle|limits)\.h$|^[\w]+\.h$",
                               m.group(1)):
             problems.append(f"B2 {rel(p)}: includes {m.group(1)}")

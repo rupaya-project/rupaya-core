@@ -17,7 +17,7 @@
 #define RUPX_MAX_NULL_DATA 80
 #define RUPX_MAX_COINBASE_EXTRA 100
 
-enum { RUPX_PAY_KEY = 0x00, RUPX_PAY_SCRIPT = 0x01, RUPX_NULL_DATA = 0x02 };
+enum { RUPX_PAY_KEY = 0x00, RUPX_PAY_SCRIPT = 0x01, RUPX_NULL_DATA = 0x02, RUPX_PAY_PQ = 0x03 };
 
 typedef struct {
     const uint8_t *prev_txid; /* 32 bytes */
@@ -32,7 +32,7 @@ typedef struct {
     uint64_t amount;
     uint8_t type;
     const uint8_t *payload;
-    size_t payload_len;       /* 32 for PAY_KEY / PAY_SCRIPT, 0..80 for NULL_DATA */
+    size_t payload_len;       /* 32 for PAY_KEY / PAY_SCRIPT / PAY_PQ, 0..80 for NULL_DATA */
 } rupx_txout;
 
 typedef struct {

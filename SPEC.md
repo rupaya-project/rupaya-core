@@ -93,6 +93,7 @@ Parse rules (each violation names its error):
   - `0x01` `PAY_SCRIPT`: payload = 32 raw bytes, `H_"RUPX/script"(script)`.
   - `0x02` `NULL_DATA`: payload = `bytes`, length ≤ 80 (`TOO_LONG`); `amount` MUST be 0
     (`NULL_DATA_AMOUNT`). Provably unspendable.
+  - `0x03` `PAY_PQ`: payload = 32 raw bytes, an SLH-DSA-SHA2-128s public key (§1.5).
   - any other type → `OUTPUT_TYPE`. (New output types require a hard fork.)
 - Witness: `n_items` ≤ 100 (`TOO_MANY`); each item length ≤ 10,000 (`TOO_LONG`).
 - `version` and `locktime` are any varint. All versions follow the rules in this document.
@@ -139,7 +140,7 @@ sighash_i = H_"RUPX/sig"( 0x00                                  sighash type ALL
                           || varint(i) )
 ```
 
-Only `SIGHASH_ALL` exists in v1: a signature is exactly 64 bytes; any other length is
+Only `SIGHASH_ALL` exists in v1: a Schnorr signature is exactly 64 bytes and an SLH-DSA signature exactly 7,856 bytes; any other length is
 `INVALID_SIG`. (Implementation note, not a rule: everything before `varint(i)` is identical for
 every input, so hash it once per transaction and finish per input. Hashing it afresh for each
 input makes validation quadratic: a 1 MB transaction with 2,500 inputs would hash about 2.8 GB.) Committing to every spent amount lets an offline signer or hardware wallet
@@ -149,6 +150,8 @@ verify the fee without the chain.
 
 - `PAY_KEY`: the witness MUST be exactly one item, a 64-byte BIP340 signature valid for the
   output's key and `sighash_i`.
+- `PAY_PQ`: the witness MUST be exactly one item, a 7,856-byte SLH-DSA signature (§1.5) valid
+  for the output's key over the 32-byte `sighash_i`.
 - `PAY_SCRIPT`: the last witness item is the script; `H_"RUPX/script"(script)` MUST equal the
   payload (`SCRIPT_HASH`); the script runs on the other items per §3.
 - `NULL_DATA`: never spendable.
@@ -633,15 +636,15 @@ one and `NUMEQUAL` requires exactly k.
 
 Version 0 is the silent-payment address (§9.1). Version 1 pays a key and version 2 an
 arrangement: bech32m(hrp, `0x01 || x-only key[32]`) → `PAY_KEY`, and bech32m(hrp,
-`0x02 || H_"RUPX/script"(script)`) → `PAY_SCRIPT`, with the §9.1 hrps. A version 1 key MUST be a
+`0x02 || H_"RUPX/script"(script)`) → `PAY_SCRIPT`, with the §9.1 hrps. Version 3 pays a post-quantum key: bech32m(hrp, `0x03 || SLH-DSA key[32]`) → `PAY_PQ`. A version 1 key MUST be a
 valid x-only key.
 
-A transaction that spends only `PAY_SCRIPT` outputs has no key input, so it cannot pay a
-silent-payment address (§9.2): payments out of arrangements go to version 1 or 2 addresses.
+A transaction that spends only `PAY_SCRIPT` and `PAY_PQ` outputs has no key input, so it cannot pay a
+silent-payment address (§9.2): payments out of arrangements go to version 1, 2 or 3 addresses.
 
 Vectors: `tests/vectors/scripts_arrangements.hex` (every path of every template through the VM,
-in the §3 script-vector format), `tests/vectors/wallet_addrs.hex` (arrangement key, version 1
-and 2 addresses)
+in the §3 script-vector format), `tests/vectors/wallet_addrs.hex` (arrangement key, version 1,
+2 and 3 addresses)
 
 ## §8 Upgrades
 

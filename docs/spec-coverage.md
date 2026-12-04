@@ -69,10 +69,10 @@ plus `tests/vectors/py/validate_tx.py`, a spec-only transaction validator (T115)
 | `slhdsa.hex` | 14 | §1.5 | `tests/unit/test_slhdsa.c` |
 | `slhdsa_nist.hex` | 14 | §1.5 | `tests/unit/test_slhdsa.c` |
 | `subsidy.hex` | 20 | §5.6 | `tests/unit/test_subsidy.c` |
-| `tx.hex` | 26 | §2.8 | `tests/unit/test_tx.c` |
-| `tx_validate.hex` | 29 | §2.8 | `tests/unit/test_tx_validate.c` |
+| `tx.hex` | 27 | §2.8 | `tests/unit/test_tx.c` |
+| `tx_validate.hex` | 39 | §2.8 | `tests/unit/test_tx_validate.c` |
 | `versionbits.hex` | 13 | §8 | `tests/unit/test_versionbits.c` |
-| `wallet_addrs.hex` | 2 | §7.4 | `tests/unit/test_templates.c` |
+| `wallet_addrs.hex` | 3 | §7.4 | `tests/unit/test_templates.c` |
 | `wallet_keys.hex` | 4 | §9.4 | `tests/unit/test_mnemonic.c` |
 
 ### Error names
@@ -85,7 +85,7 @@ Every rejection SPEC.md names, with how many vectors expect it and which unit te
 | `NONMINIMAL` | §None | 6 | — |
 | `OVERFLOW` | §1.2 | 3 | — |
 | `TOO_LONG` | §2.1 | 3 | `test_encoding.c`, `test_sms_codec.c` |
-| `INVALID_SIG` | §2.6 | 31 | `test_block_sigs.c`, `test_schnorr.c`, `test_slhdsa.c`, `test_templates.c` |
+| `INVALID_SIG` | §2.6 | 38 | `test_block_sigs.c`, `test_schnorr.c`, `test_slhdsa.c`, `test_templates.c` |
 | `TRAILING_DATA` | §2.1 | 2 | — |
 | `TX_TOO_LARGE` | §2.1 | — | `test_tx.c` |
 | `NO_INPUTS` | §2.1 | 1 | — |

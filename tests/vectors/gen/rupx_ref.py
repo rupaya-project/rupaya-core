@@ -66,7 +66,7 @@ MAX_IO = 2500
 MAX_TX_SIZE = 1_000_000
 MAX_WITNESS_ITEMS = 100
 MAX_WITNESS_ITEM = 10_000
-PAY_KEY, PAY_SCRIPT, NULL_DATA = 0, 1, 2
+PAY_KEY, PAY_SCRIPT, NULL_DATA, PAY_PQ = 0, 1, 2, 3
 ZERO32 = bytes(32)
 
 
@@ -150,7 +150,7 @@ def parse_tx(buf):
         if amount > MAX_SUPPLY:
             raise Invalid("AMOUNT_RANGE")
         typ = r.u8()
-        if typ in (PAY_KEY, PAY_SCRIPT):
+        if typ in (PAY_KEY, PAY_SCRIPT, PAY_PQ):
             payload = r.raw(32)
         elif typ == NULL_DATA:
             payload = r.bytes_(80)
@@ -631,6 +631,9 @@ def validate_tx(tx, coins, height, mtp):
         if c[1] == PAY_KEY:
             if len(items) != 1 or len(items[0]) != 64 or not schnorr_verify(sh, c[2], items[0]):
                 raise Invalid("INVALID_SIG")
+        elif c[1] == PAY_PQ:
+            if len(items) != 1 or len(items[0]) != SLH_SIG_LEN or not slh_verify(c[2], sh, items[0]):
+                raise Invalid("INVALID_SIG")
         else:
             if not items or script_hash(items[-1]) != c[2]:
                 raise Invalid("SCRIPT_HASH")
@@ -766,7 +769,7 @@ def _tx_end(buf, start):
     for _ in range(n_out):
         r.varint()
         typ = r.u8()
-        if typ in (PAY_KEY, PAY_SCRIPT):
+        if typ in (PAY_KEY, PAY_SCRIPT, PAY_PQ):
             r.raw(32)
         elif typ == NULL_DATA:
             r.bytes_(80)
@@ -1106,6 +1109,10 @@ def tpl_multi_items(keys, sigs):
 # §7.4 key (version 1) and script (version 2) addresses
 def key_address(net, xonly):
     return bech32m_encode(HRP[net], convertbits(b"\x01" + xonly, 8, 5))
+
+
+def pq_address(net, pk):
+    return bech32m_encode(HRP[net], convertbits(b"\x03" + pk, 8, 5))
 
 
 def script_address(net, script):
