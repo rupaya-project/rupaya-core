@@ -4,7 +4,7 @@
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 set(_vdir ${CMAKE_SOURCE_DIR}/tests/vectors)
 set(RUPX_MCU_VECTOR_FILES
-  ${_vdir}/hash.hex ${_vdir}/merkle_proof.hex ${_vdir}/bip340.hex ${_vdir}/tx.hex ${_vdir}/sighash.hex ${_vdir}/tx_validate.hex
+  ${_vdir}/hash.hex ${_vdir}/merkle_proof.hex ${_vdir}/bip340.hex ${_vdir}/slhdsa.hex ${_vdir}/tx.hex ${_vdir}/sighash.hex ${_vdir}/tx_validate.hex
   ${_vdir}/script_push.hex ${_vdir}/script_flow.hex ${_vdir}/script_stack.hex ${_vdir}/script_compare.hex
   ${_vdir}/script_arith.hex ${_vdir}/script_crypto.hex ${_vdir}/script_time.hex ${_vdir}/scripts_arrangements.hex)
 set(RUPX_MCU_VECTORS_C ${CMAKE_CURRENT_BINARY_DIR}/vectors_embedded.c)

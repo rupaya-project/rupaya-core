@@ -120,7 +120,7 @@ if "spend_genesis_coinbase" not in read(os.path.join(root, "tests/vectors/tx_val
     problems.append("D2 tests/vectors/tx_validate.hex has no spend_genesis_coinbase vector")
 
 # E1 (Principle V): every parser of untrusted bytes has a fuzz harness.
-for h in ["fuzz_tx", "fuzz_block", "fuzz_script", "fuzz_envelope", "fuzz_auxpow", "fuzz_pst", "fuzz_address"]:
+for h in ["fuzz_tx", "fuzz_block", "fuzz_script", "fuzz_envelope", "fuzz_auxpow", "fuzz_pst", "fuzz_address", "fuzz_slhdsa"]:
     if not os.path.exists(os.path.join(root, "tests/fuzz", h + ".c")):
         problems.append(f"E1 tests/fuzz/{h}.c is missing")
 if not os.path.exists(ci) or "fuzz" not in read(ci) or "mcu" not in read(ci) or "sanitize" not in read(

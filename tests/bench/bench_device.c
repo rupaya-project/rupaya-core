@@ -17,6 +17,7 @@
 #include "rupx/hash.h"
 #include "rupx/pow.h"
 #include "rupx/schnorr.h"
+#include "rupx/slhdsa.h"
 
 #define SYNC_BLOCKS 262800.0
 #define SEED_EPOCH 2048.0
@@ -34,6 +35,7 @@ int main(int argc, char **argv) {
     uint8_t sk[32], pk[32], msg[32], sig[64], key[32] = {1}, hdr[88] = {0}, out[32];
     static uint8_t mb[1 << 20];
     double t, verify_s, sha_mb_s, pow1_s, powN_s, cache_s, block_s, sync_s;
+    double slh_keygen_ms, slh_sign_ms, slh_verify_ms;
     int i, n;
     rupx_pow_miner *m;
     memset(sk, 7, 32);
@@ -43,6 +45,17 @@ int main(int argc, char **argv) {
         for (i = 0; i < 100; i++)
             if (rupx_schnorr_verify(sig, msg, pk) != 0) return 1;
     verify_s = n / (now() - t);
+    { /* SLH-DSA-SHA2-128s (§1.5): fixed seed and message; keygen and sign once, verify 20 times */
+        static uint8_t ssig[RUPX_SLHDSA_SIG_LEN];
+        uint8_t seed[48], spk[RUPX_SLHDSA_PK_LEN], ssk[RUPX_SLHDSA_SK_LEN];
+        memset(seed, 5, sizeof seed);
+        t = now(), rupx_slhdsa_keygen(seed, spk, ssk), slh_keygen_ms = (now() - t) * 1e3;
+        t = now(), rupx_slhdsa_sign(ssk, msg, sizeof msg, ssig), slh_sign_ms = (now() - t) * 1e3;
+        t = now();
+        for (i = 0; i < 20; i++)
+            if (rupx_slhdsa_verify(spk, msg, sizeof msg, ssig) != 0) return 1;
+        slh_verify_ms = (now() - t) * 1e3 / 20;
+    }
     for (t = now(), n = 0; now() - t < 1.0; n++) rupx_sha256d(mb, sizeof mb, out);
     sha_mb_s = n / (now() - t);
     rupx_pow_hash(key, 32, hdr, 88, out); /* builds the light-mode cache once */
@@ -69,8 +82,8 @@ int main(int argc, char **argv) {
              SYNC_BLOCKS * fill * ((1e6 / MIN_TX_BYTES) / (verify_s * threads) + 3.0 / sha_mb_s);
     printf("{\"threads\":%u,\"schnorr_verify_per_s\":%.0f,\"sha256d_mb_per_s\":%.1f,\"randomx_light_per_s_1\":%.1f,"
            "\"randomx_light_per_s_all\":%.1f,\"randomx_cache_build_s\":%.2f,\"block_fill\":%.2f,"
-           "\"sc006_worst_block_s\":%.2f,\"sc006_worst_block_1thread_s\":%.2f,\"sc006_pass\":%s,\"sc011_sync_hours\":%.1f,\"sc011_pass\":%s}\n",
-           threads, verify_s, sha_mb_s, pow1_s, powN_s, cache_s, fill, block_s,
+           "\"slhdsa_keygen_ms\":%.1f,\"slhdsa_sign_ms\":%.1f,\"slhdsa_verify_ms\":%.2f,\"sc006_worst_block_s\":%.2f,\"sc006_worst_block_1thread_s\":%.2f,\"sc006_pass\":%s,\"sc011_sync_hours\":%.1f,\"sc011_pass\":%s}\n",
+           threads, verify_s, sha_mb_s, pow1_s, powN_s, cache_s, fill, slh_keygen_ms, slh_sign_ms, slh_verify_ms, block_s,
            (1e6 / MIN_TX_BYTES) / verify_s + 1.0 / pow1_s + 3.0 / sha_mb_s, block_s < 2.0 ? "true" : "false",
            sync_s / 3600, sync_s < 86400 ? "true" : "false");
     return 0;

@@ -8,6 +8,7 @@
 #include "rupx/error.h"
 #include "rupx/hash.h"
 #include "rupx/schnorr.h"
+#include "rupx/slhdsa.h"
 #include "rupx/tx.h"
 #include "rupx/tx_validate.h"
 #include "rupx/vm.h"
@@ -87,6 +88,19 @@ static void check_bip340(const char *s, const rupx_mcu_vector *v) {
     if (nl > 5 && strcmp(v->name + nl - 5, "_sign") == 0) return; /* signing is not in the device core */
     if (v->input_len != 128) { report(s, v, "framing"); checked++; return; }
     expect_err(s, v, rupx_schnorr_verify(v->input + 64, v->input + 32, v->input));
+    checked++;
+}
+
+/* Verify vectors only: keygen and sign take minutes on a device (and sign needs more RAM). */
+static void check_slhdsa(const char *s, const rupx_mcu_vector *v) {
+    rupx_reader r;
+    const uint8_t *msg;
+    size_t len = 0;
+    if (strncmp(v->name, "slh_verify", 10) != 0) return;
+    rupx_reader_init(&r, v->input + RUPX_SLHDSA_PK_LEN, v->input_len - RUPX_SLHDSA_PK_LEN);
+    rupx_read_bytes(&r, v->input_len, &msg, &len); /* varint(len) msg */
+    if (r.err || rupx_reader_remaining(&r) != RUPX_SLHDSA_SIG_LEN) { report(s, v, "framing"); checked++; return; }
+    expect_err(s, v, rupx_slhdsa_verify(v->input, msg, len, r.data + r.pos));
     checked++;
 }
 
@@ -239,6 +253,7 @@ unsigned rupx_mcu_run(void (*puts_fn)(const char *line)) {
         void (*fn)(const char *, const rupx_mcu_vector *) =
             strcmp(su->name, "hash") == 0          ? check_hash
             : strcmp(su->name, "bip340") == 0      ? check_bip340
+            : strcmp(su->name, "slhdsa") == 0      ? check_slhdsa
             : strcmp(su->name, "tx") == 0          ? check_tx
             : strcmp(su->name, "sighash") == 0     ? check_sighash
             : strcmp(su->name, "tx_validate") == 0 ? check_validate
@@ -246,7 +261,7 @@ unsigned rupx_mcu_run(void (*puts_fn)(const char *line)) {
                                                    : check_script; /* script_* and scripts_arrangements */
         for (i = 0; i < su->n; i++) {
             fn(su->name, &su->v[i]);
-            if (fn != check_bip340) checked++; /* bip340 counts only the verify vectors it runs */
+            if (fn != check_bip340 && fn != check_slhdsa) checked++; /* bip340, slhdsa count only the verify vectors it runs */
         }
         memcpy(line, "ok   ", 5);
         if (failures != before) memcpy(line, "FAIL ", 5);
