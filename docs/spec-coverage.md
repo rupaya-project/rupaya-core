@@ -66,6 +66,8 @@ plus `tests/vectors/py/validate_tx.py`, a spec-only transaction validator (T115)
 | `scripts_arrangements.hex` | 31 | §7.4 | `tests/unit/test_templates.c` |
 | `sighash.hex` | 4 | §2.8 | `tests/unit/test_sighash.c` |
 | `silentpay.hex` | 6 | §9.4 | `tests/unit/test_silentpay.c` |
+| `slhdsa.hex` | 14 | §1.5 | `tests/unit/test_slhdsa.c` |
+| `slhdsa_nist.hex` | 14 | §1.5 | `tests/unit/test_slhdsa.c` |
 | `subsidy.hex` | 20 | §5.6 | `tests/unit/test_subsidy.c` |
 | `tx.hex` | 26 | §2.8 | `tests/unit/test_tx.c` |
 | `tx_validate.hex` | 29 | §2.8 | `tests/unit/test_tx_validate.c` |
@@ -83,7 +85,7 @@ Every rejection SPEC.md names, with how many vectors expect it and which unit te
 | `NONMINIMAL` | §None | 6 | — |
 | `OVERFLOW` | §1.2 | 3 | — |
 | `TOO_LONG` | §2.1 | 3 | `test_encoding.c`, `test_sms_codec.c` |
-| `INVALID_SIG` | §2.6 | 20 | `test_block_sigs.c`, `test_schnorr.c`, `test_templates.c` |
+| `INVALID_SIG` | §2.6 | 31 | `test_block_sigs.c`, `test_schnorr.c`, `test_slhdsa.c`, `test_templates.c` |
 | `TRAILING_DATA` | §2.1 | 2 | — |
 | `TX_TOO_LARGE` | §2.1 | — | `test_tx.c` |
 | `NO_INPUTS` | §2.1 | 1 | — |

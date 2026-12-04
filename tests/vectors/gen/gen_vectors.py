@@ -892,6 +892,39 @@ def versionbits_vectors():
     return lines
 
 
+def slhdsa_vectors():
+    lines = ["# slhdsa (SPEC.md §1.5): SLH-DSA-SHA2-128s, pure, empty context, deterministic signing",
+             "# keygen: name | SK.seed SK.prf PK.seed | pk[32] sk[64]",
+             "# sign:   name | sk[64] varint(len) msg | sig[7856]",
+             "# verify: name | pk[32] varint(len) msg sig[7856] | 01 or ERR:INVALID_SIG"]
+    pk, sk = R.slh_keygen(bytes(range(48)))
+    lines.append(f"slh_keygen_0 | {bytes(range(48)).hex()} | {(pk + sk).hex()}")
+    pk2, sk2 = R.slh_keygen(R.sha256(b"rupx slh 2") + R.sha256(b"rupx slh 3")[:16])
+    lines.append(f"slh_keygen_1 | {(R.sha256(b'rupx slh 2') + R.sha256(b'rupx slh 3')[:16]).hex()} | {(pk2 + sk2).hex()}")
+    msg = R.sha256(b"rupx sighash")          # consensus signs 32-byte sighashes
+    sig = R.slh_sign(sk, msg)
+    lines.append(f"slh_sign_32 | {sk.hex()}{R.varint_encode(32).hex()}{msg.hex()} | {sig.hex()}")
+    sig_empty = R.slh_sign(sk2, b"")
+    lines.append(f"slh_sign_empty | {sk2.hex()}{R.varint_encode(0).hex()} | {sig_empty.hex()}")
+
+    def ver(name, pk_, m, s, ok):
+        assert R.slh_verify(pk_, m, s) == ok, name
+        lines.append(f"{name} | {pk_.hex()}{R.varint_encode(len(m)).hex()}{m.hex()}{s.hex()} | {'01' if ok else 'ERR:INVALID_SIG'}")
+
+    def flip(b, i):
+        b = bytearray(b); b[i] ^= 1; return bytes(b)
+
+    ver("slh_verify_ok", pk, msg, sig, True)
+    ver("slh_verify_empty_ok", pk2, b"", sig_empty, True)
+    ver("slh_verify_wrong_key", pk2, msg, sig, False)
+    ver("slh_verify_wrong_msg", pk, flip(msg, 0), sig, False)
+    for name, i in (("R", 0), ("fors", 16 + 100), ("ht_first", 16 + 2912), ("ht_last", 7855)):
+        ver(f"slh_verify_flip_{name}", pk, msg, flip(sig, i), False)
+    ver("slh_verify_flip_pk_seed", flip(pk, 0), msg, sig, False)
+    ver("slh_verify_flip_pk_root", flip(pk, 31), msg, sig, False)
+    return lines
+
+
 def write(directory, name, lines):
     with open(os.path.join(directory, name), "w") as f:
         f.write(HEADER + "\n".join(lines) + "\n")
@@ -913,6 +946,7 @@ def main(directory):
     write(directory, "versionbits.hex", versionbits_vectors())
     write(directory, "envelope.hex", envelope_vectors())
     write(directory, "silentpay.hex", silentpay_vectors())
+    write(directory, "slhdsa.hex", slhdsa_vectors())
     write(directory, "wallet_keys.hex", wallet_key_vectors(directory))
     write(directory, "scripts_arrangements.hex", arrangement_vectors())
     write(directory, "wallet_addrs.hex", wallet_addr_vectors(directory))

@@ -49,11 +49,21 @@ keep hashes from one context from being valid in another.
 
 ### §1.5 Signatures
 
-BIP340 Schnorr signatures over secp256k1 with 32-byte x-only public keys and 64-byte
-signatures, signing 32-byte messages. Verification is exactly BIP340 `Verify`.
+Two schemes, each signing 32-byte messages:
+
+- **Schnorr.** BIP340 Schnorr signatures over secp256k1 with 32-byte x-only public keys and
+  64-byte signatures. Verification is exactly BIP340 `Verify`.
+- **SLH-DSA.** SLH-DSA-SHA2-128s as specified in FIPS 205 (n = 16, h = 63, d = 7, h′ = 9, a = 12,
+  k = 14, lg w = 4, m = 30), used in **pure** mode with an **empty context**: the signed string is
+  `M′ = 0x00 || 0x00 || M`. Public keys are 32 bytes (PK.seed ‖ PK.root) and signatures 7,856
+  bytes. Verification is exactly FIPS 205 `slh_verify` with those parameters. It rests only on
+  SHA-256, so it resists attacks on elliptic curves, including by quantum computers. Signers may
+  sign deterministically or with fresh randomness; verifiers cannot tell and need not care.
 
 Vectors: `tests/vectors/encoding.hex` (varint), `tests/vectors/hash.hex` (SHA-256, SHA-256d,
-tagged), `tests/vectors/bip340.hex` (official BIP340 vectors)
+tagged), `tests/vectors/bip340.hex` (official BIP340 vectors), `tests/vectors/slhdsa_nist.hex`
+(NIST ACVP SLH-DSA-SHA2-128s cases), `tests/vectors/slhdsa.hex` (keygen, deterministic signing,
+and rejection of altered signatures, keys and messages)
 
 ## §2 Transactions
 

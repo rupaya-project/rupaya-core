@@ -29,7 +29,7 @@ target_include_directories(rupx_sha256_vendor PRIVATE
   ${CMAKE_SOURCE_DIR}/vendor/secp256k1/src include)
 
 add_library(rupx-crypto STATIC
-  error.c encoding.c hash.c schnorr.c u256.c $<TARGET_OBJECTS:rupx_sha256_vendor>)
+  error.c encoding.c hash.c schnorr.c slhdsa.c u256.c $<TARGET_OBJECTS:rupx_sha256_vendor>)
 target_include_directories(rupx-crypto PUBLIC include)
 target_link_libraries(rupx-crypto PUBLIC secp256k1 PRIVATE rupx_warnings)
 if(RUPX_MCU)
