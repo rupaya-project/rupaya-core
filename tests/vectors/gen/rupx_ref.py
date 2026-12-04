@@ -1355,3 +1355,250 @@ def auxpow_check(aux_hash, chain_id, auxpow):
     if tx_root is None:
         raise Invalid("AUXPOW_BRANCH")
     return hdr + tx_root + varint_encode(n_tx), seed
+
+
+# SPEC.md §1.5: SLH-DSA-SHA2-128s (FIPS 205), clean-room reference. Names follow FIPS 205.
+import hmac as _hmac
+SLH_N, SLH_HP, SLH_D, SLH_A, SLH_K, SLH_W, SLH_LEN1, SLH_LEN = 16, 9, 7, 12, 14, 16, 32, 35
+SLH_PK_LEN, SLH_SK_LEN, SLH_SIG_LEN = 32, 64, 7856
+_WOTS_HASH, _WOTS_PK, _TREE, _FORS_TREE, _FORS_ROOTS, _WOTS_PRF, _FORS_PRF = range(7)
+
+
+class _Adrs:
+    def __init__(self):
+        self.a = bytearray(32)
+
+    def copy(self):
+        c = _Adrs(); c.a = bytearray(self.a); return c
+
+    def _set(self, off, v): self.a[off:off + 4] = v.to_bytes(4, "big")
+
+    def layer(self, v): self._set(0, v)
+
+    def tree(self, t): self.a[4:16] = t.to_bytes(12, "big")
+
+    def type(self, t): self._set(16, t); self.a[20:32] = bytes(12)
+
+    def keypair(self, v): self._set(20, v)
+
+    def get_keypair(self): return int.from_bytes(self.a[20:24], "big")
+
+    def chain(self, v): self._set(24, v)      # also tree height
+
+    def hash(self, v): self._set(28, v)       # also tree index
+
+    def get_index(self): return int.from_bytes(self.a[28:32], "big")
+
+    def compressed(self):
+        return bytes([self.a[3]]) + bytes(self.a[8:16]) + bytes([self.a[19]]) + bytes(self.a[20:32])
+
+
+def _th(pk_seed, adrs, m):  # F, H, T_l and PRF for SHA2 category 1
+    return sha256(pk_seed + bytes(64 - SLH_N) + adrs.compressed() + m)[:SLH_N]
+
+
+def _base_2b(x, b, out_len):
+    i, bits, total, out = 0, 0, 0, []
+    for _ in range(out_len):
+        while bits < b:
+            total = (total << 8) | x[i]; i += 1; bits += 8
+        bits -= b
+        out.append((total >> bits) & ((1 << b) - 1))
+    return out
+
+
+def _chain(x, i, s, pk_seed, adrs):
+    for j in range(i, i + s):
+        adrs.hash(j); x = _th(pk_seed, adrs, x)
+    return x
+
+
+def _wots_digits(m):
+    msg = _base_2b(m, 4, SLH_LEN1)
+    csum = sum(SLH_W - 1 - v for v in msg) << 4
+    return msg + _base_2b(csum.to_bytes(2, "big"), 4, 3)
+
+
+def _wots_sk(sk_seed, pk_seed, adrs, i):
+    s = adrs.copy(); s.type(_WOTS_PRF); s.keypair(adrs.get_keypair()); s.chain(i)
+    return _th(pk_seed, s, sk_seed)
+
+
+def _wots_pk(parts, pk_seed, adrs):
+    p = adrs.copy(); p.type(_WOTS_PK); p.keypair(adrs.get_keypair())
+    return _th(pk_seed, p, b"".join(parts))
+
+
+def _wots_pkgen(sk_seed, pk_seed, adrs):
+    tmp = []
+    for i in range(SLH_LEN):
+        sk = _wots_sk(sk_seed, pk_seed, adrs, i)
+        adrs.chain(i); tmp.append(_chain(sk, 0, SLH_W - 1, pk_seed, adrs))
+    return _wots_pk(tmp, pk_seed, adrs)
+
+
+def _wots_sign(m, sk_seed, pk_seed, adrs):
+    sig = []
+    for i, v in enumerate(_wots_digits(m)):
+        sk = _wots_sk(sk_seed, pk_seed, adrs, i)
+        adrs.chain(i); sig.append(_chain(sk, 0, v, pk_seed, adrs))
+    return b"".join(sig)
+
+
+def _wots_pk_from_sig(sig, m, pk_seed, adrs):
+    tmp = []
+    for i, v in enumerate(_wots_digits(m)):
+        adrs.chain(i); tmp.append(_chain(sig[i * SLH_N:(i + 1) * SLH_N], v, SLH_W - 1 - v, pk_seed, adrs))
+    return _wots_pk(tmp, pk_seed, adrs)
+
+
+def _xmss_node(sk_seed, i, z, pk_seed, adrs):
+    if z == 0:
+        adrs.type(_WOTS_HASH); adrs.keypair(i)
+        return _wots_pkgen(sk_seed, pk_seed, adrs)
+    l = _xmss_node(sk_seed, 2 * i, z - 1, pk_seed, adrs)
+    r = _xmss_node(sk_seed, 2 * i + 1, z - 1, pk_seed, adrs)
+    adrs.type(_TREE); adrs.chain(z); adrs.hash(i)
+    return _th(pk_seed, adrs, l + r)
+
+
+def _xmss_sign(m, sk_seed, idx, pk_seed, adrs):
+    auth = b"".join(_xmss_node(sk_seed, (idx >> j) ^ 1, j, pk_seed, adrs) for j in range(SLH_HP))
+    adrs.type(_WOTS_HASH); adrs.keypair(idx)
+    return _wots_sign(m, sk_seed, pk_seed, adrs) + auth
+
+
+def _xmss_pk_from_sig(idx, sig, m, pk_seed, adrs):
+    adrs.type(_WOTS_HASH); adrs.keypair(idx)
+    node = _wots_pk_from_sig(sig[:SLH_LEN * SLH_N], m, pk_seed, adrs)
+    auth = sig[SLH_LEN * SLH_N:]
+    adrs.type(_TREE); adrs.hash(idx)
+    for k in range(SLH_HP):
+        adrs.chain(k + 1)
+        a = auth[k * SLH_N:(k + 1) * SLH_N]
+        if (idx >> k) & 1 == 0:
+            adrs.hash(adrs.get_index() // 2); node = _th(pk_seed, adrs, node + a)
+        else:
+            adrs.hash((adrs.get_index() - 1) // 2); node = _th(pk_seed, adrs, a + node)
+    return node
+
+
+_XMSS_SIG = (SLH_LEN + SLH_HP) * SLH_N
+
+
+def _ht_sign(m, sk_seed, pk_seed, tree, leaf):
+    adrs = _Adrs(); adrs.tree(tree)
+    sig = _xmss_sign(m, sk_seed, leaf, pk_seed, adrs)
+    root = _xmss_pk_from_sig(leaf, sig, m, pk_seed, adrs)
+    for j in range(1, SLH_D):
+        leaf = tree & ((1 << SLH_HP) - 1); tree >>= SLH_HP
+        adrs.layer(j); adrs.tree(tree)
+        s = _xmss_sign(root, sk_seed, leaf, pk_seed, adrs)
+        sig += s
+        if j < SLH_D - 1:
+            root = _xmss_pk_from_sig(leaf, s, root, pk_seed, adrs)
+    return sig
+
+
+def _ht_verify(m, sig, pk_seed, tree, leaf, root):
+    adrs = _Adrs(); adrs.tree(tree)
+    node = _xmss_pk_from_sig(leaf, sig[:_XMSS_SIG], m, pk_seed, adrs)
+    for j in range(1, SLH_D):
+        leaf = tree & ((1 << SLH_HP) - 1); tree >>= SLH_HP
+        adrs.layer(j); adrs.tree(tree)
+        node = _xmss_pk_from_sig(leaf, sig[j * _XMSS_SIG:(j + 1) * _XMSS_SIG], node, pk_seed, adrs)
+    return node == root
+
+
+def _fors_sk(sk_seed, pk_seed, adrs, idx):
+    s = adrs.copy(); s.type(_FORS_PRF); s.keypair(adrs.get_keypair()); s.hash(idx)
+    return _th(pk_seed, s, sk_seed)
+
+
+def _fors_node(sk_seed, i, z, pk_seed, adrs):
+    if z == 0:
+        sk = _fors_sk(sk_seed, pk_seed, adrs, i)
+        adrs.chain(0); adrs.hash(i)
+        return _th(pk_seed, adrs, sk)
+    l = _fors_node(sk_seed, 2 * i, z - 1, pk_seed, adrs)
+    r = _fors_node(sk_seed, 2 * i + 1, z - 1, pk_seed, adrs)
+    adrs.chain(z); adrs.hash(i)
+    return _th(pk_seed, adrs, l + r)
+
+
+def _fors_sign(md, sk_seed, pk_seed, adrs):
+    sig = b""
+    for i, v in enumerate(_base_2b(md, SLH_A, SLH_K)):
+        sig += _fors_sk(sk_seed, pk_seed, adrs, (i << SLH_A) + v)
+        for j in range(SLH_A):
+            sig += _fors_node(sk_seed, (i << (SLH_A - j)) + ((v >> j) ^ 1), j, pk_seed, adrs)
+    return sig
+
+
+def _fors_pk_from_sig(sig, md, pk_seed, adrs):
+    roots = b""
+    step = (SLH_A + 1) * SLH_N
+    for i, v in enumerate(_base_2b(md, SLH_A, SLH_K)):
+        part = sig[i * step:(i + 1) * step]
+        adrs.chain(0); adrs.hash((i << SLH_A) + v)
+        node = _th(pk_seed, adrs, part[:SLH_N])
+        for j in range(SLH_A):
+            a = part[SLH_N * (j + 1):SLH_N * (j + 2)]
+            adrs.chain(j + 1)
+            if (v >> j) & 1 == 0:
+                adrs.hash(adrs.get_index() // 2); node = _th(pk_seed, adrs, node + a)
+            else:
+                adrs.hash((adrs.get_index() - 1) // 2); node = _th(pk_seed, adrs, a + node)
+        roots += node
+    p = adrs.copy(); p.type(_FORS_ROOTS); p.keypair(adrs.get_keypair())
+    return _th(pk_seed, p, roots)
+
+
+def _h_msg(R, pk_seed, pk_root, m):
+    inner = sha256(R + pk_seed + pk_root + m)
+    return sha256(R + pk_seed + inner + bytes(4))[:30]  # MGF1-SHA-256, one block covers m = 30
+
+
+def _split(dg):
+    md = dg[:21]
+    tree = int.from_bytes(dg[21:28], "big") & ((1 << 54) - 1)
+    leaf = int.from_bytes(dg[28:30], "big") & ((1 << SLH_HP) - 1)
+    return md, tree, leaf
+
+
+def slh_keygen(seed48):
+    sk_seed, sk_prf, pk_seed = seed48[:16], seed48[16:32], seed48[32:48]
+    adrs = _Adrs(); adrs.layer(SLH_D - 1)
+    root = _xmss_node(sk_seed, 0, SLH_HP, pk_seed, adrs)
+    return pk_seed + root, sk_seed + sk_prf + pk_seed + root
+
+
+def _m_prime(msg, ctx, internal):
+    if internal:
+        return msg
+    assert len(ctx) <= 255
+    return bytes([0, len(ctx)]) + ctx + msg
+
+
+def slh_sign(sk, msg, ctx=b"", internal=False, addrnd=None):
+    sk_seed, sk_prf, pk_seed, pk_root = sk[:16], sk[16:32], sk[32:48], sk[48:64]
+    m = _m_prime(msg, ctx, internal)
+    opt = addrnd if addrnd is not None else pk_seed
+    R = _hmac.new(sk_prf, opt + m, "sha256").digest()[:SLH_N]
+    md, tree, leaf = _split(_h_msg(R, pk_seed, pk_root, m))
+    adrs = _Adrs(); adrs.tree(tree); adrs.type(_FORS_TREE); adrs.keypair(leaf)
+    sig_fors = _fors_sign(md, sk_seed, pk_seed, adrs)
+    pk_fors = _fors_pk_from_sig(sig_fors, md, pk_seed, adrs)
+    return R + sig_fors + _ht_sign(pk_fors, sk_seed, pk_seed, tree, leaf)
+
+
+def slh_verify(pk, msg, sig, ctx=b"", internal=False):
+    if len(pk) != SLH_PK_LEN or len(sig) != SLH_SIG_LEN or (not internal and len(ctx) > 255):
+        return False
+    pk_seed, pk_root = pk[:16], pk[16:]
+    m = _m_prime(msg, ctx, internal)
+    R, sig_fors, sig_ht = sig[:SLH_N], sig[SLH_N:SLH_N + 2912], sig[SLH_N + 2912:]
+    md, tree, leaf = _split(_h_msg(R, pk_seed, pk_root, m))
+    adrs = _Adrs(); adrs.tree(tree); adrs.type(_FORS_TREE); adrs.keypair(leaf)
+    pk_fors = _fors_pk_from_sig(sig_fors, md, pk_seed, adrs)
+    return _ht_verify(pk_fors, sig_ht, pk_seed, tree, leaf, pk_root)
