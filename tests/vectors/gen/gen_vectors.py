@@ -437,6 +437,12 @@ def tx_validate_vectors():
     vec("pay_pq_schnorr_sig", pq_tx(coin_q, out_q, items=[bytes(64)]), [coin_q], 200, "ERR:INVALID_SIG")
     vec("pay_pq_two_items", pq_tx(coin_q, out_q, items=[bytes(R.SLH_SIG_LEN), b""]), [coin_q], 200, "ERR:INVALID_SIG")
     vec("pay_pq_empty_witness", pq_tx(coin_q, out_q, items=[]), [coin_q], 200, "ERR:INVALID_SIG")
+    mixed = [(h(40), 0, 0), (h(42), 3, 0)]
+    coin_k = (1_000_000, R.PAY_KEY, pk_a, 100, 0)
+    tx_m = build(mixed, [coin_k, coin_q], [(2_990_000, R.PAY_KEY, h(41))], signers=[sk_a])
+    spent_m = [(c[0], c[1], c[2]) for c in (coin_k, coin_q)]
+    tx_m["witnesses"][1] = [R.slh_sign(pq_sk, R.sighash(tx_m, spent_m, 1))]
+    vec("pay_pq_mixed_key_and_pq_ok", tx_m, [coin_k, coin_q], 200, "OK")
     cb_q = (2_000_000, R.PAY_PQ, pq_pk, 100, 1)
     vec("pay_pq_coinbase_mature", pq_tx(cb_q, out_q), [cb_q], 280, "OK")
     return lines
@@ -701,6 +707,8 @@ def block_vectors():
     ok("two_txs", hd2, txs2)
     hd3, txs3 = make_block([dict(base_tx(), inputs=[(h(9), i, 0)]) for i in range(4)])
     ok("five_txs", hd3, txs3)
+    hdq, txsq = make_block([spend], extra_cb_outputs=[(0, R.PAY_PQ, h(10))])
+    ok("pay_pq_output", hdq, txsq)  # §2.1 type 0x03 in a coinbase: tx_extent must step over it
 
     raw = R.ser_block(hd2, txs2)
     bad("pow_type_2", raw[:88] + b"\x02" + raw[89:], "POW_TYPE")

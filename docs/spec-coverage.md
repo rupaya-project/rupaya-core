@@ -47,7 +47,7 @@ plus `tests/vectors/py/validate_tx.py`, a spec-only transaction validator (T115)
 | `bech32m.hex` | 40 | §9.4 | `tests/unit/test_mnemonic.c` |
 | `bip340.hex` | 17 | §1.5 | `tests/unit/test_schnorr.c` |
 | `bip39.hex` | 24 | §9.4 | `tests/unit/test_mnemonic.c` |
-| `block.hex` | 13 | §4.4 | `tests/unit/test_block.c` |
+| `block.hex` | 14 | §4.4 | `tests/unit/test_block.c` |
 | `compact.hex` | 14 | §5.6 | `tests/unit/test_lwma.c` |
 | `encoding.hex` | 25 | §1.5 | `tests/unit/test_encoding.c` |
 | `envelope.hex` | 13 | §6.4 | `tests/unit/test_envelope.c` |
@@ -70,7 +70,7 @@ plus `tests/vectors/py/validate_tx.py`, a spec-only transaction validator (T115)
 | `slhdsa_nist.hex` | 14 | §1.5 | `tests/unit/test_slhdsa.c` |
 | `subsidy.hex` | 20 | §5.6 | `tests/unit/test_subsidy.c` |
 | `tx.hex` | 27 | §2.8 | `tests/unit/test_tx.c` |
-| `tx_validate.hex` | 39 | §2.8 | `tests/unit/test_tx_validate.c` |
+| `tx_validate.hex` | 40 | §2.8 | `tests/unit/test_tx_validate.c` |
 | `versionbits.hex` | 13 | §8 | `tests/unit/test_versionbits.c` |
 | `wallet_addrs.hex` | 3 | §7.4 | `tests/unit/test_templates.c` |
 | `wallet_keys.hex` | 4 | §9.4 | `tests/unit/test_mnemonic.c` |

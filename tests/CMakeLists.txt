@@ -95,11 +95,12 @@ set_tests_properties(test_pow test_reorg_mempool test_recovery test_sync test_me
                      test_headers_parallel test_block_sigs test_merge_mining PROPERTIES TIMEOUT 900)
 set_tests_properties(test_headers_parallel test_block_sigs PROPERTIES PROCESSORS 4)
 
-# T115: a second implementation of transaction validation, written from SPEC.md alone, must agree
+# T115: a second implementation of transaction validation, written from SPEC.md alone (SLH-DSA
+# verification excepted: borrowed from the reference), must agree
 # with every tx, sighash, contextual-validation and script vector (FR-030).
 add_test(NAME spec_only_validator COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_SOURCE_DIR}/tests/vectors/py/validate_tx.py
          ${CMAKE_SOURCE_DIR}/tests/vectors)
-set_tests_properties(spec_only_validator PROPERTIES PASS_REGULAR_EXPRESSION "^206/206 vectors agree")
+set_tests_properties(spec_only_validator PROPERTIES PASS_REGULAR_EXPRESSION "^207/207 vectors agree")
 
 # T116: every consensus rule in SPEC.md is in the Shariah rationale table, citing real code and tests.
 add_test(NAME rationale_complete COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_SOURCE_DIR}/tests/docs/check_rationale.py ${CMAKE_SOURCE_DIR})

@@ -525,14 +525,21 @@ def validate(tx, coins, height, mtp):
     return tin - tout
 
 
-def slh_verify(pk, msg, sig):
-    # shortcut: SLH-DSA verification is borrowed from the reference (checked against NIST ACVP in
-    # slhdsa_nist.hex), not rewritten here; upgrade if a second SLH-DSA implementation appears.
+def _load_ref():
     import importlib.util
     spec = importlib.util.spec_from_file_location("rupx_ref", os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "gen", "rupx_ref.py"))
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
-    return mod.slh_verify(pk, msg, sig)
+    return mod
+
+
+_REF = _load_ref()
+
+
+def slh_verify(pk, msg, sig):
+    # shortcut: SLH-DSA verification is borrowed from the reference (checked against NIST ACVP in
+    # slhdsa_nist.hex), not rewritten here; upgrade if a second SLH-DSA implementation appears.
+    return _REF.slh_verify(pk, msg, sig)
 
 
 # ---------------- vector files ----------------

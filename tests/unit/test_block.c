@@ -38,8 +38,8 @@ static int check_block(const rupx_vector *v, void *p) {
 
 RUPX_TEST(test_block_vectors) {
     int n = 0;
-    RUPX_CHECK_EQ_INT(rupx_vectors_load(RUPX_VECTOR_DIR "/block.hex", check_block, &n), 13);
-    RUPX_CHECK_EQ_INT(n, 13);
+    RUPX_CHECK_EQ_INT(rupx_vectors_load(RUPX_VECTOR_DIR "/block.hex", check_block, &n), 14);
+    RUPX_CHECK_EQ_INT(n, 14);
 }
 
 RUPX_TEST(test_block_too_large) {

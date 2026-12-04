@@ -46,7 +46,7 @@ typedef struct {
 
 typedef struct {
     uint64_t amount;
-    uint8_t type;            /* RUPX_PAY_KEY or RUPX_PAY_SCRIPT */
+    uint8_t type;            /* RUPX_PAY_KEY, RUPX_PAY_SCRIPT or RUPX_PAY_PQ */
     uint8_t payload[32];
 } rupx_pst_out;
 
