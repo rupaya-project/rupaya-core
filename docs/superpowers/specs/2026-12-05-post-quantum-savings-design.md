@@ -29,7 +29,7 @@ through the reserved `OP_SUCCESSx` range), and any retirement of Schnorr coins.
 
 ## 1. Consensus (SPEC.md)
 
-- **§1.4 (new) SLH-DSA.** SLH-DSA-SHA2-128s as in FIPS 205 (n = 16, h = 63, d = 7, h′ = 9,
+- **§1.5 Signatures (extended): SLH-DSA.** SLH-DSA-SHA2-128s as in FIPS 205 (n = 16, h = 63, d = 7, h′ = 9,
   a = 12, k = 14, lg w = 4, m = 30), **pure** mode with an **empty context**. Public key 32
   bytes, signature 7,856 bytes. Vectors: `tests/vectors/slhdsa.hex`, with a sample of NIST's
   ACVP vectors and our own.
@@ -46,8 +46,8 @@ through the reserved `OP_SUCCESSx` range), and any retirement of Schnorr coins.
 - **Limits.** None change. The witness-item limit (10,000 bytes) and the 1 MB block hold; a block
   fits about 125 post-quantum spends.
 - **Opcodes.** Unchanged, so `check_constitution.py` C1 passes untouched.
-- Vectors for whole transactions: `tests/vectors/pq_spend.hex` (valid spend, wrong key, one bit
-  flipped, short and long signatures, wrong witness count).
+- Vectors for whole transactions go into `tests/vectors/tx_validate.hex` (valid spend, wrong key,
+  one bit flipped, short and long signatures, wrong witness count), so the MCU jobs run them too.
 
 ## 2. The library
 
@@ -79,7 +79,9 @@ through the reserved `OP_SUCCESSx` range), and any retirement of Schnorr coins.
   - `wallet savings`: savings balance;
   - `wallet savingsaddress`: a fresh version 3 address;
   - `wallet tosavings <amount|all>`: move from spending to savings;
-  - `wallet send … --from savings`: spend post-quantum coins; change returns to savings.
+  - `wallet send … --from savings`: spend post-quantum coins; change returns to savings. A
+    savings-only spend has no Schnorr input, so (like arrangements, §7.4) it can pay version 1, 2
+    and 3 addresses but not a silent-payment address; the wallet says so.
   - Plain `wallet send` spends only the spending pocket.
 - Savings cannot pay offline: the signature is too big for QR or SMS. The wallet says so in
   words rather than failing.
@@ -108,8 +110,8 @@ through the reserved `OP_SUCCESSx` range), and any retirement of Schnorr coins.
 
 One commit each, after normal + ASan + UBSan pass.
 
-1. SPEC §1.4, Python reference, vectors and `slhdsa.c` with its tests, fuzz harness and MCU runs.
-2. `PAY_PQ` in consensus: SPEC §2, §7.4, `pq_spend.hex`, validation code and tests.
+1. SPEC §1.5, Python reference, vectors and `slhdsa.c` with its tests, fuzz harness and MCU runs.
+2. `PAY_PQ` in consensus: SPEC §2, §7.4, `tx_validate.hex` cases, validation code and tests.
 3. Wallet and CLI: key derivation, savings pocket, integration test (mine to savings, move,
    spend from savings, restore from words).
 4. Release signing, Shariah rationale, tasks, coverage, checklist and wallet-design update.
