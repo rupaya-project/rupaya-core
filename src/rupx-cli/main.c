@@ -2,7 +2,8 @@
  *   rupx-cli [-regtest|-testnet] [-datadir=DIR] [-rpc=SOCKET] <method> [args...]
  *   rupx-cli ... generate <n> <payout x-only pubkey hex> [threads] [--fast]   (CPU mining)
  *   rupx-cli ... wallet create|restore "<24 words>" [birth]|address|mineaddress|sync|balance|history|coins
- *   rupx-cli ... send <address> <amount RUPX> [fee_rate] [--offline] [--export=file[:path]|qr|sms]
+ *             |savings|savingsaddress|tosavings <amount|all> [fee_rate]
+ *   rupx-cli ... send <address> <amount RUPX> [fee_rate] [--from savings] [--offline] [--export=file[:path]|qr|sms]
  *   rupx-cli ... import <bundle.rupxb | "RUPX:..." text>   (submit an offline payment or chain bundle)
  *   rupx-cli ... exportchain <file.rupxb> [from] [to]      (the node's blocks as a chain bundle)
  *   rupx-cli ... wallet keyaddress                 (the key for arrangements; payments out of them)

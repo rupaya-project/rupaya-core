@@ -17,6 +17,7 @@
 #include "rupx/qr.h"
 #include "rupx/error.h"
 #include "rupx/tx.h"
+#include "rupx/tx_validate.h"
 #include "scan.h"
 #include "send.h"
 #include "wallet.h"
@@ -88,6 +89,11 @@ static int fail(int err) {
 static int load(rupx_wallet *w, const char *path, char *pass, size_t cap) {
     int err = get_passphrase(pass, cap, 0);
     return err ? err : rupx_wallet_load(w, path, pass);
+}
+
+static int fail_msg(int err, const char *msg) {
+    printf("{\"error\":\"%s\",\"message\":\"%s\"}\n", rupx_err_name(err), msg);
+    return 1;
 }
 
 static uint32_t node_height(void) {
@@ -182,17 +188,70 @@ int rupx_cli_wallet(rupx_net net, const char *path, int argc, char **argv) {
         return 0;
     }
 
+    if (strcmp(cmd, "savingsaddress") == 0) { /* needs no chain: the next unused savings key */
+        char addr[RUPX_ADDRESS_MAX], hex[65];
+        uint32_t i0 = w.pq_next;
+        if ((err = rupx_wallet_pq_extend(&w, i0 + 1))) { rupx_wallet_free(&w); return fail(err); } /* cache covers pq_next */
+        rupx_pqaddr_encode(net, w.pq_pk[i0], addr, sizeof addr);
+        rupx_tohex(w.pq_pk[i0], 32, hex);
+        w.pq_next = i0 + 1;
+        err = rupx_wallet_save(&w, path, pass);
+        if (!err) printf("{\"key\":\"%s\",\"address\":\"%s\"}\n", hex, addr);
+        memzero(pass, sizeof pass);
+        rupx_wallet_free(&w);
+        return err ? fail(err) : 0;
+    }
+
     if ((err = rupx_wallet_sync(&w, rupx_cli_call, &tip))) {
         rupx_wallet_free(&w);
         return fail(err);
     }
     rupx_inherit_warn(&w, tip, stderr);
-    if (strcmp(cmd, "sync") == 0 || strcmp(cmd, "balance") == 0) {
-        uint64_t spendable, pending, total = rupx_wallet_balance(&w, tip, RUPX_POCKET_SPENDING, &spendable, &pending);
+    if (strcmp(cmd, "sync") == 0 || strcmp(cmd, "balance") == 0 || strcmp(cmd, "savings") == 0) {
+        int sv = cmd[0] == 's' && cmd[1] == 'a';
+        uint64_t spendable, pending, total = rupx_wallet_balance(&w, tip, sv, &spendable, &pending);
         printf("{\"height\":%u,", tip);
-        print_rupx("balance", total, ",");
+        print_rupx(sv ? "savings" : "balance", total, ",");
         print_rupx("spendable", spendable, ",");
         print_rupx("pending_out", pending, "}\n");
+    } else if (strcmp(cmd, "tosavings") == 0) { /* spending pocket -> a fresh savings address */
+        rupx_recipient to;
+        const uint8_t *raw;
+        size_t raw_len;
+        uint8_t txid[32];
+        uint64_t fee, rate = argc > 2 ? strtoull(argv[2], NULL, 10) : RUPX_DEFAULT_FEERATE, spendable, pending, nin = 0;
+        uint32_t i0 = w.pq_next;
+        char txhex[65];
+        if (argc < 2) { rupx_wallet_free(&w); return fail(RUPX_ERR_AMOUNT_RANGE); }
+        if (strcmp(argv[1], "all") == 0) { /* everything spendable minus the fee, so no change is left */
+            for (i = 0; i < w.n_coins; i++) {
+                const rupx_wcoin *c = &w.coins[i];
+                nin += c->kind != RUPX_COIN_SCRIPT && c->kind != RUPX_COIN_PQ && c->state == RUPX_COIN_UNSPENT &&
+                       (!c->is_coinbase || (uint64_t)c->height + RUPX_COINBASE_MATURITY <= (uint64_t)tip + 1);
+            }
+            rupx_wallet_balance(&w, tip, RUPX_POCKET_SPENDING, &spendable, &pending);
+            fee = rate * rupx_send_size_bound(nin > RUPX_MAX_SEND_INPUTS ? RUPX_MAX_SEND_INPUTS : nin, 0, 2);
+            to.amount = spendable > fee ? spendable - fee : 0;
+        } else if (!parse_amount(argv[1], &to.amount)) {
+            rupx_wallet_free(&w);
+            return fail(RUPX_ERR_AMOUNT_RANGE);
+        }
+        if (to.amount == 0) { rupx_wallet_free(&w); return fail(RUPX_ERR_INSUFFICIENT_FUNDS); }
+        if ((err = rupx_wallet_pq_extend(&w, i0 + 1))) { rupx_wallet_free(&w); return fail(err); }
+        memset(&to.dest, 0, sizeof to.dest);
+        to.dest.kind = RUPX_DEST_PQ;
+        memcpy(to.dest.payload, w.pq_pk[i0], 32);
+        if ((err = rupx_wallet_send(&w, &to, 1, rate, tip, &raw, &raw_len, txid, &fee, RUPX_POCKET_SPENDING))) {
+            rupx_wallet_free(&w);
+            return fail(err);
+        }
+        w.pq_next = i0 + 1; /* the key is paid now; the scanner would advance it anyway */
+        if (!rupx_cli_broadcast(raw, raw_len)) { rupx_wallet_free(&w); return 1; } /* nothing saved: coins stay free */
+        rupx_pay_seen(rupx_wallet_find_hist(&w, txid));
+        rupx_tohex(txid, 32, txhex);
+        printf("{\"txid\":\"%s\",\"state\":\"%s\",\"size\":%zu,", txhex,
+               rupx_pay_state_name(rupx_wallet_find_hist(&w, txid)->state), raw_len);
+        print_rupx("fee", fee, "}\n");
     } else if (strcmp(cmd, "history") == 0) {
         for (i = 0; i < w.n_hist; i++) {
             char hex[65];
@@ -350,7 +409,7 @@ int rupx_cli_exportchain(rupx_net net, int argc, char **argv) {
     return 0;
 }
 
-/* send <address> <amount RUPX> [fee_rate paisa/byte] [--offline [--export=file[:path]|qr|sms]] */
+/* send <address> <amount RUPX> [fee_rate paisa/byte] [--from savings] [--offline [--export=file[:path]|qr|sms]] */
 int rupx_cli_send(rupx_net net, const char *path, int argc, char **argv) {
     rupx_wallet w;
     rupx_recipient to;
@@ -360,19 +419,24 @@ int rupx_cli_send(rupx_net net, const char *path, int argc, char **argv) {
     uint8_t txid[32];
     uint64_t fee, rate = RUPX_DEFAULT_FEERATE;
     uint32_t tip;
-    int err, offline = 0, k;
+    int err, offline = 0, k, pocket = RUPX_POCKET_SPENDING;
     const char *export_how = NULL;
     for (k = 2; k < argc; k++) {
         if (strcmp(argv[k], "--offline") == 0) offline = 1;
         else if (strncmp(argv[k], "--export=", 9) == 0) export_how = argv[k] + 9, offline = 1;
+        else if (strcmp(argv[k], "--from") == 0 && k + 1 < argc && strcmp(argv[k + 1], "savings") == 0) pocket = RUPX_POCKET_SAVINGS, k++;
         else rate = strtoull(argv[k], NULL, 10);
     }
+    if (pocket == RUPX_POCKET_SAVINGS && offline)
+        return fail_msg(RUPX_ERR_BAD_CONFIG, "savings payments are too big for offline QR or SMS (about 8 KB); send them online");
     if (argc < 2 || rupx_dest_decode(net, argv[0], &to.dest)) return fail(RUPX_ERR_BAD_ADDRESS);
     if (!parse_amount(argv[1], &to.amount)) return fail(RUPX_ERR_AMOUNT_RANGE);
     if ((err = load(&w, path, pass, sizeof pass))) return fail(err);
     if ((err = rupx_wallet_sync(&w, rupx_cli_call, &tip)) ||
-        (err = rupx_wallet_send(&w, &to, 1, rate, tip, &raw, &raw_len, txid, &fee))) {
+        (err = rupx_wallet_send(&w, &to, 1, rate, tip, &raw, &raw_len, txid, &fee, pocket))) {
         rupx_wallet_free(&w);
+        if (err == RUPX_ERR_BAD_ADDRESS && pocket == RUPX_POCKET_SAVINGS)
+            return fail_msg(err, "savings cannot pay a silent-payment address; ask for a key (rupx1q...) or savings address");
         return fail(err);
     }
     rupx_tohex(txid, 32, txhex);
@@ -439,7 +503,7 @@ int rupx_cli_pay(rupx_wallet *w, uint32_t tip, const rupx_recipient *to, uint8_t
     const uint8_t *raw;
     size_t raw_len;
     uint64_t fee;
-    int err = rupx_wallet_send(w, to, 1, RUPX_DEFAULT_FEERATE, tip, &raw, &raw_len, txid, &fee);
+    int err = rupx_wallet_send(w, to, 1, RUPX_DEFAULT_FEERATE, tip, &raw, &raw_len, txid, &fee, RUPX_POCKET_SPENDING);
     if (err) return err;
     if (!rupx_cli_broadcast(raw, raw_len)) return RUPX_ERR_IO;
     rupx_pay_seen(rupx_wallet_find_hist(w, txid));

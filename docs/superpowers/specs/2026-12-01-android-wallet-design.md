@@ -32,7 +32,7 @@ Three layers. Only the top layer and a thin bridge are new.
    - **Welcome**: create, or restore from 24 words.
    - **Backup**: show the words, then ask for three of them back.
    - **Home**: balance, sync state ("Verifying history (43%)" until it reads "Fully verified"),
-     recent payments.
+     Savings (the post-quantum pocket, with "Move to savings"), recent payments.
    - **Receive**: the address as a QR code, with copy and share.
    - **Send**: scan or paste an address, amount, fee preview, confirm. With no internet,
      "Pay offline" shows the signed payment as a QR code.
@@ -130,7 +130,7 @@ Each is usable and committed on its own.
 
 1. C bridge and fast first sync, tested on the host.
 2. App skeleton: create/restore with backup quiz, home, receive.
-3. Send, offline payment, relay.
+3. Send, offline payment, relay, and the savings pocket (post-quantum savings design, 2026-12-05): a savings card, a "Move to savings" button and an optional amount above which it suggests moving.
 4. Eight languages, right-to-left layout, Nastaliq font.
 5. Reproducible APK, real-phone testing, F-Droid metadata.
 
