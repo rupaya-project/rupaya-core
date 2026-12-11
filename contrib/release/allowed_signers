@@ -1,5 +1,6 @@
-# Release signers (FR-031, T118): OpenSSH allowed_signers format, one line per signer:
-#   <name> namespaces="rupaya-release" <key type> <public key>
+# Release signers (FR-031, T118, T138): one line per signer:
+#   <name> <SLH-DSA public key, 64 hex digits>
+# Make a key with `rupx-sign keygen <file>` (it prints the public key; keep the file secret).
 # A release needs signatures from at least 3 different keys listed here, each made by someone who
 # built the release independently and got the same SHA256SUMS. Add yourself by pull request, with
 # your key also published somewhere you control. Empty until the first release.

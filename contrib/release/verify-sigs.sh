@@ -7,6 +7,7 @@ set -euo pipefail
 DIR="${1:?release dir}"
 ALLOWED="$(cd "$(dirname "${2:-$(dirname "$0")/allowed_signers}")" && pwd)/$(basename "${2:-allowed_signers}")"
 MIN="${3:-3}"
+RUPX_SIGN="${RUPX_SIGN:-rupx-sign}"
 cd "$DIR"
 [ -f SHA256SUMS ] || { echo "FAIL: no SHA256SUMS"; exit 1; }
 while read -r hash file; do
@@ -20,9 +21,9 @@ good=0; seen_keys=""
 for sig in sigs/*.sig; do
   [ -e "$sig" ] || continue
   name=$(basename "$sig" .sig)
-  key=$(awk -v n="$name" '!/^#/ && $1 == n { print $(NF) }' "$ALLOWED" | head -1)
+  key=$(awk -v n="$name" '!/^#/ && $1 == n { print $2 }' "$ALLOWED" | head -1)
   if [ -z "$key" ]; then echo "  $name: not in allowed_signers, ignored"; continue; fi
-  if ssh-keygen -Y verify -f "$ALLOWED" -I "$name" -n rupaya-release -s "$sig" < SHA256SUMS >/dev/null 2>&1; then
+  if "$RUPX_SIGN" verify "$key" SHA256SUMS "$sig" >/dev/null 2>&1; then
     case " $seen_keys " in *" $key "*) echo "  $name: same key as another signer, counted once"; continue ;; esac
     seen_keys="$seen_keys $key"; good=$((good + 1)); echo "  $name: good signature"
   else

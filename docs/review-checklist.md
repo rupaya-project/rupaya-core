@@ -72,7 +72,7 @@ Manual items, checked by reading the code:
 | Item | Result |
 |---|---|
 | Identity / registration / central services | None. Addresses are keys; seeds are IPs, onions and I2P names in `contrib/seeds/`; no code names rupaya.io. |
-| Founders vanish | Nothing depends on them at run time. Release signing needs ≥ 3 signers (`contrib/release/allowed_signers`), but nodes never check release signatures. |
+| Founders vanish | Nothing depends on them at run time. Release signing (hash-based, SLH-DSA) needs ≥ 3 signers (`contrib/release/allowed_signers`), but nodes never check release signatures. |
 | Riba / maysir / gharar | No yield or interest rule; no randomness or oracle in consensus (the VM reads only the transaction and its lock fields); every format is in SPEC.md. |
 | Rationale updated with consensus changes | Yes, through §8 (this phase). |
 | No pre-mine / fees / allocation | `contrib/genesis/make_genesis.c` pays an unspendable output; no address is hard-coded anywhere. |

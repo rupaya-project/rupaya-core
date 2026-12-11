@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # T118 / FR-031: a release is trusted only when at least 3 independent signers attest the same
-# SHA256SUMS and every file matches it. Usage: test_release_sigs.sh <build dir> (unused)
+# SHA256SUMS and every file matches it. Usage: test_release_sigs.sh <build dir>
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/rupx_rel.XXXXXX")"
@@ -9,9 +9,11 @@ fail() { echo "FAIL: $*"; exit 1; }
 ATTEST="$ROOT/contrib/release/attest.sh"; VERIFY="$ROOT/contrib/release/verify-sigs.sh"
 
 # Four signers; dave's key is not listed; "eve" is listed with alice's key under a second name.
-for n in alice bob carol dave; do ssh-keygen -q -t ed25519 -N "" -C "$n" -f "$WORK/$n" ; done
-for n in alice bob carol; do echo "$n namespaces=\"rupaya-release\" $(cut -d' ' -f1,2 "$WORK/$n.pub")"; done > "$WORK/allowed"
-echo "eve namespaces=\"rupaya-release\" $(cut -d' ' -f1,2 "$WORK/alice.pub")" >> "$WORK/allowed"
+SIGN="$(cd "${1:-$ROOT/build}" && pwd)/contrib/release/rupx-sign"; export RUPX_SIGN="$SIGN"
+[ -x "$SIGN" ] || fail "$SIGN is not built"
+for n in alice bob carol dave; do "$SIGN" keygen "$WORK/$n" > "$WORK/$n.pub"; done
+for n in alice bob carol; do echo "$n $(cat "$WORK/$n.pub")"; done > "$WORK/allowed"
+echo "eve $(cat "$WORK/alice.pub")" >> "$WORK/allowed"
 
 release() { rm -rf "$WORK/rel"; mkdir -p "$WORK/rel/bin"; printf 'rupxd binary' > "$WORK/rel/bin/rupxd"
   printf 'rupx-cli binary' > "$WORK/rel/bin/rupx-cli"; cp "$ROOT/SPEC.md" "$WORK/rel/SPEC.md"; }

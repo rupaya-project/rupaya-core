@@ -271,7 +271,7 @@ change (constitution, Development Workflow & Quality Gates).
 
 - [X] T116 [P] [US6] Final review of `docs/shariah-rationale.md`: every principle maps to an enforcing rule and a test, every consensus rule in `SPEC.md` appears in the table — enforced by `tests/docs/check_rationale.py` in CTest
 - [X] T117 [US6] Add Guix reproducible build `contrib/guix/` (`guix-build` script and manifests) — not yet run (needs Linux + Guix; `pin.sh` pins Guix at release time); `contrib/release/repro-check.sh` verified here
-- [X] T118 [US6] Add release attestation tooling `contrib/release/verify-sigs.sh` (≥ 3 independent signers, matching hashes) — OpenSSH signatures (`ssh-keygen -Y`), `attest.sh`, `allowed_signers`
+- [X] T118 [US6] Add release attestation tooling `contrib/release/verify-sigs.sh` (≥ 3 independent signers, matching hashes) — hash-based signatures (`rupx-sign`, SLH-DSA; was OpenSSH until T138), `attest.sh`, `allowed_signers`
 - [X] T119 [P] [US6] Add distribution tooling `contrib/distribution/` (torrent + IPFS publishing of binaries, `SPEC.md` and chain bundles; onion mirror instructions) — plus `rupx-cli exportchain`; IPFS step unrun here (no `ipfs`)
 
 **Checkpoint**: US6 passes quickstart §8 independently.
