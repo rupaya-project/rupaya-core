@@ -58,6 +58,8 @@ foreach(it test_payment test_savings test_savings_cap test_doublespend test_offl
 endforeach()
 # ~75 s normally, ~380 s under UBSan (every wallet command resyncs through the instrumented node).
 set_tests_properties(test_arrangements PROPERTIES TIMEOUT 900)
+# ~150 s alone under UBSan but up to ~280 s inside a -j6 run (SLH-DSA signing and key derivation).
+set_tests_properties(test_savings test_savings_cap PROPERTIES TIMEOUT 600)
 rupx_add_test(supply_cap unit/supply_cap.c LIBS rupx-core)
 rupx_add_test(test_coinbase_limits unit/test_coinbase_limits.c LIBS rupxd-lib rupx-pow)
 add_test(NAME test_genesis_tool COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/integration/test_genesis_tool.sh ${CMAKE_BINARY_DIR})
