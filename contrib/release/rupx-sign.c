@@ -39,7 +39,7 @@ static int read_hex_file(const char *path, uint8_t *out, size_t n) {
     int ok;
     if (f) fclose(f);
     buf[got] = 0;
-    ok = got >= 2 * n && unhex(buf, out, n) && (buf[2 * n] == 0 || buf[2 * n + 1] == 0);
+    ok = (got == 2 * n || (got == 2 * n + 1 && buf[2 * n] == '\n')) && unhex(buf, out, n);
     wipe(buf, sizeof buf);
     return ok;
 }
@@ -58,6 +58,7 @@ static int file_hash(const char *path, uint8_t h[32]) {
     if (!f) return 0;
     rupx_sha256_init_tagged(&c, "RUPX/release");
     while ((n = fread(buf, 1, sizeof buf, f)) > 0) rupx_sha256_write(&c, buf, n);
+    if (ferror(f)) { fclose(f); return 0; }
     fclose(f);
     rupx_sha256_final(&c, h);
     return 1;
@@ -73,14 +74,23 @@ int main(int argc, char **argv) {
         fclose(r);
         rupx_slhdsa_keygen(seed, pk, sk);
         wipe(seed, sizeof seed);
-        if ((fd = open(argv[2], O_WRONLY | O_CREAT | O_EXCL, 0600)) < 0 || !(o = fdopen(fd, "w"))) {
+        if ((fd = open(argv[2], O_WRONLY | O_CREAT | O_EXCL, 0600)) < 0) {
             fprintf(stderr, "cannot create %s (it must not exist)\n", argv[2]);
+            wipe(sk, sizeof sk);
+            return 2;
+        }
+        if (!(o = fdopen(fd, "w"))) {
+            close(fd);
+            unlink(argv[2]);
             wipe(sk, sizeof sk);
             return 2;
         }
         write_hex(o, sk, 64);
         wipe(sk, sizeof sk);
-        if (fclose(o) != 0) return 2;
+        if ((ferror(o) != 0) + (fclose(o) != 0)) {
+            unlink(argv[2]);
+            return 2;
+        }
         write_hex(stdout, pk, 32);
         return 0;
     }

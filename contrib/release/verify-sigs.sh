@@ -21,7 +21,7 @@ good=0; seen_keys=""
 for sig in sigs/*.sig; do
   [ -e "$sig" ] || continue
   name=$(basename "$sig" .sig)
-  key=$(awk -v n="$name" '!/^#/ && $1 == n { print $2 }' "$ALLOWED" | head -1)
+  key=$(awk -v n="$name" '!/^#/ && $1 == n { print tolower($2) }' "$ALLOWED" | head -1)
   if [ -z "$key" ]; then echo "  $name: not in allowed_signers, ignored"; continue; fi
   if "$RUPX_SIGN" verify "$key" SHA256SUMS "$sig" >/dev/null 2>&1; then
     case " $seen_keys " in *" $key "*) echo "  $name: same key as another signer, counted once"; continue ;; esac

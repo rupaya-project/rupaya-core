@@ -55,4 +55,25 @@ grep -q "bin/rupx-cli does not match" "$WORK/out" || fail "tampering not named: 
 printf 'rupx-cli binary' > "$WORK/rel/bin/rupx-cli"; printf 'x' > "$WORK/rel/bin/extra"
 verify >"$WORK/out" && fail "an unlisted file must fail"
 grep -q "not in SHA256SUMS: bin/extra" "$WORK/out" || fail "extra file not named"
+# The same key listed twice, once in upper case, signed once: still one signer.
+release
+"$ATTEST" "$WORK/rel" "$WORK/alice" alice >/dev/null
+{ cat "$WORK/allowed" | grep -v '^eve '; echo "eve $(tr a-f A-F < "$WORK/alice.pub")"; } > "$WORK/allowed_case"
+cp "$WORK/rel/sigs/alice.sig" "$WORK/rel/sigs/eve.sig"
+"$VERIFY" "$WORK/rel" "$WORK/allowed_case" 2 >"$WORK/out" && fail "an upper-case copy of a key must not make 2 signers"
+grep -q "eve: same key as another signer" "$WORK/out" || fail "case-variant duplicate not detected: $(cat "$WORK/out")"
+
+# A SHA256SUMS changed after signing, a signature file with trailing junk, and keygen over an existing file.
+release
+for n in alice bob carol; do "$ATTEST" "$WORK/rel" "$WORK/$n" "$n" >/dev/null; done
+cp "$WORK/rel/SHA256SUMS" "$WORK/sums.orig"
+printf '%s\n' "$(cat "$WORK/sums.orig")" "0000000000000000000000000000000000000000000000000000000000000000  SPEC.md" > "$WORK/rel/SHA256SUMS"
+verify >"$WORK/out" && fail "a modified SHA256SUMS must fail"
+cp "$WORK/sums.orig" "$WORK/rel/SHA256SUMS"
+verify >/dev/null || fail "restored SHA256SUMS should verify"
+echo junk >> "$WORK/rel/sigs/carol.sig"
+[ "$("$SIGN" verify "$(cat "$WORK/carol.pub")" "$WORK/rel/SHA256SUMS" "$WORK/rel/sigs/carol.sig")" = BAD ] || fail "trailing junk in a signature file must be BAD"
+cp "$WORK/alice" "$WORK/alice.before"
+"$SIGN" keygen "$WORK/alice" >/dev/null 2>&1 && fail "keygen must refuse to overwrite"
+cmp -s "$WORK/alice" "$WORK/alice.before" || fail "keygen changed an existing key file"
 echo "release signatures OK: 3 independent signers required; duplicates, unlisted keys, forgeries, tampering refused"
