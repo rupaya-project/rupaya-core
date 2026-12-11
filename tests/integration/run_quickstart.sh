@@ -23,6 +23,7 @@ run 0 "ctest (all suites)" ctest --test-dir "$B" -j6
 run 1 "supply_cap" "$B/tests/supply_cap"
 run 2 "test_payment.sh" tests/integration/test_payment.sh "$B"
 run 2 "test_savings.sh" tests/integration/test_savings.sh "$B"
+run 2 "test_savings_cap.sh" tests/integration/test_savings_cap.sh "$B"
 skip 2 "SC-005 first-time users" "needs ≥ 5 people (T130)"
 run 3 "test_offline.sh" tests/integration/test_offline.sh "$B"
 run 3 "test_qr / test_sms_codec" sh -c "'$B/tests/test_qr' && '$B/tests/test_sms_codec'"

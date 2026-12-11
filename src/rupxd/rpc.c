@@ -494,11 +494,14 @@ int rupx_rpc_step(rupx_node *n) {
             size_t done = 0;
             while (done < out.len) {
                 ssize_t w = write(fd, out.buf + done, out.len - done);
+                if (w < 0 && errno == EINTR) continue;
                 if (w < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) { /* accepted sockets inherit O_NONBLOCK (BSD/macOS) */
                     struct pollfd pw;
+                    int pr;
                     pw.fd = fd;
                     pw.events = POLLOUT;
-                    if (poll(&pw, 1, 2000) == 1) continue;
+                    while ((pr = poll(&pw, 1, 2000)) < 0 && errno == EINTR) {}
+                    if (pr == 1) continue;
                 }
                 if (w <= 0) break;
                 done += (size_t)w;

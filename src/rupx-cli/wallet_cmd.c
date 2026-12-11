@@ -208,7 +208,7 @@ int rupx_cli_wallet(rupx_net net, const char *path, int argc, char **argv) {
     }
     rupx_inherit_warn(&w, tip, stderr);
     if (strcmp(cmd, "sync") == 0 || strcmp(cmd, "balance") == 0 || strcmp(cmd, "savings") == 0) {
-        int sv = cmd[0] == 's' && cmd[1] == 'a';
+        int sv = strcmp(cmd, "savings") == 0;
         uint64_t spendable, pending, total = rupx_wallet_balance(&w, tip, sv, &spendable, &pending);
         printf("{\"height\":%u,", tip);
         print_rupx(sv ? "savings" : "balance", total, ",");
@@ -223,15 +223,32 @@ int rupx_cli_wallet(rupx_net net, const char *path, int argc, char **argv) {
         uint32_t i0 = w.pq_next;
         char txhex[65];
         if (argc < 2) { rupx_wallet_free(&w); return fail(RUPX_ERR_AMOUNT_RANGE); }
-        if (strcmp(argv[1], "all") == 0) { /* everything spendable minus the fee, so no change is left */
-            for (i = 0; i < w.n_coins; i++) {
-                const rupx_wcoin *c = &w.coins[i];
-                nin += c->kind != RUPX_COIN_SCRIPT && c->kind != RUPX_COIN_PQ && c->state == RUPX_COIN_UNSPENT &&
-                       (!c->is_coinbase || (uint64_t)c->height + RUPX_COINBASE_MATURITY <= (uint64_t)tip + 1);
+        if (strcmp(argv[1], "all") == 0) { /* what one send carries: the largest RUPX_MAX_SEND_INPUTS coins minus the fee */
+            uint64_t sum = 0;
+            size_t left = 0, take;
+            char *used = calloc(w.n_coins ? w.n_coins : 1, 1);
+            if (!used) { rupx_wallet_free(&w); return fail(RUPX_ERR_IO); }
+            for (take = 0; take < RUPX_MAX_SEND_INPUTS; take++) {
+                size_t best = w.n_coins;
+                for (i = 0; i < w.n_coins; i++) {
+                    const rupx_wcoin *c = &w.coins[i];
+                    if (used[i] || c->kind == RUPX_COIN_SCRIPT || c->kind == RUPX_COIN_PQ || c->state != RUPX_COIN_UNSPENT ||
+                        (c->is_coinbase && (uint64_t)c->height + RUPX_COINBASE_MATURITY > (uint64_t)tip + 1))
+                        continue; /* same eligibility as the selection in rupx_wallet_send */
+                    if (best == w.n_coins || c->amount > w.coins[best].amount) best = i;
+                }
+                if (best == w.n_coins) break;
+                used[best] = 1;
+                sum += w.coins[best].amount;
+                nin++;
             }
+            free(used);
             rupx_wallet_balance(&w, tip, RUPX_POCKET_SPENDING, &spendable, &pending);
-            fee = rate * rupx_send_size_bound(nin > RUPX_MAX_SEND_INPUTS ? RUPX_MAX_SEND_INPUTS : nin, 0, 2);
-            to.amount = spendable > fee ? spendable - fee : 0;
+            left = spendable > sum;
+            fee = rate * rupx_send_size_bound(nin, 0, 2);
+            to.amount = sum > fee ? sum - fee : 0;
+            if (left) fprintf(stderr, "rupx-cli: more than %d coins: moving the largest %llu now; run tosavings all again for the rest\n",
+                              RUPX_MAX_SEND_INPUTS, (unsigned long long)nin);
         } else if (!parse_amount(argv[1], &to.amount)) {
             rupx_wallet_free(&w);
             return fail(RUPX_ERR_AMOUNT_RANGE);
@@ -424,7 +441,11 @@ int rupx_cli_send(rupx_net net, const char *path, int argc, char **argv) {
     for (k = 2; k < argc; k++) {
         if (strcmp(argv[k], "--offline") == 0) offline = 1;
         else if (strncmp(argv[k], "--export=", 9) == 0) export_how = argv[k] + 9, offline = 1;
-        else if (strcmp(argv[k], "--from") == 0 && k + 1 < argc && strcmp(argv[k + 1], "savings") == 0) pocket = RUPX_POCKET_SAVINGS, k++;
+        else if (strcmp(argv[k], "--from") == 0) {
+            if (k + 1 >= argc || strcmp(argv[k + 1], "savings") != 0)
+                return fail_msg(RUPX_ERR_BAD_CONFIG, "usage: --from savings (the only pocket you can name; omit it to spend normally)");
+            pocket = RUPX_POCKET_SAVINGS, k++;
+        }
         else rate = strtoull(argv[k], NULL, 10);
     }
     if (pocket == RUPX_POCKET_SAVINGS && offline)

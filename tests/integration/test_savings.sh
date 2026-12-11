@@ -25,6 +25,9 @@ wallet b wallet balance | grep -q '"balance":"10.00000000"' || fail "B should ho
 S=$(wallet a wallet savings | field savings)
 awk -v s="$S" 'BEGIN { exit !(s > 39.9 && s < 40) }' || fail "A savings should be 40 minus the fee, got $S"
 
+wallet a send "$KADDR" 1 >/dev/null; node generate 1 "$MINE" >/dev/null
+[ "$(wallet a wallet savings | field savings)" = "$S" ] || fail "a plain send must leave savings alone"
+
 SP=$(wallet b wallet address | field address)
 if wallet a send "$SP" 1 --from savings >"$WORK/out" 2>&1; then fail "savings to a silent-payment address must be refused"; fi
 grep -q "silent-payment" "$WORK/out" || fail "refusal must say why: $(cat "$WORK/out")"
