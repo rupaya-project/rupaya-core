@@ -44,6 +44,7 @@ void rupx_wallet_free(rupx_wallet *w) {
     for (i = 0; i < w->n_hist; i++) free(w->hist[i].raw);
     free(w->hist);
     free(w->coins);
+    free(w->pq_pk);
     rupx_keys_wipe(&w->keys);
     memset(w, 0, sizeof *w);
 }
@@ -116,6 +117,32 @@ rupx_warr *rupx_wallet_add_arr(rupx_wallet *w, const uint8_t *script, size_t len
     return a;
 }
 
+int rupx_wallet_pq_extend(rupx_wallet *w, uint32_t n) {
+    uint8_t sk[64];
+    if (n > w->n_pq) {
+        uint8_t(*p)[32] = realloc(w->pq_pk, (size_t)n * 32);
+        if (!p) return RUPX_ERR_IO;
+        w->pq_pk = p;
+    }
+    while (w->n_pq < n) {
+        int err = rupx_keys_pq(&w->keys, w->n_pq, w->pq_pk[w->n_pq], sk);
+        memzero(sk, sizeof sk);
+        if (err) return err;
+        w->n_pq++;
+    }
+    return RUPX_OK;
+}
+
+int rupx_wallet_pq_find(const rupx_wallet *w, const uint8_t pk[32], uint32_t *i) {
+    uint32_t k;
+    for (k = 0; k < w->n_pq; k++)
+        if (memcmp(w->pq_pk[k], pk, 32) == 0) {
+            *i = k;
+            return 1;
+        }
+    return 0;
+}
+
 static int random_bytes(uint8_t *out, size_t n) {
     FILE *f = fopen("/dev/urandom", "rb");
     size_t got = f ? fread(out, 1, n, f) : 0;
@@ -127,6 +154,7 @@ static size_t plaintext_size(const rupx_wallet *w) {
     size_t n = 32 + 4 + 4 + 32 + 10 + w->n_coins * (32 + 4 + 8 + 1 + 32 + 32 + 4 + 1 + 1) + 10, i;
     for (i = 0; i < w->n_hist; i++) n += 32 + 1 + 1 + 4 + 8 + 8 + 10 + w->hist[i].raw_len;
     for (i = 0, n += 10; i < w->n_arr; i++) n += 10 + w->arr[i].script_len + 1 + 32;
+    n += 4 + 10 + 32 * (size_t)w->n_pq;
     return n;
 }
 
@@ -175,6 +203,10 @@ int rupx_wallet_save(const rupx_wallet *w, const char *path, const char *passphr
         rupx_write_u8(&pw, w->arr[i].has_preimage);
         rupx_write_raw(&pw, w->arr[i].preimage, 32);
     }
+    /* Savings keys (added with post-quantum savings; older files load with none). */
+    rupx_write_u32(&pw, w->pq_next);
+    rupx_write_varint(&pw, w->n_pq);
+    for (i = 0; i < w->n_pq; i++) rupx_write_raw(&pw, w->pq_pk[i], 32);
     if (pw.err) goto done;
 
     rupx_writer_init(&hw, hdr, sizeof hdr);
@@ -293,6 +325,12 @@ int rupx_wallet_load(rupx_wallet *w, const char *path, const char *passphrase) {
             rupx_read_u8(&r, &a->has_preimage);
             rupx_read_raw(&r, a->preimage, 32);
         }
+    }
+    if (!r.err && rupx_reader_remaining(&r)) {
+        rupx_read_u32(&r, &w->pq_next);
+        rupx_read_varint(&r, &n);
+        if (n > (1u << 20) || !(w->pq_pk = malloc(n ? (size_t)n * 32 : 1))) { err = RUPX_ERR_IO; goto done; }
+        for (i = 0; i < n && !r.err; i++, w->n_pq++) rupx_read_raw(&r, w->pq_pk[i], 32);
     }
     err = r.err ? RUPX_ERR_IO : RUPX_OK;
 done:

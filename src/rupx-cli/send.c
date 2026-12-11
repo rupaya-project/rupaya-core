@@ -15,13 +15,14 @@ static int mature(const rupx_wcoin *c, uint32_t tip) {
     return !c->is_coinbase || (uint64_t)c->height + RUPX_COINBASE_MATURITY <= (uint64_t)tip + 1;
 }
 
-uint64_t rupx_wallet_balance(const rupx_wallet *w, uint32_t tip, uint64_t *spendable, uint64_t *pending) {
+uint64_t rupx_wallet_balance(const rupx_wallet *w, uint32_t tip, int pocket, uint64_t *spendable, uint64_t *pending) {
     uint64_t total = 0;
     size_t i;
     *spendable = *pending = 0;
     for (i = 0; i < w->n_coins; i++) {
         const rupx_wcoin *c = &w->coins[i];
         if (c->kind == RUPX_COIN_SCRIPT) continue; /* shared: shown per arrangement, not as our balance */
+        if ((c->kind == RUPX_COIN_PQ) != (pocket == RUPX_POCKET_SAVINGS)) continue;
         if (c->state == RUPX_COIN_UNSPENT) {
             total += c->amount;
             if (mature(c, tip)) *spendable += c->amount;
@@ -76,7 +77,7 @@ int rupx_wallet_send(rupx_wallet *w, const rupx_recipient *to, size_t n_to, uint
             rupx_wcoin *c = &w->coins[i];
             int taken = 0;
             for (j = 0; j < n_sel; j++) taken |= sel[j] == c;
-            if (!taken && c->kind != RUPX_COIN_SCRIPT && c->state == RUPX_COIN_UNSPENT && mature(c, tip) &&
+            if (!taken && c->kind != RUPX_COIN_SCRIPT && c->kind != RUPX_COIN_PQ && c->state == RUPX_COIN_UNSPENT && mature(c, tip) &&
                 (!best || c->amount > best->amount))
                 best = c;
         }

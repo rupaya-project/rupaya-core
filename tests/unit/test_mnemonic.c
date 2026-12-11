@@ -80,6 +80,20 @@ RUPX_TEST(test_pq_keys) {
     RUPX_CHECK_EQ_INT(rupx_vectors_load(RUPX_VECTOR_DIR "/pq_keys.hex", check_pq, NULL), 3);
 }
 
+/* keys_from_entropy must keep the BIP39 seed (it feeds the savings keys). */
+RUPX_TEST(test_keys_keep_seed) {
+    uint8_t ent[32], seed[64];
+    rupx_wallet_keys k;
+    const char *m;
+    memset(ent, 7, 32);
+    m = mnemonic_from_data(ent, 32);
+    RUPX_CHECK(m != NULL);
+    mnemonic_to_seed(m, "", seed, NULL);
+    mnemonic_clear();
+    RUPX_CHECK_EQ_INT(rupx_keys_from_entropy(ent, &k), RUPX_OK);
+    RUPX_CHECK_EQ_BYTES(k.seed, seed, 64);
+}
+
 RUPX_TEST(test_vectors) {
     int a = 0, b = 0, c = 0;
     RUPX_CHECK_EQ_INT(rupx_vectors_load(RUPX_VECTOR_DIR "/bip39.hex", check_bip39, &a), 24);
@@ -92,5 +106,6 @@ RUPX_TEST(test_vectors) {
 int main(void) {
     RUPX_RUN(test_vectors);
     RUPX_RUN(test_pq_keys);
+    RUPX_RUN(test_keys_keep_seed);
     return RUPX_TEST_RESULT();
 }

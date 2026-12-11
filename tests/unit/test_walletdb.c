@@ -2,6 +2,7 @@
 #define _POSIX_C_SOURCE 200809L
 #include "rupx/error.h"
 #include "rupx_test.h"
+#include "send.h"
 #include "wallet.h"
 
 #include <stdlib.h>
@@ -50,9 +51,37 @@ RUPX_TEST(test_round_trip_and_tamper) {
     rupx_wallet_free(&w);
 }
 
+RUPX_TEST(test_walletdb_savings_roundtrip) {
+    rupx_wallet w, r;
+    uint8_t ent[32];
+    rupx_wcoin *c;
+    uint32_t i;
+    memset(ent, 7, 32);
+    RUPX_CHECK_EQ_INT(rupx_wallet_init(&w, RUPX_NET_REGTEST, ent, 0), RUPX_OK);
+    RUPX_CHECK_EQ_INT(rupx_wallet_pq_extend(&w, 3), RUPX_OK);
+    w.pq_next = 2;
+    c = rupx_wallet_add_coin(&w);
+    c->kind = RUPX_COIN_PQ; c->amount = 5000; c->tweak[0] = 1;
+    memcpy(c->x, w.pq_pk[1], 32);
+    RUPX_CHECK_EQ_INT(rupx_wallet_save(&w, path, "pw"), RUPX_OK);
+    RUPX_CHECK_EQ_INT(rupx_wallet_load(&r, path, "pw"), RUPX_OK);
+    RUPX_CHECK_EQ_INT(r.pq_next, 2);
+    RUPX_CHECK_EQ_INT(r.n_pq, 3);
+    RUPX_CHECK(rupx_wallet_pq_find(&r, w.pq_pk[2], &i) && i == 2);
+    RUPX_CHECK_EQ_INT(r.coins[0].kind, RUPX_COIN_PQ);
+    {
+        uint64_t sp, pe;
+        RUPX_CHECK_EQ_INT(rupx_wallet_balance(&r, 1000, RUPX_POCKET_SAVINGS, &sp, &pe), 5000);
+        RUPX_CHECK_EQ_INT(rupx_wallet_balance(&r, 1000, RUPX_POCKET_SPENDING, &sp, &pe), 0);
+    }
+    rupx_wallet_free(&w);
+    rupx_wallet_free(&r);
+}
+
 int main(void) {
     snprintf(path, sizeof path, "%s/rupx_wallet_%d.dat", getenv("TMPDIR") ? getenv("TMPDIR") : ".", (int)getpid());
     RUPX_RUN(test_round_trip_and_tamper);
+    RUPX_RUN(test_walletdb_savings_roundtrip);
     unlink(path);
     return RUPX_TEST_RESULT();
 }

@@ -188,7 +188,7 @@ int rupx_cli_wallet(rupx_net net, const char *path, int argc, char **argv) {
     }
     rupx_inherit_warn(&w, tip, stderr);
     if (strcmp(cmd, "sync") == 0 || strcmp(cmd, "balance") == 0) {
-        uint64_t spendable, pending, total = rupx_wallet_balance(&w, tip, &spendable, &pending);
+        uint64_t spendable, pending, total = rupx_wallet_balance(&w, tip, RUPX_POCKET_SPENDING, &spendable, &pending);
         printf("{\"height\":%u,", tip);
         print_rupx("balance", total, ",");
         print_rupx("spendable", spendable, ",");
@@ -207,12 +207,12 @@ int rupx_cli_wallet(rupx_net net, const char *path, int argc, char **argv) {
         for (i = 0; i < w.n_coins; i++) {
             char tx[65], x[65];
             const rupx_wcoin *c = &w.coins[i];
-            static const char *const kinds[] = {"silent", "mining", "arrangement", "key"};
+            static const char *const kinds[] = {"silent", "mining", "arrangement", "key", "savings"};
             if (c->state == RUPX_COIN_SPENT) continue;
             rupx_tohex(c->txid, 32, tx);
             rupx_tohex(c->x, 32, x);
             printf("{\"outpoint\":\"%s:%u\",\"key\":\"%s\",\"height\":%u,\"kind\":\"%s\",\"state\":\"%s\",", tx, c->index, x,
-                   c->height, kinds[c->kind & 3], c->state ? "pending" : "unspent");
+                   c->height, kinds[c->kind < 5 ? c->kind : 0], c->state ? "pending" : "unspent");
             print_rupx("amount", c->amount, "}\n");
         }
     } else {

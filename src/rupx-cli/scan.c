@@ -30,10 +30,11 @@ static int pools_get(pools *p) {
     return p->txs && p->ins && p->outs ? RUPX_OK : RUPX_ERR_IO;
 }
 
-static void add_coin(rupx_wallet *w, const uint8_t txid[32], uint32_t index, const rupx_txout *o, uint8_t kind,
+static rupx_wcoin *add_coin(rupx_wallet *w, const uint8_t txid[32], uint32_t index, const rupx_txout *o, uint8_t kind,
                      const uint8_t tweak[32], uint32_t height, uint8_t coinbase) {
     rupx_wcoin *c;
-    if (rupx_wallet_find_coin(w, txid, index) || !(c = rupx_wallet_add_coin(w))) return; /* already known */
+    if ((c = rupx_wallet_find_coin(w, txid, index))) return c; /* already known */
+    if (!(c = rupx_wallet_add_coin(w))) return NULL;
     memcpy(c->txid, txid, 32);
     c->index = index;
     c->amount = o->amount;
@@ -43,6 +44,7 @@ static void add_coin(rupx_wallet *w, const uint8_t txid[32], uint32_t index, con
     c->height = height;
     c->is_coinbase = coinbase;
     c->state = RUPX_COIN_UNSPENT;
+    return c;
 }
 
 /* An HTLC claim's witness is [sig, preimage, 0x01, script]: keep a preimage that matches the hash. */
@@ -113,11 +115,20 @@ int rupx_wallet_scan_block(rupx_wallet *w, const uint8_t *block, size_t len, uin
         /* 2a. Payments to our key address, and to arrangements we watch (any transaction). */
         for (j = 0; j < tx->n_out; j++) {
             const rupx_txout *o = &tx->out[j];
+            uint32_t pqi;
             if (o->type == RUPX_PAY_KEY && memcmp(o->payload, w->keys.arrange_x, 32) == 0) {
                 add_coin(w, txid, (uint32_t)j, o, RUPX_COIN_KEY, NULL, height, tx->is_coinbase);
                 received += o->amount;
             } else if (o->type == RUPX_PAY_SCRIPT && rupx_wallet_find_arr(w, o->payload)) {
                 add_coin(w, txid, (uint32_t)j, o, RUPX_COIN_SCRIPT, NULL, height, tx->is_coinbase);
+            } else if (o->type == RUPX_PAY_PQ && rupx_wallet_pq_find(w, o->payload, &pqi)) {
+                rupx_wcoin *nc = add_coin(w, txid, (uint32_t)j, o, RUPX_COIN_PQ, NULL, height, tx->is_coinbase);
+                if (!nc) return RUPX_ERR_IO;
+                nc->tweak[0] = (uint8_t)pqi; nc->tweak[1] = (uint8_t)(pqi >> 8);
+                nc->tweak[2] = (uint8_t)(pqi >> 16); nc->tweak[3] = (uint8_t)(pqi >> 24);
+                if (pqi >= w->pq_next) w->pq_next = pqi + 1;
+                if (rupx_wallet_pq_extend(w, w->pq_next + 20)) return RUPX_ERR_IO; /* §9.5 gap of 20 */
+                received += o->amount;
             }
         }
         /* 2b. Payments to us: coinbase to the mining key, or silent payments found via the tweak. */
@@ -202,6 +213,8 @@ int rupx_wallet_sync(rupx_wallet *w, rupx_rpc_fn rpc, uint32_t *tip_out) {
     uint32_t h;
     static uint8_t block[RUPX_MAX_BLOCK_SIZE];
     int err = RUPX_OK;
+
+    if (rupx_wallet_pq_extend(w, w->pq_next + 20)) return RUPX_ERR_IO; /* §9.5: look 20 savings keys ahead */
 
     if (!(reply = call1(rpc, "getinfo", NULL))) return RUPX_ERR_IO;
     if (!rupx_json_uint(reply, "height", &tip)) { free(reply); return RUPX_ERR_IO; }

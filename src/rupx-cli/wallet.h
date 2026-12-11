@@ -9,7 +9,8 @@
 
 /* How a coin is spent: SP = b_spend + tweak; MINING = mining key; KEY = arrangement key (paid to
  * our key address); SCRIPT = an arrangement output (x holds its script hash), never in balance. */
-enum { RUPX_COIN_SP = 0, RUPX_COIN_MINING = 1, RUPX_COIN_SCRIPT = 2, RUPX_COIN_KEY = 3 };
+enum { RUPX_COIN_SP = 0, RUPX_COIN_MINING = 1, RUPX_COIN_SCRIPT = 2, RUPX_COIN_KEY = 3,
+       RUPX_COIN_PQ = 4 /* savings: x = SLH-DSA public key, tweak[0..3] = key index (u32 LE) */ };
 enum { RUPX_COIN_UNSPENT = 0, RUPX_COIN_PENDING = 1, RUPX_COIN_SPENT = 2 };
 /* Payment states (FR-027, data-model.md) */
 enum { RUPX_PAY_SIGNED_OFFLINE = 0, RUPX_PAY_SEEN = 1, RUPX_PAY_CONFIRMED = 2, RUPX_PAY_FAILED = 3 };
@@ -58,6 +59,9 @@ typedef struct {
     size_t n_hist, cap_hist;
     rupx_warr *arr;
     size_t n_arr, cap_arr;
+    uint32_t pq_next;      /* next unused savings key index */
+    uint8_t (*pq_pk)[32];  /* derived savings public keys 0 .. n_pq-1 (keygen is slow, so cached) */
+    uint32_t n_pq;
 } rupx_wallet;
 
 #define RUPX_WALLET_KDF_ITERS 210000u
@@ -76,6 +80,11 @@ rupx_wcoin *rupx_wallet_find_coin(rupx_wallet *w, const uint8_t txid[32], uint32
 /* Add (or find) the arrangement with this script. */
 rupx_warr *rupx_wallet_add_arr(rupx_wallet *w, const uint8_t *script, size_t len);
 rupx_warr *rupx_wallet_find_arr(rupx_wallet *w, const uint8_t id[32]);
+
+/* Derive and cache savings keys until n_pq >= n. */
+int rupx_wallet_pq_extend(rupx_wallet *w, uint32_t n);
+/* 1 and *i set if pk is one of our cached savings keys. */
+int rupx_wallet_pq_find(const rupx_wallet *w, const uint8_t pk[32], uint32_t *i);
 
 const char *rupx_pay_state_name(uint8_t state);
 

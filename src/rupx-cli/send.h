@@ -21,6 +21,8 @@ typedef struct {
 int rupx_wallet_send(rupx_wallet *w, const rupx_recipient *to, size_t n_to, uint64_t fee_rate, uint32_t tip,
                      const uint8_t **raw, size_t *raw_len, uint8_t txid[32], uint64_t *fee_out);
 
-uint64_t rupx_wallet_balance(const rupx_wallet *w, uint32_t tip, uint64_t *spendable, uint64_t *pending);
+enum { RUPX_POCKET_SPENDING = 0, RUPX_POCKET_SAVINGS = 1 };
+/* Balance of one pocket (savings = RUPX_COIN_PQ coins only). */
+uint64_t rupx_wallet_balance(const rupx_wallet *w, uint32_t tip, int pocket, uint64_t *spendable, uint64_t *pending);
 
 #endif
