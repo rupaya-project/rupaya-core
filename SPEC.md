@@ -739,3 +739,16 @@ a fresh, unlinkable `PAY_KEY` output.
 
 Vectors: `tests/vectors/silentpay.hex`, `tests/vectors/wallet_keys.hex`, `tests/vectors/bip39.hex`,
 `tests/vectors/bech32m.hex`
+
+### §9.5 Post-quantum savings keys
+
+A wallet's post-quantum keys come from the same BIP39 seed (64 bytes, empty passphrase) as its
+other keys, so the 24 words back them up too. Key `i` (u32, from 0):
+
+    seed48 = first 48 bytes of ( H_"RUPX/pq-key"(seed || u32 LE i) || H_"RUPX/pq-key2"(seed || u32 LE i) )
+    (pk, sk) = SLH-DSA keygen(seed48)    (§1.5; seed48 = SK.seed || SK.prf || PK.seed)
+
+Each receive into savings uses the next unused `i` and pays a version 3 address (§7.4). A
+restoring wallet derives keys in order and stops after 20 consecutive keys with no payment.
+
+Vectors: `tests/vectors/pq_keys.hex` (name | seed[64] u32 LE i | pk[32] sk[64])

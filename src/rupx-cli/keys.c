@@ -7,6 +7,8 @@
 #include "memzero.h"
 #include "rupx/bech32m.h"
 #include "rupx/error.h"
+#include "rupx/hash.h"
+#include "rupx/slhdsa.h"
 #include "rupx/silentpay.h"
 #include "rupx/tx.h"
 #include "secp256k1.h"
@@ -73,6 +75,7 @@ int rupx_keys_from_entropy(const uint8_t entropy[32], rupx_wallet_keys *k) {
     if (!err) err = derive(seed, scan, 5, k->scan);
     if (!err) err = derive(seed, mining, 5, k->mining);
     if (!err) err = derive(seed, arrange, 5, k->arrange);
+    memcpy(k->seed, seed, 64);
     memzero(seed, sizeof seed);
     if (!err) err = rupx_sp_pubkey(k->spend, k->B_spend);
     if (!err) err = rupx_sp_pubkey(k->scan, k->B_scan);
@@ -160,5 +163,20 @@ int rupx_dest_decode(rupx_net net, const char *addr, rupx_dest *d) {
         secp256k1_xonly_pubkey p; /* must be a real key, or the coins are lost */
         if (!secp256k1_xonly_pubkey_parse(ctx(), &p, d->payload)) return RUPX_ERR_BAD_ADDRESS;
     }
+    return RUPX_OK;
+}
+
+int rupx_keys_pq(const rupx_wallet_keys *k, uint32_t i, uint8_t pk[32], uint8_t sk[64]) {
+    uint8_t msg[68], h[64];
+    memcpy(msg, k->seed, 64);
+    msg[64] = (uint8_t)i;
+    msg[65] = (uint8_t)(i >> 8);
+    msg[66] = (uint8_t)(i >> 16);
+    msg[67] = (uint8_t)(i >> 24);
+    rupx_tagged_hash("RUPX/pq-key", msg, sizeof msg, h);
+    rupx_tagged_hash("RUPX/pq-key2", msg, sizeof msg, h + 32);
+    rupx_slhdsa_keygen(h, pk, sk); /* first 48 bytes */
+    memzero(msg, sizeof msg);
+    memzero(h, sizeof h);
     return RUPX_OK;
 }

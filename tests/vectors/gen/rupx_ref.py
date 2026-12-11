@@ -1609,3 +1609,9 @@ def slh_verify(pk, msg, sig, ctx=b"", internal=False):
     adrs = _Adrs(); adrs.tree(tree); adrs.type(_FORS_TREE); adrs.keypair(leaf)
     pk_fors = _fors_pk_from_sig(sig_fors, md, pk_seed, adrs)
     return _ht_verify(pk_fors, sig_ht, pk_seed, tree, leaf, pk_root)
+
+
+def pq_key(seed, i):
+    ib = i.to_bytes(4, "little")
+    seed48 = (tagged_hash("RUPX/pq-key", seed + ib) + tagged_hash("RUPX/pq-key2", seed + ib))[:48]
+    return slh_keygen(seed48)

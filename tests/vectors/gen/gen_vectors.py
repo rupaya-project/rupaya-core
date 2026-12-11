@@ -881,6 +881,16 @@ def wallet_key_vectors(directory):
     return lines
 
 
+def pq_key_vectors(directory):
+    words = R.bip39_wordlist(os.path.join(directory, "..", "..", "vendor", "trezor-crypto", "bip39_english.c"))
+    lines = ["# pq_keys (SPEC.md §9.5): name | seed[64] u32 LE i | pk[32] sk[64]"]
+    seed = R.bip39_seed(R.bip39_mnemonic(h(6000), words))
+    for i in (0, 1, 19):
+        pk, sk = R.pq_key(seed, i)
+        lines.append(f"pq_key_{i} | {seed.hex()}{i.to_bytes(4, 'little').hex()} | {(pk + sk).hex()}")
+    return lines
+
+
 def vb_version(bit, period_counts, x):
     """Block x's version in a versionbits vector: per period, `sig` blocks signal, then `top`
     set the bit under other top bits, then `other` signal another bit; the rest are version 1."""
@@ -986,6 +996,7 @@ def main(directory):
     write(directory, "silentpay.hex", silentpay_vectors())
     write(directory, "slhdsa.hex", slhdsa_vectors())
     write(directory, "wallet_keys.hex", wallet_key_vectors(directory))
+    write(directory, "pq_keys.hex", pq_key_vectors(directory))
     write(directory, "scripts_arrangements.hex", arrangement_vectors())
     write(directory, "wallet_addrs.hex", wallet_addr_vectors(directory))
     for group, lines in script_vectors().items():

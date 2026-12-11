@@ -55,6 +55,7 @@ plus `tests/vectors/py/validate_tx.py`, a spec-only transaction validator (T115)
 | `lwma.hex` | 9 | §5.6 | `tests/unit/test_lwma.c` |
 | `merkle.hex` | 10 | §4.4 | `tests/unit/test_block.c` |
 | `merkle_proof.hex` | 39 | §4.2 | `tests/unit/test_block.c` |
+| `pq_keys.hex` | 3 | §9.5 | `tests/unit/test_mnemonic.c` |
 | `randomx.hex` | 6 | §5.6 | `tests/unit/test_pow.c` |
 | `script_arith.hex` | 8 | §3.6 | `tests/unit/test_vm.c` |
 | `script_compare.hex` | 14 | §3.6 | `tests/unit/test_vm.c` |

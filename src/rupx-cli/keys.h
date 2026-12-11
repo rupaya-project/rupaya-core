@@ -16,6 +16,7 @@ typedef struct {
     uint8_t B_spend[33], B_scan[33];         /* compressed public keys */
     uint8_t mining_x[32];                    /* x-only key that coinbase payouts use */
     uint8_t arrange[32], arrange_x[32];      /* §7.4: the key this wallet puts into arrangements */
+    uint8_t seed[64];                        /* BIP39 seed; §9.5 post-quantum keys derive from it */
 } rupx_wallet_keys;
 
 /* What an address pays (§9.1 version 0, §7.4 versions 1, 2 and 3). */
@@ -32,6 +33,8 @@ int rupx_keys_from_mnemonic(const char *mnemonic, rupx_wallet_keys *k);
 /* Writes the 24-word phrase for entropy into out (cap >= 256). */
 int rupx_keys_mnemonic(const uint8_t entropy[32], char *out, size_t cap);
 void rupx_keys_wipe(rupx_wallet_keys *k);
+/* §9.5: post-quantum key i (SLH-DSA public key and secret key). */
+int rupx_keys_pq(const rupx_wallet_keys *k, uint32_t i, uint8_t pk[32], uint8_t sk[64]);
 
 int rupx_address_encode(rupx_net net, const uint8_t B_scan[33], const uint8_t B_spend[33], char *out, size_t cap);
 int rupx_address_decode(rupx_net net, const char *addr, uint8_t B_scan[33], uint8_t B_spend[33]);

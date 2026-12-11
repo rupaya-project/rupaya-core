@@ -63,6 +63,23 @@ static int check_keys(const rupx_vector *v, void *p) {
     return 0;
 }
 
+static int check_pq(const rupx_vector *v, void *p) {
+    uint8_t pk[32], sk[64];
+    rupx_wallet_keys k;
+    uint32_t i = (uint32_t)v->input[64] | (uint32_t)v->input[65] << 8 | (uint32_t)v->input[66] << 16 |
+                 (uint32_t)v->input[67] << 24;
+    (void)p;
+    memset(&k, 0, sizeof k);
+    memcpy(k.seed, v->input, 64);
+    RUPX_CHECK_EQ_INT(rupx_keys_pq(&k, i, pk, sk), RUPX_OK);
+    RUPX_CHECK(memcmp(pk, v->expected, 32) == 0 && memcmp(sk, v->expected + 32, 64) == 0);
+    return 0;
+}
+
+RUPX_TEST(test_pq_keys) {
+    RUPX_CHECK_EQ_INT(rupx_vectors_load(RUPX_VECTOR_DIR "/pq_keys.hex", check_pq, NULL), 3);
+}
+
 RUPX_TEST(test_vectors) {
     int a = 0, b = 0, c = 0;
     RUPX_CHECK_EQ_INT(rupx_vectors_load(RUPX_VECTOR_DIR "/bip39.hex", check_bip39, &a), 24);
@@ -74,5 +91,6 @@ RUPX_TEST(test_vectors) {
 
 int main(void) {
     RUPX_RUN(test_vectors);
+    RUPX_RUN(test_pq_keys);
     return RUPX_TEST_RESULT();
 }
