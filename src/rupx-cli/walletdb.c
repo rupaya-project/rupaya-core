@@ -204,9 +204,11 @@ int rupx_wallet_save(const rupx_wallet *w, const char *path, const char *passphr
         rupx_write_raw(&pw, w->arr[i].preimage, 32);
     }
     /* Savings keys (added with post-quantum savings; older files load with none). */
-    rupx_write_u32(&pw, w->pq_next);
-    rupx_write_varint(&pw, w->n_pq);
-    for (i = 0; i < w->n_pq; i++) rupx_write_raw(&pw, w->pq_pk[i], 32);
+    if (w->pq_next || w->n_pq) { /* without savings the file stays in the v0.2 format */
+        rupx_write_u32(&pw, w->pq_next);
+        rupx_write_varint(&pw, w->n_pq);
+        for (i = 0; i < w->n_pq; i++) rupx_write_raw(&pw, w->pq_pk[i], 32);
+    }
     if (pw.err) goto done;
 
     rupx_writer_init(&hw, hdr, sizeof hdr);
@@ -330,7 +332,11 @@ int rupx_wallet_load(rupx_wallet *w, const char *path, const char *passphrase) {
         rupx_read_u32(&r, &w->pq_next);
         rupx_read_varint(&r, &n);
         if (n > (1u << 20) || !(w->pq_pk = malloc(n ? (size_t)n * 32 : 1))) { err = RUPX_ERR_IO; goto done; }
-        for (i = 0; i < n && !r.err; i++, w->n_pq++) rupx_read_raw(&r, w->pq_pk[i], 32);
+        for (i = 0; i < n; i++) {
+            if (rupx_read_raw(&r, w->pq_pk[i], 32)) break;
+            w->n_pq++;
+        }
+        if (!r.err && w->pq_next > w->n_pq) { err = RUPX_ERR_IO; goto done; } /* corrupt */
     }
     err = r.err ? RUPX_ERR_IO : RUPX_OK;
 done:

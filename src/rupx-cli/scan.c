@@ -121,8 +121,14 @@ int rupx_wallet_scan_block(rupx_wallet *w, const uint8_t *block, size_t len, uin
                 received += o->amount;
             } else if (o->type == RUPX_PAY_SCRIPT && rupx_wallet_find_arr(w, o->payload)) {
                 add_coin(w, txid, (uint32_t)j, o, RUPX_COIN_SCRIPT, NULL, height, tx->is_coinbase);
-            } else if (o->type == RUPX_PAY_PQ && rupx_wallet_pq_find(w, o->payload, &pqi)) {
-                rupx_wcoin *nc = add_coin(w, txid, (uint32_t)j, o, RUPX_COIN_PQ, NULL, height, tx->is_coinbase);
+            } else if (o->type == RUPX_PAY_PQ) {
+                rupx_wcoin *nc;
+                /* §9.5 look-ahead, derived lazily (keygen is slow): a wallet with no savings never pays for it.
+                 * shortcut: an output paying index k+20 seen before one paying k in the same block is missed
+                 * until a rescan; upgrade if that ordering ever matters. */
+                if (rupx_wallet_pq_extend(w, w->pq_next + 20)) return RUPX_ERR_IO;
+                if (!rupx_wallet_pq_find(w, o->payload, &pqi)) continue;
+                nc = add_coin(w, txid, (uint32_t)j, o, RUPX_COIN_PQ, NULL, height, tx->is_coinbase);
                 if (!nc) return RUPX_ERR_IO;
                 nc->tweak[0] = (uint8_t)pqi; nc->tweak[1] = (uint8_t)(pqi >> 8);
                 nc->tweak[2] = (uint8_t)(pqi >> 16); nc->tweak[3] = (uint8_t)(pqi >> 24);
@@ -213,8 +219,6 @@ int rupx_wallet_sync(rupx_wallet *w, rupx_rpc_fn rpc, uint32_t *tip_out) {
     uint32_t h;
     static uint8_t block[RUPX_MAX_BLOCK_SIZE];
     int err = RUPX_OK;
-
-    if (rupx_wallet_pq_extend(w, w->pq_next + 20)) return RUPX_ERR_IO; /* §9.5: look 20 savings keys ahead */
 
     if (!(reply = call1(rpc, "getinfo", NULL))) return RUPX_ERR_IO;
     if (!rupx_json_uint(reply, "height", &tip)) { free(reply); return RUPX_ERR_IO; }

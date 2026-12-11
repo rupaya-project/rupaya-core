@@ -31,6 +31,8 @@ RUPX_TEST(test_round_trip_and_tamper) {
     RUPX_CHECK(memcmp(r.keys.spend, w.keys.spend, 32) == 0 && r.birth_height == 7);
     RUPX_CHECK(r.n_coins == 1 && r.coins[0].amount == 123456789 && r.coins[0].index == 3);
     RUPX_CHECK(r.n_hist == 1 && r.hist[0].delta == -5000 && r.hist[0].raw_len == 4 && memcmp(r.hist[0].raw, "abcd", 4) == 0);
+    /* No savings: saved in the old format, loads with none. */
+    RUPX_CHECK(r.pq_next == 0 && r.n_pq == 0 && r.pq_pk == NULL);
     rupx_wallet_free(&r);
 
     RUPX_CHECK_EQ_INT(rupx_wallet_load(&r, path, "wrong"), RUPX_ERR_BAD_PASSPHRASE);
