@@ -70,7 +70,10 @@ int main(int argc, char **argv) {
     if (argc == 3 && strcmp(argv[1], "keygen") == 0) {
         FILE *r = fopen("/dev/urandom", "rb"), *o;
         int fd;
-        if (!r || fread(seed, 1, 48, r) != 48) return 2;
+        if (!r || fread(seed, 1, 48, r) != 48) {
+            wipe(seed, sizeof seed);
+            return 2;
+        }
         fclose(r);
         rupx_slhdsa_keygen(seed, pk, sk);
         wipe(seed, sizeof seed);
@@ -80,6 +83,7 @@ int main(int argc, char **argv) {
             return 2;
         }
         if (!(o = fdopen(fd, "w"))) {
+            fprintf(stderr, "cannot open %s for writing\n", argv[2]);
             close(fd);
             unlink(argv[2]);
             wipe(sk, sizeof sk);

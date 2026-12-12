@@ -67,8 +67,12 @@ grep -q "eve: same key as another signer" "$WORK/out" || fail "case-variant dupl
 release
 for n in alice bob carol; do "$ATTEST" "$WORK/rel" "$WORK/$n" "$n" >/dev/null; done
 cp "$WORK/rel/SHA256SUMS" "$WORK/sums.orig"
-printf '%s\n' "$(cat "$WORK/sums.orig")" "0000000000000000000000000000000000000000000000000000000000000000  SPEC.md" > "$WORK/rel/SHA256SUMS"
-verify >"$WORK/out" && fail "a modified SHA256SUMS must fail"
+# A new file with its correct hash line keeps every file check green, so only the signatures can catch this.
+printf 'late addition' > "$WORK/rel/bin/late"
+printf '%s  %s\n' "$(shasum -a 256 "$WORK/rel/bin/late" | cut -d' ' -f1)" bin/late >> "$WORK/rel/SHA256SUMS"
+verify >"$WORK/out" && fail "a SHA256SUMS changed after signing must fail"
+grep -q "alice: BAD signature" "$WORK/out" || fail "signature check did not catch the changed SHA256SUMS: $(cat "$WORK/out")"
+rm "$WORK/rel/bin/late"
 cp "$WORK/sums.orig" "$WORK/rel/SHA256SUMS"
 verify >/dev/null || fail "restored SHA256SUMS should verify"
 echo junk >> "$WORK/rel/sigs/carol.sig"
