@@ -69,9 +69,11 @@ data, so it is no maysir.
 and retires nothing. Any future rule that limited old coins would be a separate soft fork, with
 its own rationale and its own debate (§8), and is no part of this one.
 
-*Clarity.* The algorithm is fixed by reference to FIPS 205 with exact parameters (§1.5), and the
-costs are stated to users in the wallet before they move money: about 8 KB for each savings spend,
-higher fees, and no offline QR code. Nothing is hidden, so there is no gharar.
+*Clarity.* The algorithm is fixed by reference to FIPS 205 with exact parameters (§1.5). The
+costs and limits are known in advance: about 8 KB for each savings input, so higher fees; no
+offline payment by QR code or SMS; and no payment to a silent-payment address. The wallet reports
+the size and fee of every savings spend, and refuses offline or silent-payment use with an
+explanation. Nothing is hidden, so there is no gharar.
 
 *Principle VI.* A standard payment still fits one QR code and two SMS. Savings spends are larger
 by design and are never the only way to pay.
