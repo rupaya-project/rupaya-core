@@ -141,10 +141,11 @@ sighash_i = H_"RUPX/sig"( 0x00                                  sighash type ALL
 ```
 
 Only `SIGHASH_ALL` exists in v1: a Schnorr signature is exactly 64 bytes and an SLH-DSA signature
-exactly 7,856 bytes; any other length is `INVALID_SIG`. (Implementation note, not a rule: everything before `varint(i)` is identical for
-every input, so hash it once per transaction and finish per input. Hashing it afresh for each
-input makes validation quadratic: a 1 MB transaction with 2,500 inputs would hash about 2.8 GB.) Committing to every spent amount lets an offline signer or hardware wallet
-verify the fee without the chain.
+exactly 7,856 bytes; any other length is `INVALID_SIG`. (Implementation note, not a rule: everything
+before `varint(i)` is identical for every input, so hash it once per transaction and finish per
+input. Hashing it afresh for each input makes validation quadratic: a 1 MB transaction with 2,500
+inputs would hash about 2.8 GB.) Committing to every spent amount lets an offline signer or hardware
+wallet verify the fee without the chain.
 
 ### §2.7 Spending rules
 
@@ -634,10 +635,11 @@ one and `NUMEQUAL` requires exactly k.
 
 ### §7.4 Key and script addresses
 
-Version 0 is the silent-payment address (§9.1). Version 1 pays a key and version 2 an
-arrangement: bech32m(hrp, `0x01 || x-only key[32]`) → `PAY_KEY`, and bech32m(hrp,
-`0x02 || H_"RUPX/script"(script)`) → `PAY_SCRIPT`, with the §9.1 hrps. Version 3 pays a post-quantum key: bech32m(hrp, `0x03 || SLH-DSA key[32]`) →
-`PAY_PQ`. A version 1 key MUST be a valid x-only key.
+Version 0 is the silent-payment address (§9.1). Version 1 pays a key and version 2 an arrangement:
+bech32m(hrp, `0x01 || x-only key[32]`) → `PAY_KEY`, and bech32m(hrp,
+`0x02 || H_"RUPX/script"(script)`) → `PAY_SCRIPT`, with the §9.1 hrps. Version 3 pays a
+post-quantum key: bech32m(hrp, `0x03 || SLH-DSA key[32]`) → `PAY_PQ`. A version 1 key MUST be a
+valid x-only key.
 
 A transaction that spends only `PAY_SCRIPT` and `PAY_PQ` outputs has no key input, so it cannot pay a
 silent-payment address (§9.2): payments out of arrangements go to version 1, 2 or 3 addresses.

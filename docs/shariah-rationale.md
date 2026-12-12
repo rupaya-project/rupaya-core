@@ -52,6 +52,30 @@ them (§4.3), and it may claim no more than the reward plus fees (§4.4). The ge
 outputs can never be spent (§2.8), and it commits to a launch-day headline so it could not have
 been made early: there is no pre-mine, founder allocation or sale (docs/mining.md).
 
+## 5. Post-quantum savings (hifz al-mal)
+
+**Principle:** Property must be protected. Offering a safer way to keep it is good; changing who
+owns it, or how much it earns, is not.
+
+**How the protocol enforces it:** A large enough quantum computer, or a new attack on elliptic
+curves, could one day forge ordinary signatures and take coins from their owners. So there is a
+second kind of output, `PAY_PQ` (§2.1, §2.7, §7.4), whose coins are guarded by SLH-DSA, a
+signature built only from hashing (§1.5). The wallet's savings pocket (§9.5) uses it: a person
+moves coins into savings and, if they wish, keeps them there. This protects owners' own
+property. It pays nothing for holding, so it is no riba; it adds no chance and reads no outside
+data, so it is no maysir.
+
+*No confiscation.* Ordinary (Schnorr) coins stay spendable exactly as before. This change freezes
+and retires nothing. Any future rule that limited old coins would be a separate soft fork, with
+its own rationale and its own debate (§8), and is no part of this one.
+
+*Clarity.* The algorithm is fixed by reference to FIPS 205 with exact parameters (§1.5), and the
+costs are stated to users in the wallet before they move money: about 8 KB for each savings spend,
+higher fees, and no offline QR code. Nothing is hidden, so there is no gharar.
+
+*Principle VI.* A standard payment still fits one QR code and two SMS. Savings spends are larger
+by design and are never the only way to pay.
+
 ## Rule → principle table
 
 | SPEC.md rule | Principles served | Enforced by (code) | Tested by (vectors / tests) |
@@ -60,7 +84,7 @@ been made early: there is no pre-mine, founder allocation or sale (docs/mining.m
 | §1.2 Varint: one valid encoding per value; non-minimal, truncated, overflowing encodings rejected | No gharar (every byte has one meaning) | `lib/rupx-crypto/encoding.c` | `tests/vectors/encoding.hex`, `tests/unit/test_encoding.c` |
 | §1.3 Byte strings: every length bounded by its context | No gharar | `lib/rupx-crypto/encoding.c` | `tests/unit/test_encoding.c` |
 | §1.4 Hashes: SHA-256, SHA-256d, domain-separated tagged hashes | No gharar (data in one context cannot be passed off as another) | `lib/rupx-crypto/hash.c`, `sha256_vendor.c` | `tests/vectors/hash.hex`, `tests/unit/test_hash.c` |
-| §1.5 Signatures: BIP340 Schnorr, exact verification | No gharar (ownership is provable by anyone) | `lib/rupx-crypto/schnorr.c` | `tests/vectors/bip340.hex`, `tests/unit/test_schnorr.c` |
+| §1.5 Signatures: BIP340 Schnorr and SLH-DSA-SHA2-128s, exact verification | No gharar (ownership is provable by anyone); hifz al-mal (a hash-based signature gives a way to hold coins that elliptic-curve attacks cannot take) | `lib/rupx-crypto/schnorr.c`, `lib/rupx-crypto/slhdsa.c` | `tests/vectors/bip340.hex`, `tests/unit/test_schnorr.c`, `tests/vectors/slhdsa.hex`, `tests/vectors/slhdsa_nist.hex`, `tests/unit/test_slhdsa.c` |
 | §2.1 Amounts never exceed total supply (10¹⁶ paisa) | No gharar; coins created only by work (no output can claim more than can exist) | `lib/rupx-core/tx.c` | `tests/vectors/tx.hex` (`amount_over_supply`) |
 | §2.1 `NULL_DATA` outputs carry 0 coins and are unspendable | No gharar (no hidden value) | `lib/rupx-core/tx.c` | `tests/vectors/tx.hex` (`null_data_*`) |
 | §2.1 Unknown output types rejected | No gharar (every output has a defined meaning) | `lib/rupx-core/tx.c` | `tests/vectors/tx.hex` (`unknown_output_type`) |
@@ -68,7 +92,7 @@ been made early: there is no pre-mine, founder allocation or sale (docs/mining.m
 | §2.3 txid excludes signatures | No gharar (a payment's identity cannot be altered after signing) | `lib/rupx-core/tx.c` | `tests/unit/test_tx.c` (`test_txid_ignores_signature`) |
 | §2.4–§2.5 Time locks compare against block height and median time only | No maysir (no external data or chance; locks are deterministic) | `lib/rupx-core/tx_validate.c` | `tests/vectors/tx_validate.hex` |
 | §2.6 Signature commits to every spent amount | No gharar (the signer knows exactly what is spent and the fee paid) | `lib/rupx-core/sighash.c` | `tests/vectors/sighash.hex` (`spent_amount_committed`) |
-| §2.7 Spending rules: a key output needs exactly one valid signature; a script output needs the script whose hash it names, run on the rest of the witness | No gharar (only the owner's provable consent moves coins) | `lib/rupx-core/tx_validate.c` (`rupx_tx_check_input`) | `tests/vectors/tx_validate.hex` (`wrong_signer`, `unsigned`, `pay_script_wrong_script`, `pay_script_vm_failure`) |
+| §2.7 Spending rules: a key output needs exactly one valid signature, a post-quantum output exactly one valid SLH-DSA signature; a script output needs the script whose hash it names, run on the rest of the witness | No gharar (only the owner's provable consent moves coins) | `lib/rupx-core/tx_validate.c` (`rupx_tx_check_input`) | `tests/vectors/tx_validate.hex` (`wrong_signer`, `unsigned`, `pay_script_wrong_script`, `pay_script_vm_failure`, `pay_pq_ok`, `pay_pq_wrong_key`, `pay_pq_bit_flip`) |
 | §2.8 No output spent twice in one transaction; spent outputs must exist | No gharar; coins created only by work (a coin is spent once, and only if it exists) | `lib/rupx-core/tx_validate.c` | `tests/vectors/tx_validate.hex` (`duplicate_input`, `missing_input`, `spend_null_data`) |
 | §2.8 A coinbase's coins wait 180 blocks before they can be spent | No gharar (newly mined coins cannot vanish in a reorganisation after being spent) | `lib/rupx-core/tx_validate.c` | `tests/vectors/tx_validate.hex` (`coinbase_immature`, `coinbase_mature`) |
 | §2.8 Outputs never exceed inputs; sums overflow-checked | No riba; coins created only by work (a transaction cannot create value) | `lib/rupx-core/tx_validate.c` | `tests/vectors/tx_validate.hex` |

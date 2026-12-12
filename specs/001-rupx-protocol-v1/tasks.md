@@ -299,14 +299,14 @@ change (constitution, Development Workflow & Quality Gates).
 
 ---
 
-## Phase 11: Post-quantum savings (before T132)
+## Phase 11: Post-quantum savings (before T132) — complete
 
 Design: docs/superpowers/specs/2026-12-05-post-quantum-savings-design.md
 
 - [X] T135 SLH-DSA-SHA2-128s library (SPEC §1.5): Python reference checked against NIST ACVP, `slhdsa.c`, vectors, fuzz harness, MCU runs, benchmark
 - [X] T136 `PAY_PQ` output type and version 3 addresses (SPEC §2, §7.4)
 - [x] T137 Wallet savings pocket and post-quantum keys from the 24 words (SPEC §9.5)
-- [ ] T138 Hash-based release signing; Shariah rationale; review checklist
+- [X] T138 Hash-based release signing; Shariah rationale; review checklist
 
 ---
 

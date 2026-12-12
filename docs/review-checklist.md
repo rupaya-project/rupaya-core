@@ -48,7 +48,7 @@ or `SPEC.md`, and tick them.
 ## V. Test-first consensus
 
 - [ ] **E1 auto**: every untrusted parser has a fuzz harness (tx, block, script, envelope,
-      merge-mining proof, PST, address); CI has fuzz, MCU and sanitizer jobs.
+      merge-mining proof, PST, address, SLH-DSA verify); CI has fuzz, MCU and sanitizer jobs.
 - [ ] **E2 auto**: partition and double-spend simulations exist.
 - [ ] Manual: consensus tests and vectors were written, and failed, before the code.
 - [ ] Manual: reviewed by at least one developer other than the author.
@@ -58,7 +58,8 @@ or `SPEC.md`, and tick them.
 - [ ] Manual: new data travels in the §6.1 envelope; new transports are plugins and need no
       core change.
 - [ ] Manual: a standard payment still fits one QR code and two binary SMS (≤ 200 bytes;
-      `test_standard_payment_size`).
+      `test_standard_payment_size`; savings spends are larger by design; see the post-quantum
+      section of the Shariah rationale).
 
 ## Review run: 2026-12-01, whole codebase at Phase 10
 
@@ -81,3 +82,5 @@ Manual items, checked by reading the code:
 | Second-developer review | Met for this change: the code was written with an AI assistant and reviewed by the project owner on 2026-12-01 before commit. Earlier phases had no separate review on record. Consensus code still needs review by outside developers before testnet (T132), as well as the independent audit (T133). |
 | Envelope / plugins | All messages use §6.1; transports are plugins (`tests/sim/scenarios/new_transport.c`). |
 | ≤ 200-byte payment | `test_standard_payment_size` passes. |
+
+2026-12-11 Phase 11: automated 0 problems; manual items unchanged; SLH-DSA added to the T133 audit scope.
