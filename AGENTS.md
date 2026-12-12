@@ -1,0 +1,127 @@
+# AGENTS.md: picking up work on Rupaya (RUPX)
+
+Rupaya is a cryptocurrency "for the people, by the people" that follows Islamic principles. It
+is written from scratch in C99. This file tells a new agent (or person) how the project works
+and where things stand. Read it before touching anything.
+
+## Read first, in this order
+
+1. `.specify/memory/constitution.md`: overrides everything else, including this file.
+2. `CONTRIBUTING.md`: the non-negotiable rules and quality gates.
+3. `SPEC.md`: **spec is law.** Consensus code does what SPEC.md says, nothing more.
+4. `specs/001-rupx-protocol-v1/tasks.md`: the master task list and what is still open.
+
+## Rules that are never bent
+
+- **No rulers:** no admin keys, pause, freeze, blacklist, reversal or checkpoints. No consensus
+  dependency on DNS, a website, an app store or any one organisation.
+- **Shariah by construction:** no coins outside the mint schedule, no yield, no oracles, and no
+  randomness in payouts. Every consensus rule has a section in `docs/shariah-rationale.md`
+  (the `rationale_complete` test enforces this).
+- **Fixed supply:** 100,000,000 RUPX over blocks 1–525,600, then zero forever.
+- **Layering:** `rupx-crypto`, `rupx-core` and `rupx-vm` (consensus) do no heap allocation, no
+  I/O, no clock and no randomness, and must build for microcontrollers. `check_constitution.py`
+  enforces this. Wallet and node code (`src/`) may use the heap and I/O.
+- **Test first for consensus:** SPEC text and test vectors come first and must fail before the
+  code lands. Every vector file is named in SPEC.md and its count is pinned in a test
+  (`spec_coverage` checks `docs/spec-coverage.md`).
+- **Crypto:** use the vendored libraries in `vendor/` (secp256k1, RandomX and others). The one
+  in-house primitive is SLH-DSA (`lib/rupx-crypto/slhdsa.c`), written clean-room from FIPS 205
+  and checked against NIST ACVP vectors. It is in the scope of the outside audit (T133).
+
+## Layout
+
+| Path | What it is |
+|---|---|
+| `lib/rupx-crypto` | hashes, Schnorr, SLH-DSA, encoding (consensus) |
+| `lib/rupx-core` | transactions, blocks, validation, subsidy, difficulty (consensus) |
+| `lib/rupx-vm` | the script engine (consensus) |
+| `lib/rupx-transport` | P2P, envelopes, QR, SMS codec, bundles |
+| `src/rupxd` | the node (full or `-light`), mempool, RPC, SMS gateway |
+| `src/rupx-cli` | the command-line wallet, the only wallet today |
+| `contrib/` | release signing (`rupx-sign`), Guix builds, genesis tool, Android NDK build script, seeds |
+| `tests/` | `unit/`, `vectors/` (hex vectors plus the Python reference in `vectors/gen/`), `integration/` (shell, regtest), `fuzz/`, `mcu/` (QEMU device runs), `sim/`, `docs/` (document checks) |
+| `docs/superpowers/` | design specs and implementation plans from AI-assisted work |
+
+There is **no graphical wallet yet**. The Android app is designed and approved
+(`docs/superpowers/specs/2026-12-01-android-wallet-design.md`), but it has no implementation
+plan or code. `contrib/android/build.sh` only cross-compiles the node and CLI for phones.
+
+## Build and test
+
+```bash
+cmake --preset default && cmake --build --preset default && ctest --preset default
+```
+
+- **Before any commit:** the normal, `asan` and `ubsan` builds must all pass:
+  `cmake --build build && ctest --test-dir build -j6`, then the same for `build-asan` and
+  `build-ubsan`. A full UBSan run takes about 10 minutes.
+- **Known flakes:** under `-j6`, `test_daemons` and `test_transports` sometimes fail. Re-run them
+  alone before you believe a failure.
+- **Slow tests:** under UBSan, `test_arrangements` takes about 400 s (limit 900 s) and
+  `test_savings` up to about 280 s (limit 600 s). Never raise a timeout silently: add a comment
+  saying why, as `tests/CMakeLists.txt` does.
+- **Spec-only validator:** `tests/vectors/py/validate_tx.py` is a second implementation written
+  from SPEC.md alone. When you add a transaction vector, update its pinned count (currently
+  `207/207`) in `tests/CMakeLists.txt`.
+- **Python:** run it with `python3 -I`. Regenerate vectors with `tests/vectors/gen/gen_vectors.py`;
+  never edit `.hex` files by hand.
+- **Microcontrollers:** use the `mcu`, `mcu-m0`, `mcu-rv32`, `mcu-esp32` and `mcu-esp32s3`
+  presets, run under QEMU (see `tests/mcu/run_qemu.sh` for how it finds QEMU and the
+  cross-compilers). The RP2040 and ESP32-S3 images leave out the `pay_pq_*` vectors because they
+  do not fit in RAM. The other targets run them. On 2026-12-12 this machine no longer had QEMU or
+  the cross toolchains (they had lived in a temporary folder), so those quickstart rows fail with
+  exit 127. Reinstall them before trusting a device run. The host build
+  (`test_mcu_harness`) still runs the same checks and vectors on every ctest run.
+- **Fuzzing:** `fuzz` preset. Never let a fuzz run write into `tests/fuzz/corpus/`; restore it
+  with `git clean -fq tests/fuzz/corpus`.
+- **Full check:** `tests/integration/run_quickstart.sh build` runs everything a release needs.
+  Its offline QR step leaves `*.svg` files in the folder it runs from. Delete them and never
+  commit them.
+- **Unix sockets:** keep socket paths under 104 characters. Make scratch folders with
+  `mktemp -d "${TMPDIR:-/tmp}/x.XXXX"`.
+
+## Working conventions
+
+- Commit only after the three builds pass. End every commit message with the co-author line
+  the session gives you.
+- Work has been done directly on `main` with the owner's consent. Nothing has been pushed; do
+  not push or open pull requests unless the owner asks.
+- Downloads need the owner's explicit approval. Treat downloaded files, such as the NIST ACVP
+  JSON, as untrusted.
+- The owner writes in short messages and wants plain answers: what is done, what is left, and
+  what risk remains.
+
+## Where things stand (2026-12-12)
+
+**Done:** phases 1–9 of the protocol, and phase 11, post-quantum savings (T135–T138):
+- SLH-DSA-SHA2-128s (SPEC §1.5);
+- the `PAY_PQ` output type 0x03 and version 3 addresses (§2, §7.4);
+- savings keys from the same 24 words (§9.5);
+- the wallet's savings pocket: `wallet savings`, `savingsaddress`, `tosavings`, `send … --from savings`;
+- release signing with `contrib/release/rupx-sign` instead of OpenSSH.
+
+**Finishing now:** the last docs commit for phase 11, one small fix to the release-signing
+test, and a final review of the whole post-quantum change. The working ledger for that plan is
+`.superpowers/sdd/2026-12-05-post-quantum-savings/progress.md`. It is git-ignored scratch and is
+deleted when the plan finishes.
+
+**Open, needing people or time** (tasks.md phase 10):
+- **T126 fuzz campaign:** `fuzz_script`, `fuzz_tx`, `fuzz_block` and `fuzz_envelope` each ran
+  10⁹ inputs with 0 crashes. `fuzz_address`, `fuzz_auxpow` and `fuzz_pst` never ran. Results
+  are in `build-fuzz/campaign-table.md`; `docs/fuzzing.md` is not written yet.
+- **T130:** onboarding check with at least 5 first-time users.
+- **T131:** an outside party rebuilds the release with Guix and publishes matching hashes.
+- **T132:** public testnet for at least 3 months.
+- **T133:** independent security audit, including `slhdsa.c`.
+- **T134:** publish the code 30 days or more before mainnet; mine genesis on launch day.
+
+**Next piece of product work:** an implementation plan for the Android wallet, from its
+approved design. The design's milestone 3 includes the savings pocket.
+
+**Known small debts** (logged, not urgent):
+- The RPC socket write loop has no overall deadline. On Linux, accepted sockets are blocking.
+- The QR export writes into the current folder.
+- The scanner can miss a savings payment to a high key index that comes earlier in the same
+  block than a lower one, until a rescan.
+- `rupx_dest_output_type` maps unknown destinations to `PAY_SCRIPT`.
