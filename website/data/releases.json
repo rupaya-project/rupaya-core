@@ -1,0 +1,1 @@
+{"_doc": "Newest first. Each release needs version, date, files [{name, size, sha256}], signers (two or more), notes.", "releases": []}

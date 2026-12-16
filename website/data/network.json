@@ -1,0 +1,13 @@
+{
+  "_doc": "Copied from docs/testnet.md. tests/test_build.py checks these values still appear in that guide.",
+  "params": {
+    "P2P port": {"testnet": "17865", "mainnet": "7865"},
+    "Address prefix": {"testnet": "`trupx1…`", "mainnet": "`rupx1…`"},
+    "Network magic": {"testnet": "`72 75 70 74` (\"rupt\")", "mainnet": "`52 55 50 58` (\"RUPX\")"},
+    "Genesis": {"testnet": "2026-12-01", "mainnet": "mined on launch day"},
+    "Block time": {"testnet": "2 minutes", "mainnet": "2 minutes"},
+    "Reward": {"testnet": "190.25875190 per block for 525,600 blocks", "mainnet": "the same"},
+    "Coinbase maturity": {"testnet": "180 blocks", "mainnet": "180 blocks"},
+    "Data folder": {"testnet": "`~/.rupaya/testnet`", "mainnet": "`~/.rupaya/mainnet`"}
+  }
+}

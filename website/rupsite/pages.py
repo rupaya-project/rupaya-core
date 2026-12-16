@@ -1,0 +1,489 @@
+"""Every page of the site. Each function takes the build context and returns Page objects.
+
+Feature pages read their data file and show an honest empty state when it has nothing yet.
+"""
+import json
+from html import escape as e
+
+from . import art, md
+from .facts import (BLOCK_SECONDS, COIN, FINAL_BONUS, MINT_BLOCKS, SUBSIDY, TOTAL_SUPPLY,
+                    fmt_rupx, issued)
+from .layout import Page
+
+
+def head(kicker, title, lede):
+    return (f'<header class="page-head"><div class="wrap"><div class="kicker">{e(kicker)}</div>'
+            f'<h1>{e(title)}</h1><p class="lede">{lede}</p></div></header>')
+
+
+def empty(kicker, text):
+    return f'<div class="empty"><span class="kicker">{e(kicker)}</span>{text}</div>'
+
+
+def task_link(page, tid):
+    return f'<a href="{page.rel("roadmap.html#" + tid.lower())}">{e(tid)}</a>'
+
+
+def gate_state(task):
+    if task["done"]:
+        return "done", "Done"
+    if any(n.startswith("Ready:") for n in task["notes"]):
+        return "prep", "Preparing"
+    return "open", "Open"
+
+
+def ledger(ctx, page, limit=None):
+    rows = []
+    for g in ctx["gates"][:limit]:
+        cls, word = gate_state(g["task"])
+        rows.append(f'<li><span class="id">{task_link(page, g["id"])}</span>'
+                    f'<span class="what"><b>{e(g["title"])}</b><span>{e(g["why"])}</span></span>'
+                    f'<span class="pill {cls}">{word}</span></li>')
+    return f'<ol class="ledger">{"".join(rows)}</ol>'
+
+
+def post_list(ctx, page, posts):
+    items = []
+    for p in posts:
+        items.append(f'<li><time datetime="{p["date"]}">{e(p["date_long"])}</time>'
+                     f'<h3><a href="{page.rel("updates/" + p["slug"] + ".html")}">{e(p["title"])}</a></h3>'
+                     f'<p>{md.inline(p["summary"])}</p></li>')
+    return f'<ul class="posts">{"".join(items)}</ul>'
+
+
+# ---- home -----------------------------------------------------------------
+
+def home(ctx):
+    site, t = ctx["site"], ctx["tracker"]
+    p = Page("index.html", site["name"], "", nav="home")
+    gates_open = sum(not g["task"]["done"] for g in ctx["gates"])
+    pillars = [
+        ("01", "No rulers", "No admin keys, no pause switch, no blacklist, no checkpoints. Nobody can freeze or reverse a payment, including us. The network keeps going if every founder disappears."),
+        ("02", "Shariah by construction", "No interest, no gambling, no hidden terms. The rules make riba, maysir and gharar impossible in the protocol, rather than merely discouraged. There is no Shariah board; the reasoning is public for anyone to judge."),
+        ("03", "Fixed supply, fair mint", f"Exactly {fmt_rupx(TOTAL_SUPPLY, 0)} RUPX, mined over {MINT_BLOCKS:,} blocks (about two years) on ordinary CPUs. No pre-mine, no founder coins, no sale. Then no new coins, ever."),
+    ]
+    pill = "".join(
+        f'<div class="card pillar"><div class="n">{n}</div><h3>{e(h)}</h3><p>{e(x)}</p></div>'
+        for n, h, x in pillars)
+    transports = ["Internet (TCP)", "Tor and I2P", "Disguised HTTPS", "QR codes", "SMS", "USB stick or file", "Local Wi-Fi and Bluetooth mesh"]
+    tr = "".join(f"<li>{e(x)}</li>" for x in transports)
+    latest = post_list(ctx, p, ctx["posts"][:3]) if ctx["posts"] else empty("No updates yet", "<p>The first update will appear here.</p>")
+    f = site["features"]
+    act = [f'<li><a href="{p.rel("updates/index.html")}">Follow the updates</a>, or add the <a href="{p.rel("feed.xml")}">Atom feed</a> to any reader. No account, no email.</li>']
+    if f.get("library"):
+        act.append(f'<li><a href="{p.rel("library/spec.html")}">Read the protocol</a>. Every rule, byte format and number is written down before it is coded.</li>')
+    if f.get("testnet"):
+        act.append(f'<li><a href="{p.rel("testnet.html")}">Get ready for the testnet</a>: run a node, mine worthless test coins, try to break it.</li>')
+    if f.get("mirrors"):
+        act.append(f'<li><a href="{p.rel("mirrors.html")}">Run a mirror</a> of this site and the releases, so no single takedown can hide them.</li>')
+    p.body = f"""
+<section class="hero"><div class="wrap">
+<div>
+<div class="eyebrow">{e(site['ticker'])} · {e(ctx['stage']['label'])}</div>
+<h1>{e(site['tagline'])}</h1>
+<p class="lede">Rupaya is a cryptocurrency with a fixed supply, no one in charge, and Islamic principles built into its rules. It is designed to keep working through censorship, shutdowns and war. It is not live yet, and this site shows exactly what is left.</p>
+<div class="cta"><a class="btn primary" href="{p.rel('roadmap.html#launch')}">See the launch checklist</a><a class="btn" href="{p.rel('updates/index.html')}">Read the updates</a></div>
+</div>
+<div class="hero-art">{art.hero_star()}
+<div class="supply-card"><div class="k">Total supply, fixed</div><div class="v">{fmt_rupx(TOTAL_SUPPLY, 0)}</div><div class="s">RUPX · issued so far: <b>0</b></div></div>
+</div>
+</div></section>
+
+<section class="band" id="launch"><div class="wrap">
+<div class="kicker">Before mainnet</div>
+<h2>The launch checklist</h2>
+<div class="ledger-head">
+<div class="ring-box">{art.ring(t['done'], t['total'])}<div class="pct">{gates_open}<small>steps left</small></div></div>
+<div><div class="big">{t['done']} of {t['total']} tasks done. The last {gates_open} take the longest.</div>
+<p class="lede" style="margin:0">They need people and time, not more code: three months of public testnet alone. This list is read straight from the project's task list each time the site is built, so it cannot be more optimistic than the plan.</p></div>
+</div>
+{ledger(ctx, p)}
+<p style="margin-top:1rem"><a href="{p.rel('roadmap.html')}">See all {t['total']} tasks by phase</a></p>
+</div></section>
+
+<section class="band alt"><div class="wrap">
+<div class="kicker">What it stands on</div>
+<h2>Three rules that cannot be voted away</h2>
+<div class="grid3">{pill}</div>
+</div></section>
+
+<section class="band"><div class="wrap grid2">
+<div><div class="kicker">Latest</div><h2>Updates</h2>{latest}
+<p><a href="{p.rel('updates/index.html')}">All updates</a></p></div>
+<div><div class="kicker">Resilience</div><h2>Works when the internet doesn't</h2>
+<p>A signed payment fits in one QR code or two text messages. It can travel by any of these and settle whenever one node gets online:</p>
+<ul>{tr}</ul>
+<p>Nodes find each other without DNS, so there is no domain name to seize. Not even this one.</p></div>
+</div></section>
+
+<section class="band alt"><div class="wrap narrow">
+<div class="kicker">Today</div><h2>What you can do now</h2>
+<ul>{''.join(act)}</ul>
+</div></section>
+"""
+    return [p]
+
+
+# ---- updates --------------------------------------------------------------
+
+def updates(ctx):
+    site = ctx["site"]
+    idx = Page("updates/index.html", "Updates", "", nav="updates",
+               desc="Dated updates on Rupaya's progress toward mainnet.")
+    body = post_list(ctx, idx, ctx["posts"]) if ctx["posts"] else empty("No updates yet", "<p>The first update will appear here.</p>")
+    idx.body = head("Updates", "News from the project",
+                    f'Dated, plain reports on what changed. Follow them in any feed reader with the <a href="{idx.rel("feed.xml")}">Atom feed</a>.') + \
+        f'<div class="wrap narrow body">{body}</div>'
+    pages = [idx]
+    for post in ctx["posts"]:
+        pg = Page(f"updates/{post['slug']}.html", post["title"], "", nav="updates", desc=post["summary"])
+        pg.body = (f'<header class="page-head"><div class="wrap narrow"><div class="meta"><time datetime="{post["date"]}">{e(post["date_long"])}</time></div>'
+                   f'<h1>{e(post["title"])}</h1><p class="lede">{md.inline(post["summary"])}</p></div></header>'
+                   f'<div class="wrap narrow body post-body">{md.render(post["body"], link=ctx["link_for"](pg), heading_offset=1)}'
+                   f'<hr><p><a href="{pg.rel("updates/index.html")}">All updates</a></p></div>')
+        pages.append(pg)
+    return pages
+
+
+# ---- roadmap --------------------------------------------------------------
+
+def roadmap(ctx):
+    t = ctx["tracker"]
+    p = Page("roadmap.html", "Roadmap", "", nav="roadmap",
+             desc="Every task on the way to Rupaya's mainnet, read from the project's task list.")
+    phases = []
+    for ph in t["phases"]:
+        frac = ph["done"] / ph["total"] if ph["total"] else 0
+        rows = []
+        for task in ph["tasks"]:
+            notes = "".join(f'<span class="note">{md.inline(n)}</span>' for n in task["notes"])
+            cls = "done" if task["done"] else "open"
+            mark = "✓" if task["done"] else "○"
+            rows.append(f'<li class="{cls}" id="{task["id"].lower()}"><span class="ck" aria-label="{"done" if task["done"] else "open"}">{mark}</span>'
+                        f'<span class="id">{task["id"]}</span><span>{md.inline(task["text"])}{notes}</span></li>')
+        is_open = ph["done"] < ph["total"]
+        phases.append(
+            f'<details class="phase"{" open" if is_open else ""} id="{md.slugify(ph["id"])}"><summary>'
+            f'<span class="t"><span>{e(ph["id"])}</span><b>{e(ph["short"])}</b></span>'
+            f'<span class="bar" aria-hidden="true"><i style="width:{frac * 100:.1f}%"></i></span>'
+            f'<span class="c">{ph["done"]}/{ph["total"]}</span></summary>'
+            f'<ul class="tasks">{"".join(rows)}</ul></details>')
+    p.body = head("Roadmap", f"{t['done']} of {t['total']} tasks done",
+                  f'This page is generated from <code>specs/001-rupx-protocol-v1/tasks.md</code>, the same task list the developers work from. '
+                  f'Last changed {e(ctx["tasks_date"])}.') + f"""
+<div class="wrap body">
+<section id="launch"><div class="kicker">The last steps</div><h2>What stands between today and mainnet</h2>
+<p>Mainnet starts only when all of these are done. None can be skipped by a decision: the constitution requires a public testnet of at least three months and an independent audit before real money is at stake.</p>
+{ledger(ctx, p)}</section>
+<h2>Every phase</h2>
+<p>Open phases are expanded. Click a finished phase to see its tasks.</p>
+{''.join(phases)}
+</div>"""
+    return [p]
+
+
+# ---- supply ---------------------------------------------------------------
+
+def supply(ctx):
+    p = Page("supply.html", "Supply", "", nav="supply",
+             desc="Rupaya's fixed supply: 100,000,000 RUPX over 525,600 blocks, then zero forever.")
+    year = 262_800
+    milestones = [(1, "the first block"), (720, "about one day"), (21_900, "about one month"),
+                  (year, "about one year"), (MINT_BLOCKS - 1, "the day before the end"),
+                  (MINT_BLOCKS, "the last block with new coins"), (MINT_BLOCKS + 1, "every block after")]
+    rows = "".join(
+        f'<tr><td class="num">{h:,}</td><td>{e(w)}</td><td class="num">{fmt_rupx(issued(h) - issued(h - 1))}</td>'
+        f'<td class="num">{fmt_rupx(issued(h))}</td></tr>' for h, w in milestones)
+    p.body = head("Supply", f"{fmt_rupx(TOTAL_SUPPLY, 0)} RUPX. Never more.",
+                  "Every coin is created by mining during the first two years, the same amount for every block. Then issuance stops for good and miners earn fees only.") + f"""
+<div class="wrap body">
+<dl class="stats">
+<div><dt>Total supply</dt><dd>{fmt_rupx(TOTAL_SUPPLY, 0)}</dd></div>
+<div><dt>Reward per block</dt><dd>{fmt_rupx(SUBSIDY)}</dd></div>
+<div><dt>Blocks with new coins</dt><dd>{MINT_BLOCKS:,}</dd></div>
+<div><dt>Block time</dt><dd>{BLOCK_SECONDS // 60} minutes</dd></div>
+</dl>
+{art.supply_chart()}
+<h2>Why a flat reward</h2>
+<p>Schedules that halve over time pay early miners far more than later ones. Rupaya pays the block found on the last day exactly what it pays the block found on the first. Nobody starts ahead: no pre-mine, no founder or developer allocation, no sale. The founders mine on the same terms as everyone else, and the genesis block pays nothing.</p>
+<p>The reward does not divide evenly into whole paisa (1 RUPX = 100,000,000 paisa), so block {MINT_BLOCKS:,} also carries the {fmt_rupx(FINAL_BONUS)} RUPX remainder. The total is exactly {TOTAL_SUPPLY:,} paisa.</p>
+<h2>Look up any block</h2>
+<div class="card" id="calc" data-mint="{MINT_BLOCKS}" data-subsidy="{SUBSIDY}" data-bonus="{FINAL_BONUS}" data-coin="{COIN}" data-total="{TOTAL_SUPPLY}">
+<div class="calc">
+<label for="height">Block height</label><input id="height" inputmode="numeric" autocomplete="off" value="{year}">
+<span>Coins in existence</span><output id="issued" for="height">{fmt_rupx(issued(year))} RUPX</output>
+<span>Share</span><output id="pct">{issued(year) * 100 / TOTAL_SUPPLY:.4f}% of all coins that will ever exist</output>
+<span>When</span><output id="when">about 365 days after launch</output>
+</div>
+<noscript><p class="source">The calculator needs JavaScript. The table below has the same numbers.</p></noscript>
+</div>
+<h2>Milestones</h2>
+<div class="table-wrap"><table><thead><tr><th>Block</th><th>When</th><th>New coins in that block</th><th>Coins in existence after it</th></tr></thead><tbody>{rows}</tbody></table></div>
+<p class="source">Computed when this site was built from the formula in SPEC.md §5.1, the same rule every node enforces. Heights are exact; times assume one block every two minutes, which the difficulty adjustment aims for but does not guarantee.</p>
+</div>"""
+    return [p]
+
+
+# ---- testnet --------------------------------------------------------------
+
+def testnet(ctx):
+    data, net = ctx["data"]["testnet"], ctx["data"]["network"]
+    p = Page("testnet.html", "Testnet", "", nav="testnet",
+             desc="Rupaya's public test network: the mainnet rules, with worthless coins.")
+    task = ctx["task"]("T132")
+    snap = data.get("snapshot")
+    if snap:
+        status = (f'<dl class="stats"><div><dt>Height</dt><dd>{snap["height"]:,}</dd></div>'
+                  f'<div><dt>Peers seen</dt><dd>{snap["peers"]}</dd></div>'
+                  f'<div><dt>Tip</dt><dd><code>{e(snap["tip"][:16])}…</code></dd></div>'
+                  f'<div><dt>As of</dt><dd>{e(snap["time"])}</dd></div></dl>'
+                  f'<p class="source">Reported by {e(snap["source"])}. A snapshot from one node, not an authority: check with your own node.</p>')
+    else:
+        state = "preparing" if any(n.startswith("Ready:") for n in task["notes"]) else "not started"
+        status = empty(f"Not launched · {task['id']} {state}",
+                       f'<p>The public testnet has not started yet. The operator guide is written and a two-node test has mined and synced with real difficulty. '
+                       f'It is waiting for volunteer seed nodes. Once it runs, this box shows the latest height and peer count, as reported by volunteer nodes.</p>')
+    seeds = ctx["seeds"]["testnet"]
+    seed_html = ("<ul>" + "".join(f"<li><code>{e(s)}</code></li>" for s in seeds) + "</ul>") if seeds else \
+        empty("No seed nodes yet", '<p>Nobody has volunteered a seed node yet. A seed is an ordinary node at an address that does not change; it gets no special power. See "Run a seed node" in the <a href="' + p.rel("library/testnet.html#run-a-seed-node") + '">testnet guide</a>.</p>')
+    params = "".join(f'<tr><th scope="row">{e(k)}</th><td>{md.inline(v["testnet"])}</td><td>{md.inline(v["mainnet"])}</td></tr>'
+                     for k, v in net["params"].items())
+    p.body = head("Testnet", "Practice money, real rules",
+                  "The testnet runs exactly the mainnet rules with coins that are worth nothing. Mainnet launches only after it has run in public for at least three months.") + f"""
+<div class="wrap body">
+<h2>Status</h2>
+{status}
+<h2>Nobody runs it</h2>
+<p>There is no operator, no faucet and no reset switch. Like mainnet, the testnet exists for as long as people run nodes. Get test coins by mining them, or ask another tester.</p>
+<h2>Parameters</h2>
+<div class="table-wrap"><table><thead><tr><th></th><th>Testnet</th><th>Mainnet</th></tr></thead><tbody>{params}</tbody></table></div>
+<h2>Join</h2>
+<pre><code>rupxd -testnet                         # run a node (TCP port 17865)
+rupx-cli -testnet getinfo              # height, tip, peers
+rupx-cli -testnet wallet create        # write the 24 words down
+rupx-cli -testnet wallet mineaddress   # the key mining rewards pay to
+rupx-cli -testnet generate 10 &lt;mining key&gt; 0 --fast</code></pre>
+<p>Build from source as in the <a href="{p.rel('download.html#build')}">download page</a> until signed releases exist.</p>
+<h2>Seed nodes</h2>
+{seed_html}
+<h2>What to report</h2>
+<ul><li><b>A chain split</b>: two nodes at the same height with different tips, for more than a few blocks. The most important report.</li>
+<li>A crash or hang of <code>rupxd</code> or <code>rupx-cli</code>.</li>
+<li>A payment shown in the wrong state.</li>
+<li>Anything a node accepts that SPEC.md says is invalid. Problems that could cost mainnet users money should be reported privately first: see <a href="{p.rel('security.html#report')}">Security</a>.</li></ul>
+</div>"""
+    return [p]
+
+
+# ---- download -------------------------------------------------------------
+
+def download(ctx):
+    rel = ctx["data"]["releases"]["releases"]
+    p = Page("download.html", "Download", "", nav="download",
+             desc="Signed, reproducible Rupaya releases and how to verify them.")
+    if rel:
+        r = rel[0]
+        files = "".join(f'<tr><td><code>{e(f["name"])}</code></td><td class="num">{f["size"]:,}</td><td><code>{e(f["sha256"])}</code></td></tr>' for f in r["files"])
+        signers = ", ".join(e(s) for s in r["signers"])
+        main = (f'<h2>Version {e(r["version"])} <span class="meta">{e(r["date"])}</span></h2><p>{md.inline(r.get("notes", ""))}</p>'
+                f'<div class="table-wrap"><table><thead><tr><th>File</th><th>Bytes</th><th>SHA-256</th></tr></thead><tbody>{files}</tbody></table></div>'
+                f'<p>Signed by: {signers}.</p>')
+        older = "".join(f'<li>{e(o["version"])} ({e(o["date"])})</li>' for o in rel[1:])
+        if older:
+            main += f"<h3>Earlier releases</h3><ul>{older}</ul>"
+    else:
+        task = ctx["task"]("T134")
+        main = empty(f"No release yet · {task['id']}",
+                     "<p>There are no binaries to download yet. Reproducible, signed binaries will be published here and on the mirrors at least 30 days before mainnet, together with the genesis time. Until then, build from source.</p>")
+    p.body = head("Download", "Get Rupaya, and check it",
+                  "Releases are built reproducibly and signed by several developers. Verify the signatures before you run anything, wherever you got the files.") + f"""
+<div class="wrap body">
+{main}
+<h2 id="verify">Verify before you run</h2>
+<ol><li>Download the release folder, including <code>SHA256SUMS</code> and its <code>.sig</code> files, from any mirror.</li>
+<li>Check the signatures with the tool shipped in the source: <code>contrib/release/verify-sigs.sh &lt;release folder&gt;</code>. It checks each signature against the developers' keys in <code>contrib/release/allowed_signers</code>, then the file hashes.</li>
+<li>Run nothing that fails. A file is trusted because of its signatures, not because of the site you found it on.</li></ol>
+<p>Release signatures use SLH-DSA, a hash-based signature that stays safe even against quantum computers.</p>
+<h2 id="build">Build from source</h2>
+<pre><code>cmake --preset default
+cmake --build --preset default
+ctest --preset default</code></pre>
+<p>This builds <code>rupxd</code> (the node) and <code>rupx-cli</code> (the command-line wallet). The core builds as plain C99 with no heap, no I/O and no clock, so it also runs on microcontrollers.</p>
+<p>Anyone can rebuild a release with the Guix scripts in <code>contrib/guix/</code> and compare hashes. See <a href="{p.rel('security.html#reproducible')}">reproducible builds</a>.</p>
+</div>"""
+    return [p]
+
+
+# ---- security -------------------------------------------------------------
+
+def security(ctx):
+    s = ctx["data"]["security"]
+    p = Page("security.html", "Security", "", nav="security",
+             desc="Rupaya's audit, fuzzing and reproducible-build status.")
+    audit = s["audit"]
+    t133 = ctx["task"]("T133")
+    if audit.get("report"):
+        a = (f'<p>Audited by {e(audit["auditor"])}, finished {e(audit["date"])}. '
+             f'<a href="{e(audit["report"])}">Read the report</a>. Critical findings open: {audit["critical_open"]}.</p>')
+    else:
+        a = empty(f"Not started · {t133['id']}",
+                  "<p>No independent audit has been commissioned yet. It must close with no unresolved critical findings before mainnet. Its scope includes the post-quantum signature code (<code>slhdsa.c</code>), the one cryptographic primitive written in-house. The report will be published here in full.</p>")
+    fz = s["fuzzing"]
+    t126 = ctx["task"]("T126")
+    frows = "".join(
+        f'<tr><td><code>{e(r["harness"])}</code></td><td class="num">{r["inputs"]:,}</td><td class="num">{r["crashes"]}</td>'
+        f'<td>{"Done" if r["inputs"] >= fz["goal"] and r["crashes"] == 0 else "Not run" if r["inputs"] == 0 else "Running"}</td></tr>'
+        for r in fz["runs"])
+    met = sum(r["inputs"] >= fz["goal"] and r["crashes"] == 0 for r in fz["runs"])
+    att = s["attestations"]
+    t131 = ctx["task"]("T131")
+    if att:
+        arows = "".join(f'<tr><td>{e(x["builder"])}</td><td>{e(x["version"])}</td><td><code>{e(x["sha256sums"])}</code></td><td>{"Match" if x["match"] else "Mismatch"}</td></tr>' for x in att)
+        repro = f'<div class="table-wrap"><table><thead><tr><th>Who rebuilt it</th><th>Release</th><th>SHA256SUMS hash</th><th>Result</th></tr></thead><tbody>{arows}</tbody></table></div>'
+    else:
+        repro = empty(f"No outside rebuild yet · {t131['id']}",
+                      "<p>Nobody outside the core team has rebuilt a release yet. When someone does, their name, the release and their hash appear here, matching or not.</p>")
+    contact = s.get("contact")
+    report = (f"<p>Report privately to {md.inline(contact)}.</p>" if contact else
+              empty("No private contact published yet",
+                    "<p>A private address for security reports will be published here before the public testnet starts. Until then, do not post a problem that could cost users money in public.</p>"))
+    p.body = head("Security", "Checked in the open",
+                  "Consensus bugs cannot be undone once money depends on them. These are the checks that must pass first, and where each one stands.") + f"""
+<div class="wrap body">
+<h2 id="audit">Independent audit</h2>
+{a}
+<h2 id="fuzzing">Fuzzing</h2>
+<p>Every parser is fed random input until it has survived {fz['goal']:,} tries with no crash. {met} of {len(fz['runs'])} parsers have met that goal ({task_link(p, t126['id'])}).</p>
+<div class="table-wrap"><table><thead><tr><th>Parser</th><th>Inputs run</th><th>Crashes</th><th>Status</th></tr></thead><tbody>{frows}</tbody></table></div>
+<p class="source">{md.inline(fz['source'])}</p>
+<h2 id="reproducible">Reproducible builds</h2>
+<p>Releases are built with Guix so that anyone can rebuild them from the published code and get the same bytes. That is how you know a binary contains only the code you can read.</p>
+{repro}
+<h2 id="tests">What runs on every change</h2>
+<ul><li>Unit tests, every published test vector, and sanitizer builds (AddressSanitizer, UndefinedBehaviorSanitizer).</li>
+<li>A second implementation of transaction validation, written from SPEC.md alone, that must agree with every vector.</li>
+<li>A supply test that fails any build able to create more than 100,000,000 RUPX.</li>
+<li>Checks that no admin key, checkpoint, oracle or value-creating opcode has crept in.</li>
+<li>The core and the script engine running every vector on ARM, RISC-V and ESP32 microcontrollers.</li></ul>
+<h2 id="report">Report a problem</h2>
+{report}
+</div>"""
+    return [p]
+
+
+# ---- wallets --------------------------------------------------------------
+
+def wallets(ctx):
+    w = ctx["data"]["wallets"]["wallets"]
+    p = Page("wallets.html", "Wallets", "", nav="wallets", desc="Wallets for Rupaya, today and planned.")
+    cards = []
+    for x in w:
+        cls = {"available": "done", "designed": "prep"}.get(x["status"], "open")
+        feats = "".join(f"<li>{e(f)}</li>" for f in x.get("features", []))
+        cards.append(f'<div class="card"><span class="pill {cls}">{e(x["status"])}</span><h3>{e(x["name"])}</h3>'
+                     f'<p>{md.inline(x["summary"])}</p>{f"<ul>{feats}</ul>" if feats else ""}</div>')
+    p.body = head("Wallets", "Where your keys live",
+                  "A wallet needs no account, no email and no identity check. Your 24 words are the wallet; write them down and keep them safe.") + \
+        f'<div class="wrap body"><div class="grid2">{"".join(cards)}</div>' \
+        '<h2>Two pockets</h2><p>Every wallet has a <b>spending</b> pocket for everyday payments, with private silent-payment addresses, and a <b>savings</b> pocket protected by post-quantum keys made from the same 24 words. Savings cost more in fees and cannot be paid offline; they are meant for money you are keeping, not spending.</p></div>'
+    return [p]
+
+
+# ---- mirrors --------------------------------------------------------------
+
+def mirrors(ctx):
+    m = ctx["data"]["mirrors"]["mirrors"]
+    p = Page("mirrors.html", "Mirrors", "", nav="mirrors", desc="Copies of the Rupaya site and releases that no single takedown can remove.")
+    kinds = {"onion": "Tor onion service", "ipfs": "IPFS", "torrent": "BitTorrent", "https": "Web"}
+    if m:
+        rows = "".join(f'<tr><td>{e(kinds.get(x["kind"], x["kind"]))}</td><td><code>{e(x["address"])}</code></td><td>{e(x["operator"])}</td><td>{e(x["added"])}</td></tr>' for x in m)
+        lst = f'<div class="table-wrap"><table><thead><tr><th>Kind</th><th>Address</th><th>Run by</th><th>Added</th></tr></thead><tbody>{rows}</tbody></table></div>'
+    else:
+        lst = empty("No mirrors listed yet", "<p>No public mirrors are listed yet. They come with the first release, as an onion address, an IPFS address and a torrent magnet link. Anyone can add one.</p>")
+    p.body = head("Mirrors", "No single point of failure",
+                  "This site, the specification and every release can be copied and served by anyone. A takedown of one copy changes nothing.") + f"""
+<div class="wrap body">
+<h2>Known mirrors</h2>
+{lst}
+<h2>Trust signatures, not addresses</h2>
+<p>A mirror cannot fake a release: the files carry the developers' signatures, and you check them yourself (see <a href="{p.rel('download.html#verify')}">how to verify</a>). A mirror of this website is a copy of public text; compare it with another copy if in doubt.</p>
+<h2>Run a mirror</h2>
+<ol><li>Build this site (<code>python3 build.py</code> in <code>website/</code>) or copy its <code>dist</code> folder. Every link is relative, so it works from any folder, an IPFS gateway or a USB stick.</li>
+<li>Add the verified release folder and <code>SPEC.md</code>.</li>
+<li>Serve it as an onion service, on IPFS, or as a torrent. The <a href="{p.rel('library/onion-mirror.html')}">onion mirror guide</a> shows the steps.</li></ol>
+</div>"""
+    return [p]
+
+
+# ---- explorer -------------------------------------------------------------
+
+def explorer(ctx):
+    x = ctx["data"]["explorer"]
+    p = Page("explorer.html", "Explorer", "", nav="explorer", desc="Recent Rupaya blocks, from a node snapshot.")
+    snap = x.get("snapshot")
+    if snap:
+        rows = "".join(f'<tr><td class="num">{b["height"]:,}</td><td><code>{e(b["hash"][:20])}…</code></td><td>{e(b["time"])}</td><td class="num">{b["txs"]}</td></tr>' for b in snap["blocks"])
+        body = (f'<p>Network: <b>{e(snap["network"])}</b>. As of {e(snap["time"])}, reported by {e(snap["source"])}.</p>'
+                f'<div class="table-wrap"><table><thead><tr><th>Height</th><th>Block</th><th>Time</th><th>Transactions</th></tr></thead><tbody>{rows}</tbody></table></div>'
+                '<p class="source">A static snapshot from one node. Your own node is the authority: <code>rupx-cli getinfo</code>.</p>')
+    else:
+        body = empty("No chain to show yet", "<p>There is no public chain yet. When the testnet runs, this page shows recent blocks from a node snapshot taken at build time. It never needs a server, and it never replaces your own node.</p>")
+    p.body = head("Explorer", "Recent blocks", "A read-only view of the chain, rebuilt with the site.") + f'<div class="wrap body">{body}</div>'
+    return [p]
+
+
+# ---- translations ---------------------------------------------------------
+
+def translate(ctx):
+    langs = ctx["data"]["translations"]["languages"]
+    p = Page("translate.html", "Translations", "", nav="translate", desc="Help translate Rupaya.")
+    rows = "".join(f'<tr><td lang="{e(l["code"])}" dir="{e(l.get("dir", "ltr"))}">{e(l["name"])}</td><td>{e(l["english"])}</td><td>{e(l["status"])}</td></tr>' for l in langs)
+    p.body = head("Translations", "In the languages people speak",
+                  "The wallet design names eight launch languages. This site will follow; translated pages appear here as they are reviewed.") + \
+        f'<div class="wrap body"><div class="table-wrap"><table><thead><tr><th>Language</th><th></th><th>Status</th></tr></thead><tbody>{rows}</tbody></table></div>' \
+        '<p>Translations of money software must be exact. Each one needs a translator and a second reader who both speak the language natively.</p></div>'
+    return [p]
+
+
+# ---- learn / library ------------------------------------------------------
+
+def learn(ctx):
+    docs = ctx["library"]
+    p = Page("learn.html", "Learn", "", nav="learn", desc="Read Rupaya's rules in full: the specification, the constitution and the Shariah rationale.")
+    items = "".join(f'<div class="card"><h3><a href="{p.rel("library/" + d["slug"] + ".html")}">{e(d["title"])}</a></h3><p>{e(d["blurb"])}</p>'
+                    f'<p class="source"><code>{e(d["src"])}</code></p></div>' for d in docs)
+    p.body = head("Learn", "Read the rules yourself",
+                  "Nothing about Rupaya is secret. These are the project's own documents, copied here unchanged when the site was built.") + f"""
+<div class="wrap body">
+<div class="grid2">{items}</div>
+<h2>In short: the Islamic principles</h2>
+<div class="grid3">
+<div class="card"><h3>No riba</h3><p>No rule, opcode or reward pays anything for holding, lending or locking coins. Coins are created only for mining work.</p></div>
+<div class="card"><h3>No maysir</h3><p>Scripts see no randomness, prices or outside events, so no contract can pay out on chance.</p></div>
+<div class="card"><h3>No gharar</h3><p>Every rule and byte format is published with test vectors, and a second implementation written from the text alone agrees with all of them.</p></div>
+</div>
+<p>This is not a fatwa and there is no Shariah board. The <a href="{p.rel('library/shariah-rationale.html')}">Shariah rationale</a> sets out the reasoning so scholars and the community can judge for themselves.</p>
+</div>"""
+    return [p]
+
+
+def library_doc(ctx, d):
+    p = Page(f"library/{d['slug']}.html", d["title"], "", nav="learn", desc=d["blurb"])
+    toc = []
+    body = md.render(d["text"], link=ctx["link_for"](p, d["src"]), toc=toc)
+    links = "".join(f'<a class="l{lvl}" href="#{hid}">{md.inline(txt)}</a>' for lvl, hid, txt in toc if lvl in (2, 3))
+    p.body = (f'<div class="wrap body doc"><nav class="toc" aria-label="Contents">{links}</nav>'
+              f'<article><p class="source">Copied from <code>{e(d["src"])}</code> at commit {e(ctx["commit"])}. '
+              f'Links to files that are not on this site are shown as plain text.</p>{body}</article></div>')
+    return [p]
+
+
+def not_found(ctx):
+    p = Page("404.html", "Not found", "", nav=None)
+    p.body = head("404", "That page is not here", "It may have moved, or this mirror may be older than the link.") + \
+        '<div class="wrap body"><p>Every page of this site is linked from the menu above.</p></div>'
+    return [p]
+
+
+def as_json(obj):
+    return json.dumps(obj, indent=2, ensure_ascii=False)

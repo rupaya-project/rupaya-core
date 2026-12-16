@@ -1,0 +1,1 @@
+{"_doc": "Fill snapshot from a node with tools/snapshot.py --explorer. Fields: network, time, source, blocks [{height, hash, time, txs}].", "snapshot": null}

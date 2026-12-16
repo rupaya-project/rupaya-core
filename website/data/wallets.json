@@ -1,0 +1,6 @@
+{
+  "wallets": [
+    {"name": "rupx-cli", "status": "available", "summary": "The command-line wallet that ships with the node. Build it from source today; signed binaries come with the first release.", "features": ["Create and restore from 24 words", "Private silent-payment addresses", "Offline payments by QR code, SMS or file", "Joint accounts, escrow and inheritance", "Post-quantum savings pocket"]},
+    {"name": "Android wallet", "status": "designed", "summary": "The first wallet for ordinary people, for phones as cheap as $50. Its design is approved; building it has not started.", "features": ["A light node inside the app, no server", "Offline payments by QR code", "Eight languages at launch, including Arabic and Urdu", "Android 8 and up, 1-2 GB of memory"]}
+  ]
+}

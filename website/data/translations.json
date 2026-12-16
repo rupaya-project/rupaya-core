@@ -1,0 +1,12 @@
+{
+  "_doc": "status: wanted, in progress, in review, published. The eight launch languages come from the Android wallet design.",
+  "languages": [
+    {"code": "ur", "name": "اردو", "english": "Urdu", "dir": "rtl", "status": "wanted"},
+    {"code": "ar", "name": "العربية", "english": "Arabic", "dir": "rtl", "status": "wanted"},
+    {"code": "id", "name": "Bahasa Indonesia", "english": "Indonesian", "status": "wanted"},
+    {"code": "tr", "name": "Türkçe", "english": "Turkish", "status": "wanted"},
+    {"code": "bn", "name": "বাংলা", "english": "Bengali", "status": "wanted"},
+    {"code": "ha", "name": "Hausa", "english": "Hausa", "status": "wanted"},
+    {"code": "sw", "name": "Kiswahili", "english": "Swahili", "status": "wanted"}
+  ]
+}

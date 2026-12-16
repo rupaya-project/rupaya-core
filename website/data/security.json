@@ -1,0 +1,19 @@
+{
+  "_doc": "Audit (T133), fuzzing (T126) and outside rebuilds (T131). contact: where to report privately (Markdown), or null.",
+  "audit": {"auditor": null, "date": null, "report": null, "critical_open": null},
+  "contact": null,
+  "fuzzing": {
+    "goal": 1000000000,
+    "source": "From the T126 campaign table, `build-fuzz/campaign-table.md`, 2026-12-12. `docs/fuzzing.md` with the full write-up is not published yet.",
+    "runs": [
+      {"harness": "fuzz_script", "inputs": 1000000000, "crashes": 0},
+      {"harness": "fuzz_tx", "inputs": 1000000000, "crashes": 0},
+      {"harness": "fuzz_block", "inputs": 1000000000, "crashes": 0},
+      {"harness": "fuzz_envelope", "inputs": 1000000000, "crashes": 0},
+      {"harness": "fuzz_address", "inputs": 0, "crashes": 0},
+      {"harness": "fuzz_auxpow", "inputs": 0, "crashes": 0},
+      {"harness": "fuzz_pst", "inputs": 0, "crashes": 0}
+    ]
+  },
+  "attestations": []
+}

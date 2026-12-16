@@ -1,0 +1,26 @@
+{
+  "name": "Rupaya",
+  "ticker": "RUPX",
+  "tagline": "Money for the people, by the people.",
+  "description": "Rupaya (RUPX) is a cryptocurrency with a fixed supply, no one in charge, and Islamic principles built into its rules. Follow its progress to mainnet.",
+  "base_url": "https://rupaya.io/",
+  "repo": "..",
+  "features": {
+    "testnet": true,
+    "releases": true,
+    "security": true,
+    "wallets": true,
+    "mirrors": true,
+    "library": true,
+    "explorer": false,
+    "translations": false
+  },
+  "library": [
+    {"src": "SPEC.md", "slug": "spec", "title": "Protocol specification", "blurb": "Every byte format, opcode and consensus rule, with test vectors. The code does what this says, nothing more."},
+    {"src": ".specify/memory/constitution.md", "slug": "constitution", "title": "Constitution", "blurb": "The principles that override everything else: no rulers, Shariah by construction, fixed supply, test first."},
+    {"src": "docs/shariah-rationale.md", "slug": "shariah-rationale", "title": "Shariah rationale", "blurb": "How each rule keeps out riba, maysir and gharar, rule by rule, for scholars and the community to judge."},
+    {"src": "docs/mining.md", "slug": "mining", "title": "Mining guide", "blurb": "How coins are created, why the reward is flat, and how to mine on an ordinary computer."},
+    {"src": "docs/testnet.md", "slug": "testnet", "title": "Testnet guide", "blurb": "Run a node, mine test coins, run a seed, and what to report."},
+    {"src": "contrib/distribution/onion-mirror.md", "slug": "onion-mirror", "title": "Onion mirror guide", "blurb": "Serve releases and the specification over Tor, with no domain to seize."}
+  ]
+}
