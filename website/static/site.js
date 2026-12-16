@@ -31,20 +31,20 @@
   }
 
   // Ledger rows settle in one by one when they scroll into view.
+  // Only lists below the fold wait; nothing already on screen is ever hidden.
   var ledgers = document.querySelectorAll(".ledger");
   if ("IntersectionObserver" in window) {
     var io = new IntersectionObserver(function (es) {
       es.forEach(function (e) {
         if (!e.isIntersecting) return;
-        var rows = e.target.querySelectorAll("li");
-        rows.forEach(function (li, i) { li.style.transitionDelay = (i * 70) + "ms"; });
-        e.target.classList.add("in");
+        e.target.querySelectorAll("li").forEach(function (li, i) { li.style.transitionDelay = (i * 60) + "ms"; });
+        e.target.classList.remove("pending");
         io.unobserve(e.target);
       });
-    }, { threshold: 0.2 });
-    ledgers.forEach(function (l) { io.observe(l); });
-  } else {
-    ledgers.forEach(function (l) { l.classList.add("in"); });
+    }, { threshold: 0.15 });
+    ledgers.forEach(function (l) {
+      if (l.getBoundingClientRect().top > window.innerHeight) { l.classList.add("pending"); io.observe(l); }
+    });
   }
 
   // Supply calculator. Constants come from the page (written by build.py from SPEC.md §5.1).
