@@ -3,7 +3,7 @@ title: The protocol is built, and the testnet guide is written
 date: 2026-12-01
 summary: Payments, the fair mint, offline transports, savings arrangements, small devices and signed releases all work and pass their tests. Next is the public testnet.
 ---
-The first nine phases of the plan are complete. In short, Rupaya can now:
+The first nine phases of the plan are complete. Rupaya can now:
 
 - **Send and receive** with private silent-payment addresses, from a 24-word wallet.
 - **Mint fairly**: the same reward for every block for about two years, then none. A test fails any build that could create more than 100,000,000 RUPX.

@@ -66,7 +66,7 @@ def home(ctx):
     gates_open = sum(not g["task"]["done"] for g in ctx["gates"])
     pillars = [
         ("01", "No rulers", "No admin keys, no pause switch, no blacklist, no checkpoints. Nobody can freeze or reverse a payment, including us. The network keeps going if every founder disappears."),
-        ("02", "Shariah by construction", "No interest, no gambling, no hidden terms. The rules make riba, maysir and gharar impossible in the protocol, rather than merely discouraged. There is no Shariah board; the reasoning is public for anyone to judge."),
+        ("02", "Shariah by construction", "No interest, no gambling, no hidden terms. The rules make riba, maysir and gharar impossible in the protocol, rather than merely discouraged. There is no Shariah board. The reasoning is public for anyone to judge."),
         ("03", "Fixed supply, fair mint", f"Exactly {fmt_rupx(TOTAL_SUPPLY, 0)} RUPX, mined over {MINT_BLOCKS:,} blocks (about two years) on ordinary CPUs. No pre-mine, no founder coins, no sale. Then no new coins, ever."),
     ]
     pill = "".join(
@@ -78,17 +78,19 @@ def home(ctx):
     f = site["features"]
     act = [f'<li><a href="{p.rel("updates/index.html")}">Follow the updates</a>, or add the <a href="{p.rel("feed.xml")}">Atom feed</a> to any reader. No account, no email.</li>']
     if f.get("library"):
-        act.append(f'<li><a href="{p.rel("library/spec.html")}">Read the protocol</a>. Every rule, byte format and number is written down before it is coded.</li>')
+        act.append(f'<li><a href="{p.rel("library/spec.html")}">Read the protocol</a>. Every rule, byte format and number is written down before anyone codes it.</li>')
     if f.get("testnet"):
         act.append(f'<li><a href="{p.rel("testnet.html")}">Get ready for the testnet</a>: run a node, mine worthless test coins, try to break it.</li>')
     if f.get("mirrors"):
         act.append(f'<li><a href="{p.rel("mirrors.html")}">Run a mirror</a> of this site and the releases, so no single takedown can hide them.</li>')
+    gates_open = sum(not g["task"]["done"] for g in ctx["gates"])
     p.body = f"""
 <section class="hero"><div class="wrap">
 <div>
-<div class="eyebrow">{e(site['ticker'])} · {e(ctx['stage']['label'])}</div>
+<div class="eyebrow">{e(site['ticker'])} · not live yet · no coins exist</div>
 <h1>{e(site['tagline'])}</h1>
-<p class="lede">Rupaya is a cryptocurrency with a fixed supply, no one in charge, and Islamic principles built into its rules. It is designed to keep working through censorship, shutdowns and war. It is not live yet, and this site shows exactly what is left.</p>
+<p class="hero-facts"><span><b>{fmt_rupx(TOTAL_SUPPLY, 0)}</b> RUPX, fixed forever</span><span><b>{gates_open}</b> steps left to mainnet</span></p>
+<p class="lede">Rupaya is a cryptocurrency with a fixed supply and no one in charge. Islamic principles are built into its rules. It keeps working through censorship, shutdowns and war. It is not live yet, and this site shows exactly what is left.</p>
 <div class="cta"><a class="btn primary" href="{p.rel('roadmap.html#launch')}">See the launch checklist</a><a class="btn" href="{p.rel('updates/index.html')}">Read the updates</a></div>
 </div>
 <div class="hero-art">{art.hero_star()}
@@ -102,7 +104,7 @@ def home(ctx):
 <div class="ledger-head">
 <div class="ring-box">{art.ring(t['done'], t['total'])}<div class="pct">{gates_open}<small>steps left</small></div></div>
 <div><div class="big">{t['done']} of {t['total']} tasks done. The last {gates_open} take the longest.</div>
-<p class="lede" style="margin:0">They need people and time, not more code: three months of public testnet alone. This list is read straight from the project's task list each time the site is built, so it cannot be more optimistic than the plan.</p></div>
+<p class="lede" style="margin:0">They need people and time, not more code: three months of public testnet alone. The site reads this list from the project's own task list at every build. It cannot be more optimistic than the plan.</p></div>
 </div>
 {ledger(ctx, p)}
 <p style="margin-top:1rem"><a href="{p.rel('roadmap.html')}">See all {t['total']} tasks by phase</a></p>
@@ -176,8 +178,7 @@ def roadmap(ctx):
             f'<span class="c">{ph["done"]}/{ph["total"]}</span></summary>'
             f'<ul class="tasks">{"".join(rows)}</ul></details>')
     p.body = head("Roadmap", f"{t['done']} of {t['total']} tasks done",
-                  f'This page is generated from <code>specs/001-rupx-protocol-v1/tasks.md</code>, the same task list the developers work from. '
-                  f'Last changed {e(ctx["tasks_date"])}.') + f"""
+                  f'Built from the task list the developers work from. Last changed {e(ctx["tasks_date"])}.') + f"""
 <div class="wrap body">
 <section id="launch"><div class="kicker">The last steps</div><h2>What stands between today and mainnet</h2>
 <p>Mainnet starts only when all of these are done. None can be skipped by a decision: the constitution requires a public testnet of at least three months and an independent audit before real money is at stake.</p>

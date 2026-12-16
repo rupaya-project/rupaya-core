@@ -1,7 +1,7 @@
 {
   "_doc": "Plain-language names for the launch gates (open tasks in tasks.md) and the stage shown in the status strip. The build fails if an id here is not in tasks.md.",
   "gates": [
-    {"id": "T126", "title": "Fuzz every parser a billion times", "why": "Every parser must survive 10⁹ random inputs with zero crashes, and the results be published."},
+    {"id": "T126", "title": "Fuzz every parser a billion times", "why": "Every parser must survive 10⁹ random inputs with zero crashes. The results get published."},
     {"id": "T130", "title": "Five first-time users try it", "why": "People new to Rupaya set up a wallet and receive a payment unaided, and we publish their timings."},
     {"id": "T131", "title": "An outside party rebuilds the release", "why": "Someone outside the team rebuilds the binaries and gets the same hashes, proving they come from the published code."},
     {"id": "T132", "title": "Public testnet for at least three months", "why": "The exact mainnet rules, with worthless coins, run in public by volunteers."},
