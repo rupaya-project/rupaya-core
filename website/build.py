@@ -27,6 +27,9 @@ sys.path.insert(0, str(HERE))
 from rupsite import art, facts, layout, md, pages  # noqa: E402
 
 FEATURES = ["releases", "mirrors", "testnet", "security", "wallets", "library", "explorer", "translations"]
+FEATURE_PAGES = {"testnet": ["testnet.html"], "releases": ["download.html"], "security": ["security.html"],
+                 "wallets": ["wallets.html"], "mirrors": ["mirrors.html"], "explorer": ["explorer.html"],
+                 "translations": ["translate.html"], "library": ["learn.html"]}
 
 
 class BuildError(Exception):
@@ -118,9 +121,10 @@ def parse_seeds(text):
     return [ln.strip() for ln in text.splitlines() if ln.strip() and not ln.lstrip().startswith("#")]
 
 
-def make_link_for(library, repo):
-    """Rewrite Markdown links: repo files in the library point to their page; others become text."""
-    by_src = {d["src"]: d["slug"] for d in library}
+def make_link_for(library, planned):
+    """Rewrite Markdown links: repo files in the library point to their page; links to pages
+    this build does not make (a feature is off, a file is not on the site) become plain text."""
+    by_src = {d["src"]: d["slug"] for d in library if f"library/{d['slug']}.html" in planned}
 
     def link_for(page, src_path=None):
         base = posixpath.dirname(src_path) if src_path else ""
@@ -134,7 +138,7 @@ def make_link_for(library, repo):
             path = posixpath.normpath(posixpath.join(base, target))
             if path in by_src:
                 return page.rel(f"library/{by_src[path]}.html") + (f"#{frag}" if frag else "")
-            if src_path is None and not path.startswith(".."):
+            if src_path is None and path in planned:
                 return page.rel(path) + (f"#{frag}" if frag else "")  # a site page, from a post
             return None
         return link
@@ -175,6 +179,15 @@ def build(out, flags=None, repo=None, drafts=False):
             raise BuildError(f"site.json library: {d['src']} not found in the repo")
         library.append(dict(d, text=src.read_text(encoding="utf-8")))
 
+    f = site["features"]
+    planned = {"index.html", "updates/index.html", "roadmap.html", "supply.html", "404.html"}
+    planned |= {f"updates/{p['slug']}.html" for p in posts}
+    for key, paths in FEATURE_PAGES.items():
+        if f.get(key):
+            planned.update(paths)
+    if f.get("library"):
+        planned |= {f"library/{d['slug']}.html" for d in library}
+
     commit = git(repo, "rev-parse", "--short", "HEAD") or "unknown"
     epoch = os.environ.get("SOURCE_DATE_EPOCH") or git(repo, "log", "-1", "--format=%ct") or "0"
     built = dt.datetime.fromtimestamp(int(epoch), dt.timezone.utc).strftime("%Y-%m-%d")
@@ -188,10 +201,9 @@ def build(out, flags=None, repo=None, drafts=False):
         "task": lambda tid: by_id[tid],
         "seeds": {n: parse_seeds((repo / f"contrib/seeds/{n}.txt").read_text(encoding="utf-8"))
                   for n in ("testnet", "mainnet")},
-        "library": library, "link_for": make_link_for(library, repo),
+        "library": library, "link_for": make_link_for(library, planned), "planned": planned,
     }
 
-    f = site["features"]
     out_pages = pages.home(ctx) + pages.updates(ctx) + pages.roadmap(ctx) + pages.supply(ctx) + pages.not_found(ctx)
     optional = [("testnet", pages.testnet), ("releases", pages.download), ("security", pages.security),
                 ("wallets", pages.wallets), ("mirrors", pages.mirrors), ("explorer", pages.explorer),
@@ -202,6 +214,10 @@ def build(out, flags=None, repo=None, drafts=False):
     if f.get("library"):
         for d in library:
             out_pages += pages.library_doc(ctx, d)
+
+    made = {pg.path for pg in out_pages}
+    if made != planned:
+        raise BuildError(f"page plan out of step: {sorted(made ^ planned)}")
 
     out = Path(out)
     if out.exists() and any(out.iterdir()):

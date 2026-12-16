@@ -20,6 +20,13 @@ def empty(kicker, text):
     return f'<div class="empty"><span class="kicker">{e(kicker)}</span>{text}</div>'
 
 
+def link(ctx, page, path, text):
+    """A link to another page of the site, or plain text when this build does not make it."""
+    if path.partition("#")[0] in ctx["planned"]:
+        return f'<a href="{page.rel(path)}">{text}</a>'
+    return text
+
+
 def task_link(page, tid):
     return f'<a href="{page.rel("roadmap.html#" + tid.lower())}">{e(tid)}</a>'
 
@@ -245,7 +252,7 @@ def testnet(ctx):
                        f'It is waiting for volunteer seed nodes. Once it runs, this box shows the latest height and peer count, as reported by volunteer nodes.</p>')
     seeds = ctx["seeds"]["testnet"]
     seed_html = ("<ul>" + "".join(f"<li><code>{e(s)}</code></li>" for s in seeds) + "</ul>") if seeds else \
-        empty("No seed nodes yet", '<p>Nobody has volunteered a seed node yet. A seed is an ordinary node at an address that does not change; it gets no special power. See "Run a seed node" in the <a href="' + p.rel("library/testnet.html#run-a-seed-node") + '">testnet guide</a>.</p>')
+        empty("No seed nodes yet", '<p>Nobody has volunteered a seed node yet. A seed is an ordinary node at an address that does not change; it gets no special power. See "Run a seed node" in the ' + link(ctx, p, "library/testnet.html#run-a-seed-node", "testnet guide") + '.</p>')
     params = "".join(f'<tr><th scope="row">{e(k)}</th><td>{md.inline(v["testnet"])}</td><td>{md.inline(v["mainnet"])}</td></tr>'
                      for k, v in net["params"].items())
     p.body = head("Testnet", "Practice money, real rules",
@@ -263,14 +270,14 @@ rupx-cli -testnet getinfo              # height, tip, peers
 rupx-cli -testnet wallet create        # write the 24 words down
 rupx-cli -testnet wallet mineaddress   # the key mining rewards pay to
 rupx-cli -testnet generate 10 &lt;mining key&gt; 0 --fast</code></pre>
-<p>Build from source as in the <a href="{p.rel('download.html#build')}">download page</a> until signed releases exist.</p>
+<p>Build from source as in the {link(ctx, p, 'download.html#build', 'download page')} until signed releases exist.</p>
 <h2>Seed nodes</h2>
 {seed_html}
 <h2>What to report</h2>
 <ul><li><b>A chain split</b>: two nodes at the same height with different tips, for more than a few blocks. The most important report.</li>
 <li>A crash or hang of <code>rupxd</code> or <code>rupx-cli</code>.</li>
 <li>A payment shown in the wrong state.</li>
-<li>Anything a node accepts that SPEC.md says is invalid. Problems that could cost mainnet users money should be reported privately first: see <a href="{p.rel('security.html#report')}">Security</a>.</li></ul>
+<li>Anything a node accepts that SPEC.md says is invalid. Problems that could cost mainnet users money should be reported privately first: see {link(ctx, p, 'security.html#report', 'Security')}.</li></ul>
 </div>"""
     return [p]
 
@@ -309,7 +316,7 @@ def download(ctx):
 cmake --build --preset default
 ctest --preset default</code></pre>
 <p>This builds <code>rupxd</code> (the node) and <code>rupx-cli</code> (the command-line wallet). The core builds as plain C99 with no heap, no I/O and no clock, so it also runs on microcontrollers.</p>
-<p>Anyone can rebuild a release with the Guix scripts in <code>contrib/guix/</code> and compare hashes. See <a href="{p.rel('security.html#reproducible')}">reproducible builds</a>.</p>
+<p>Anyone can rebuild a release with the Guix scripts in <code>contrib/guix/</code> and compare hashes. See {link(ctx, p, 'security.html#reproducible', 'reproducible builds')}.</p>
 </div>"""
     return [p]
 
@@ -406,11 +413,11 @@ def mirrors(ctx):
 <h2>Known mirrors</h2>
 {lst}
 <h2>Trust signatures, not addresses</h2>
-<p>A mirror cannot fake a release: the files carry the developers' signatures, and you check them yourself (see <a href="{p.rel('download.html#verify')}">how to verify</a>). A mirror of this website is a copy of public text; compare it with another copy if in doubt.</p>
+<p>A mirror cannot fake a release: the files carry the developers' signatures, and you check them yourself (see {link(ctx, p, 'download.html#verify', 'how to verify')}). A mirror of this website is a copy of public text; compare it with another copy if in doubt.</p>
 <h2>Run a mirror</h2>
 <ol><li>Build this site (<code>python3 build.py</code> in <code>website/</code>) or copy its <code>dist</code> folder. Every link is relative, so it works from any folder, an IPFS gateway or a USB stick.</li>
 <li>Add the verified release folder and <code>SPEC.md</code>.</li>
-<li>Serve it as an onion service, on IPFS, or as a torrent. The <a href="{p.rel('library/onion-mirror.html')}">onion mirror guide</a> shows the steps.</li></ol>
+<li>Serve it as an onion service, on IPFS, or as a torrent. The {link(ctx, p, 'library/onion-mirror.html', 'onion mirror guide')} shows the steps.</li></ol>
 </div>"""
     return [p]
 
@@ -462,7 +469,7 @@ def learn(ctx):
 <div class="card"><h3>No maysir</h3><p>Scripts see no randomness, prices or outside events, so no contract can pay out on chance.</p></div>
 <div class="card"><h3>No gharar</h3><p>Every rule and byte format is published with test vectors, and a second implementation written from the text alone agrees with all of them.</p></div>
 </div>
-<p>This is not a fatwa and there is no Shariah board. The <a href="{p.rel('library/shariah-rationale.html')}">Shariah rationale</a> sets out the reasoning so scholars and the community can judge for themselves.</p>
+<p>This is not a fatwa and there is no Shariah board. The {link(ctx, p, 'library/shariah-rationale.html', 'Shariah rationale')} sets out the reasoning so scholars and the community can judge for themselves.</p>
 </div>"""
     return [p]
 

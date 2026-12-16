@@ -1,0 +1,57 @@
+# Rupaya website
+
+The public website for Rupaya (RUPX). It shows where the project stands (updates, the launch
+checklist, the supply, the testnet, downloads, security) and reads its facts from this repo each
+time it is built, so it cannot drift from the plan.
+
+```bash
+python3 build.py                                  # build into dist/
+python3 -m http.server -d dist 8000               # preview at http://127.0.0.1:8000
+python3 -I -m unittest discover -s tests          # run the checks
+```
+
+Python 3.9 or newer, standard library only. No npm, no packages, no web fonts, no CDN.
+
+## What it is not
+
+- **Not a dependency of the network.** Nodes never contact any website (constitution,
+  Principle I; spec FR-003). If this site is taken down, nothing about Rupaya changes.
+- **Not live data.** Pages are static. Testnet and explorer numbers, when they appear, are
+  snapshots from one node at build time, and the page says which node and when.
+- **Not a place for prices.** There is no sale, no exchange and no price. The site never shows one.
+
+## What is still empty, and why
+
+| Page | Empty until | Task |
+|---|---|---|
+| Download | the first signed, reproducible release | T134 |
+| Mirrors | the first release is mirrored on Tor, IPFS and BitTorrent | T134 |
+| Testnet status and seed nodes | volunteers run seed nodes and the public testnet starts | T132 |
+| Security: audit | an independent audit is commissioned and reports | T133 |
+| Security: outside rebuilds | someone outside the team rebuilds a release | T131 |
+| Security: private contact | the owners publish a security address | before T132 |
+| Explorer (off) | there is a public chain to show | T132 |
+| Translations (off) | translators and reviewers for the eight launch languages | none yet |
+
+Each empty page says so on the page. Nothing is faked.
+
+## Everyday jobs
+
+- **Post an update:** add `content/updates/YYYY-MM-DD-short-name.md` with `title`, `date` and
+  `summary` front matter, then build. `draft: true` hides it unless you build with `--drafts`.
+- **Add a release, a mirror, an audit or a rebuild:** edit the file in `data/`. Its `_doc` field
+  says what goes in. The build checks the shape and refuses bad data (a bad hash, fewer than two
+  signers, a gate id that is not in `tasks.md`).
+- **Update testnet numbers:** `python3 tools/snapshot.py --source "who runs the node"` (add
+  `--explorer` for recent blocks). It only asks the node read-only questions.
+- **Turn a feature on or off:** `features` in `site.json`. `python3 build.py --all-features`
+  previews every page.
+
+`PLAN.md` has the full plan: pages, data, flags, publishing and what each future feature needs.
+
+## Mirrors
+
+Every link is relative, so `dist/` works from any folder, a USB stick, an onion service or an
+IPFS gateway path. The output is the same bytes for the same commit (dates come from git, or
+`SOURCE_DATE_EPOCH`), so two mirrors can compare their copies by hash. `tools/package.py` makes a
+tarball and its `SHA256SUMS`.

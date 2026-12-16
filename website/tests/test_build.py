@@ -1,0 +1,188 @@
+import json
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+import xml.dom.minidom
+from html.parser import HTMLParser
+from pathlib import Path
+from urllib.parse import unquote, urlsplit
+
+HERE = Path(__file__).resolve().parent
+SITE = HERE.parent
+sys.path.insert(0, str(SITE))
+import build  # noqa: E402
+from rupsite import facts  # noqa: E402
+
+
+class Refs(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.refs, self.ids, self.scripts_inline = [], set(), 0
+
+    def handle_starttag(self, tag, attrs):
+        a = dict(attrs)
+        if "id" in a:
+            self.ids.add(a["id"])
+        for k in ("href", "src"):
+            if a.get(k) is not None:
+                self.refs.append((tag, k, a[k], a.get("rel")))
+
+
+def scan(out):
+    pages = {}
+    for f in out.rglob("*.html"):
+        p = Refs()
+        p.feed(f.read_text(encoding="utf-8"))
+        pages[f] = p
+    return pages
+
+
+def check_links(out):
+    """Return (broken internal links, external resource loads)."""
+    pages, broken, external = scan(out), [], []
+    for f, p in pages.items():
+        for tag, attr, url, rel in p.refs:
+            parts = urlsplit(url)
+            if parts.scheme in ("http", "https") or url.startswith("//"):
+                # Clicking out is fine; loading anything from another host is not.
+                if tag != "a":
+                    external.append((f.relative_to(out), url))
+                continue
+            if parts.scheme in ("mailto",):
+                continue
+            if f.name == "404.html":
+                continue  # shortcut: a 404 is served at any path, so its relative links are best-effort
+            target = (f.parent / unquote(parts.path)).resolve() if parts.path else f
+            if not target.exists():
+                broken.append((f.relative_to(out), url))
+                continue
+            if parts.fragment and target.suffix == ".html":
+                tp = pages.get(target)
+                if tp is not None and parts.fragment not in tp.ids:
+                    broken.append((f.relative_to(out), url))
+    return broken, external
+
+
+class Build(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = Path(tempfile.mkdtemp(prefix="rupx-site-"))
+        cls.outs = {}
+        for name, flags in (("default", None), ("all", lambda k, v: True), ("none", lambda k, v: False)):
+            out = cls.tmp / name
+            build.build(out, flags=flags)
+            cls.outs[name] = out
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.tmp)
+
+    def test_no_broken_links_no_external_loads(self):
+        for name, out in self.outs.items():
+            broken, external = check_links(out)
+            self.assertEqual(broken, [], f"{name}: broken internal links")
+            self.assertEqual(external, [], f"{name}: resources loaded from other hosts")
+
+    def test_no_external_hosts_in_css_or_js(self):
+        out = self.outs["default"]
+        for f in ("style.css", "site.js"):
+            text = (out / f).read_text()
+            self.assertIsNone(re.search(r"https?://|@import|//[a-z0-9.-]+\.[a-z]{2,}/", text), f)
+
+    def test_each_feature_alone_has_no_broken_links(self):
+        for key in build.FEATURES:
+            out = self.tmp / f"only-{key}"
+            build.build(out, flags=lambda k, v, key=key: k == key)
+            broken, external = check_links(out)
+            self.assertEqual((broken, external), ([], []), key)
+
+    def test_feed_parses(self):
+        doc = xml.dom.minidom.parse(str(self.outs["default"] / "feed.xml"))
+        entries = doc.getElementsByTagName("entry")
+        self.assertGreaterEqual(len(entries), 1)
+        for en in entries:
+            link = en.getElementsByTagName("link")[0].getAttribute("href")
+            self.assertTrue(link.startswith("https://"), link)
+
+    def test_feature_flags_add_and_remove_pages(self):
+        optional = ["testnet.html", "download.html", "security.html", "wallets.html", "mirrors.html",
+                    "explorer.html", "translate.html", "learn.html", "library/spec.html"]
+        for page in optional:
+            self.assertTrue((self.outs["all"] / page).exists(), page)
+            self.assertFalse((self.outs["none"] / page).exists(), page)
+        for page in ("index.html", "roadmap.html", "supply.html", "updates/index.html", "feed.xml"):
+            self.assertTrue((self.outs["none"] / page).exists(), page)
+
+    def test_empty_states_are_honest(self):
+        out = self.outs["all"]
+        for page, words in (("download.html", "No release yet"), ("mirrors.html", "No mirrors listed yet"),
+                            ("explorer.html", "No chain to show yet"), ("security.html", "Not started")):
+            self.assertIn(words, (out / page).read_text(), page)
+
+    def test_tracker_on_home_matches_tasks_md(self):
+        t = facts.tracker(facts.parse_tasks((build.HERE / ".." / "specs/001-rupx-protocol-v1/tasks.md").read_text()))
+        home = (self.outs["default"] / "index.html").read_text()
+        self.assertIn(f"{t['done']} of {t['total']} tasks done", home)
+        for task in t["open_tasks"]:
+            self.assertIn(f">{task['id']}</a>", home, task["id"])
+        status = json.loads((self.outs["default"] / "status.json").read_text())
+        self.assertEqual(status["open"], [x["id"] for x in t["open_tasks"]])
+
+    def test_supply_page_numbers(self):
+        s = (self.outs["default"] / "supply.html").read_text()
+        for words in ("100,000,000", "190.25875190", "525,600", "0.00136000", "10,000,000,000,000,000 paisa"):
+            self.assertIn(words, s)
+
+    def test_network_params_still_match_testnet_guide(self):
+        guide = (build.HERE / ".." / "docs/testnet.md").read_text()
+        net = json.loads((SITE / "data/network.json").read_text())
+        for k, v in net["params"].items():
+            for side in ("testnet", "mainnet"):
+                for token in re.findall(r"`([^`]+)`|(\d[\d,.]*)", v[side]):
+                    token = token[0] or token[1]
+                    self.assertIn(token.rstrip("…"), guide.replace("…", ""), f"{k} {side}: {token}")
+
+    def test_pages_work_without_javascript(self):
+        # Every fact a page states is in its HTML; scripts are deferred extras.
+        for f in self.outs["default"].rglob("*.html"):
+            html = f.read_text()
+            self.assertNotRegex(html, r"<script(?![^>]*\bdefer\b)[^>]*\bsrc=", f.name)
+        s = (self.outs["default"] / "supply.html").read_text()
+        self.assertIn("49,999,999.99932000 RUPX", s)  # calculator's default answer is prerendered
+
+    def test_refuses_to_replace_a_folder_it_did_not_make(self):
+        d = self.tmp / "precious"
+        d.mkdir()
+        (d / "keep.txt").write_text("mine")
+        with self.assertRaises(build.BuildError):
+            build.build(d)
+        self.assertTrue((d / "keep.txt").exists())
+
+    def test_bad_data_fails_the_build(self):
+        bad = {"releases": [{"version": "1.0", "date": "2027-01-01", "signers": ["a", "b"],
+                             "files": [{"name": "x", "size": 1, "sha256": "not-a-hash"}]}]}
+        data = {n: json.loads((SITE / "data" / f"{n}.json").read_text()) for n in
+                ["launch", "network", "releases", "mirrors", "testnet", "security", "wallets", "explorer", "translations"]}
+        ids = {"T126", "T130", "T131", "T132", "T133", "T134"}
+        build.validate(data, ids)  # the shipped data is valid
+        with self.assertRaises(build.BuildError):
+            build.validate(dict(data, releases=bad), ids)
+        with self.assertRaises(build.BuildError):
+            build.validate(data, ids - {"T133"})  # a gate that is not in tasks.md
+
+    @unittest.skipIf(shutil.which("node") is None, "node not installed")
+    def test_calculator_js_matches_python(self):
+        js = (SITE / "static/site.js").read_text()
+        body = js[js.index("var group"):js.index("var run")]
+        heights = [0, 1, 2, 262_800, 525_599, 525_600, 525_601, 10**9]
+        prog = (f"var M={facts.MINT_BLOCKS}n,S={facts.SUBSIDY}n,F={facts.FINAL_BONUS}n,C={facts.COIN}n;"
+                + body + f"console.log(JSON.stringify([{','.join(f'{h}n' for h in heights)}].map(h=>fmt(issued(h)))))")
+        got = json.loads(subprocess.run(["node", "-e", prog], capture_output=True, text=True, check=True).stdout)
+        self.assertEqual(got, [facts.fmt_rupx(facts.issued(h)) for h in heights])
+
+
+if __name__ == "__main__":
+    unittest.main()
