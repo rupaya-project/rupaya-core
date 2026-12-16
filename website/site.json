@@ -13,7 +13,9 @@
     "mirrors": true,
     "library": true,
     "explorer": false,
-    "translations": false
+    "translations": false,
+    "faq": true,
+    "brand": true
   },
   "library": [
     {"src": "SPEC.md", "slug": "spec", "title": "Protocol specification", "blurb": "Every byte format, opcode and consensus rule, with test vectors. The code does what this says, nothing more."},

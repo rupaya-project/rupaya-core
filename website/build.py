@@ -26,10 +26,13 @@ sys.path.insert(0, str(HERE))
 
 from rupsite import art, facts, layout, md, pages  # noqa: E402
 
-FEATURES = ["releases", "mirrors", "testnet", "security", "wallets", "library", "explorer", "translations"]
+FEATURES = ["releases", "mirrors", "testnet", "security", "wallets", "library", "explorer", "translations",
+            "faq", "brand"]
 FEATURE_PAGES = {"testnet": ["testnet.html"], "releases": ["download.html"], "security": ["security.html"],
                  "wallets": ["wallets.html"], "mirrors": ["mirrors.html"], "explorer": ["explorer.html"],
-                 "translations": ["translate.html"], "library": ["learn.html"]}
+                 "translations": ["translate.html"], "library": ["learn.html"], "faq": ["faq.html"],
+                 "brand": ["brand.html"]}
+I18N_KEYS = {"tagline", "lede", "checklist_title", "steps_left", "tasks_done", "read_more", "english", "gates"}
 
 
 class BuildError(Exception):
@@ -145,7 +148,27 @@ def make_link_for(library, planned):
     return link_for
 
 
-def build(out, flags=None, repo=None, drafts=False):
+def load_languages(paths, gate_ids):
+    """Published translations, checked for every key and every launch gate."""
+    langs = []
+    for path in paths:
+        lang = load_json(path)
+        need(lang, ["code", "name", "status", "strings", "reviewed_by"], str(path))
+        if lang["status"] != "published":
+            continue
+        if not re.fullmatch(r"[a-z]{2,3}(-[a-z0-9]+)?", lang["code"]):
+            raise BuildError(f"{path}: bad language code {lang['code']!r}")
+        missing = I18N_KEYS - set(lang["strings"])
+        missing |= {f"gates.{g}" for g in gate_ids if g not in lang["strings"].get("gates", {})}
+        if missing:
+            raise BuildError(f"{path}: missing strings {sorted(missing)}")
+        if not lang["reviewed_by"]:
+            raise BuildError(f"{path}: a published translation needs a named reviewer")
+        langs.append(lang)
+    return langs
+
+
+def build(out, flags=None, repo=None, drafts=False, languages=None):
     site = load_json(HERE / "site.json")
     repo = (HERE / site.get("repo", "..")).resolve() if repo is None else Path(repo)
     if flags is not None:
@@ -162,7 +185,8 @@ def build(out, flags=None, repo=None, drafts=False):
     by_id = {t["id"]: t for ph in phases for t in ph["tasks"]}
 
     data = {n: load_json(HERE / "data" / f"{n}.json") for n in
-            ["launch", "network", "releases", "mirrors", "testnet", "security", "wallets", "explorer", "translations"]}
+            ["launch", "network", "releases", "mirrors", "testnet", "security", "wallets", "explorer", "translations",
+             "notice"]}
     validate(data, by_id)
 
     gates = [dict(g, task=by_id[g["id"]]) for g in data["launch"]["gates"]]
@@ -180,6 +204,11 @@ def build(out, flags=None, repo=None, drafts=False):
         library.append(dict(d, text=src.read_text(encoding="utf-8")))
 
     f = site["features"]
+    langs = []
+    if f.get("translations"):
+        paths = sorted((HERE / "i18n").glob("*.json")) if languages is None else languages
+        langs = load_languages(paths, [g["id"] for g in data["launch"]["gates"]])
+    notice = data["notice"].get("notice")
     planned = {"index.html", "updates/index.html", "roadmap.html", "supply.html", "404.html"}
     planned |= {f"updates/{p['slug']}.html" for p in posts}
     for key, paths in FEATURE_PAGES.items():
@@ -187,6 +216,7 @@ def build(out, flags=None, repo=None, drafts=False):
             planned.update(paths)
     if f.get("library"):
         planned |= {f"library/{d['slug']}.html" for d in library}
+    planned |= {f"{lang['code']}/index.html" for lang in langs}
 
     commit = git(repo, "rev-parse", "--short", "HEAD") or "unknown"
     epoch = os.environ.get("SOURCE_DATE_EPOCH") or git(repo, "log", "-1", "--format=%ct") or "0"
@@ -202,18 +232,23 @@ def build(out, flags=None, repo=None, drafts=False):
         "seeds": {n: parse_seeds((repo / f"contrib/seeds/{n}.txt").read_text(encoding="utf-8"))
                   for n in ("testnet", "mainnet")},
         "library": library, "link_for": make_link_for(library, planned), "planned": planned,
+        "faq": (HERE / "content/faq.md").read_text(encoding="utf-8"),
+        "notice": notice if notice and (not notice.get("until") or notice["until"] >= built) else None,
     }
 
     out_pages = pages.home(ctx) + pages.updates(ctx) + pages.roadmap(ctx) + pages.supply(ctx) + pages.not_found(ctx)
     optional = [("testnet", pages.testnet), ("releases", pages.download), ("security", pages.security),
                 ("wallets", pages.wallets), ("mirrors", pages.mirrors), ("explorer", pages.explorer),
-                ("translations", pages.translate), ("library", pages.learn)]
+                ("translations", pages.translate), ("library", pages.learn), ("faq", pages.faq),
+                ("brand", pages.brand)]
     for key, fn in optional:
         if f.get(key):
             out_pages += fn(ctx)
     if f.get("library"):
         for d in library:
             out_pages += pages.library_doc(ctx, d)
+    for lang in langs:
+        out_pages += pages.home_translated(ctx, lang)
 
     made = {pg.path for pg in out_pages}
     if made != planned:
@@ -237,6 +272,10 @@ def build(out, flags=None, repo=None, drafts=False):
     (out / "favicon.svg").write_text(
         art.mark(64).replace('<svg class="mark"', '<svg xmlns="http://www.w3.org/2000/svg" class="mark"', 1)
         .replace("currentColor", "#17140F").replace("var(--accent)", "#0B6B47") + "\n", encoding="utf-8")
+    if f.get("brand"):
+        for path, svg in pages.brand_files():
+            (out / path).parent.mkdir(exist_ok=True)
+            (out / path).write_text(svg, encoding="utf-8")
     (out / "feed.xml").write_text(feed(site, posts, built), encoding="utf-8")
     (out / "status.json").write_text(pages.as_json({
         "commit": commit, "built": built, "stage": stage["label"],

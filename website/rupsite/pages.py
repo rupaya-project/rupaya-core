@@ -485,6 +485,74 @@ def library_doc(ctx, d):
     return [p]
 
 
+# ---- faq ------------------------------------------------------------------
+
+def faq(ctx):
+    p = Page("faq.html", "Questions", "", nav="faq", desc="Plain answers: is Rupaya live, can I buy it, is it halal, who controls it.")
+    toc = []
+    body = md.render(ctx["faq"], link=ctx["link_for"](p), toc=toc)
+    links = "".join(f'<a class="l{lvl}" href="#{hid}">{md.inline(txt)}</a>' for lvl, hid, txt in toc)
+    p.body = head("Questions", "Plain answers", "The questions people ask most, answered without hedging.") + \
+        f'<div class="wrap body doc"><nav class="toc" aria-label="Questions">{links}</nav><article class="faq">{body}</article></div>'
+    return [p]
+
+
+# ---- brand ----------------------------------------------------------------
+
+BRAND_COLOURS = [("Ink", "#17140F"), ("Paper", "#F4EFE4"), ("Green", "#0B6B47"), ("Brass", "#8E6A22"), ("Night", "#12100C")]
+
+
+def brand(ctx):
+    p = Page("brand.html", "Brand", "", nav="brand", desc="The Rupaya mark and colours, free to use.")
+    sw = "".join(f'<div class="swatch"><i style="background:{c}"></i><b>{e(n)}</b><code>{c}</code></div>' for n, c in BRAND_COLOURS)
+    p.body = head("Brand", "The mark", "An eight-pointed star around a coin. Anyone may use it to refer to Rupaya; using it implies no endorsement, because there is nobody to endorse.") + f"""
+<div class="wrap body">
+<div class="grid3 brand-marks">
+<div class="card">{art.mark(120)}<p><a href="{p.rel('brand/rupaya-mark.svg')}" download>rupaya-mark.svg</a> · on light</p></div>
+<div class="card dark-card">{art.mark(120)}<p><a href="{p.rel('brand/rupaya-mark-light.svg')}" download>rupaya-mark-light.svg</a> · on dark</p></div>
+<div class="card">{art.mark(40)} {art.mark(24)} {art.mark(16)}<p>Small sizes keep the centre dot.</p></div>
+</div>
+<h2>Colours</h2><div class="swatches">{sw}</div>
+<h2>Type</h2><p>Headings use the reader's own book serif (Iowan Old Style, Palatino or Georgia); text uses the system sans serif. No web fonts are downloaded.</p>
+<h2>Please don't</h2><ul><li>Show the mark next to a price, an exchange or a token sale.</li><li>Use it in a way that suggests the project endorses a person, product or company.</li></ul>
+</div>"""
+    return [p]
+
+
+def brand_files():
+    """Standalone SVGs of the mark for download: (path, svg)."""
+    def standalone(ink, accent):
+        return (art.mark(256).replace('<svg class="mark"', '<svg xmlns="http://www.w3.org/2000/svg" class="mark"', 1)
+                .replace("currentColor", ink).replace("var(--accent)", accent) + "\n")
+    return [("brand/rupaya-mark.svg", standalone("#17140F", "#0B6B47")),
+            ("brand/rupaya-mark-light.svg", standalone("#F1E7D3", "#3FB683"))]
+
+
+# ---- translated home pages --------------------------------------------------
+
+def home_translated(ctx, lang):
+    """A translated home page at <code>/index.html: the stage, checklist and gates in that language."""
+    s, t = lang["strings"], ctx["tracker"]
+    p = Page(f"{lang['code']}/index.html", lang["name"], "", nav="home", lang=lang["code"], direction=lang.get("dir", "ltr"))
+    gates_open = sum(not g["task"]["done"] for g in ctx["gates"])
+    rows = "".join(
+        f'<li><span class="id">{task_link(p, g["id"])}</span><span class="what"><b>{e(s["gates"][g["id"]])}</b></span>'
+        f'<span class="pill {gate_state(g["task"])[0]}">{e(g["id"])}</span></li>' for g in ctx["gates"])
+    p.body = f"""
+<section class="hero"><div class="wrap"><div>
+<h1>{e(s['tagline'])}</h1><p class="lede">{e(s['lede'])}</p>
+<div class="cta"><a class="btn" href="{p.rel('index.html')}" lang="en" dir="ltr">{e(s['english'])}</a></div>
+</div><div class="hero-art">{art.hero_star()}</div></div></section>
+<section class="band"><div class="wrap">
+<h2>{e(s['checklist_title'])}</h2>
+<div class="ledger-head"><div class="ring-box">{art.ring(t['done'], t['total'])}<div class="pct">{gates_open}<small>{e(s['steps_left'])}</small></div></div>
+<div class="big">{e(s['tasks_done'].format(done=t['done'], total=t['total']))}</div></div>
+<ol class="ledger">{rows}</ol>
+<p><a href="{p.rel('roadmap.html#launch')}">{e(s['read_more'])}</a></p>
+</div></section>"""
+    return [p]
+
+
 def not_found(ctx):
     p = Page("404.html", "Not found", "", nav=None)
     p.body = head("404", "That page is not here", "It may have moved, or this mirror may be older than the link.") + \

@@ -109,7 +109,8 @@ class Build(unittest.TestCase):
 
     def test_feature_flags_add_and_remove_pages(self):
         optional = ["testnet.html", "download.html", "security.html", "wallets.html", "mirrors.html",
-                    "explorer.html", "translate.html", "learn.html", "library/spec.html"]
+                    "explorer.html", "translate.html", "learn.html", "library/spec.html", "faq.html", "brand.html",
+                    "brand/rupaya-mark.svg"]
         for page in optional:
             self.assertTrue((self.outs["all"] / page).exists(), page)
             self.assertFalse((self.outs["none"] / page).exists(), page)
@@ -172,6 +173,37 @@ class Build(unittest.TestCase):
             build.validate(dict(data, releases=bad), ids)
         with self.assertRaises(build.BuildError):
             build.validate(data, ids - {"T133"})  # a gate that is not in tasks.md
+
+    def test_translation_renders_right_to_left(self):
+        out = self.tmp / "i18n"
+        build.build(out, flags=lambda k, v: True, languages=[HERE / "fixtures/i18n_rtl.json"])
+        page = (out / "xx/index.html").read_text()
+        self.assertIn('<html lang="xx" dir="rtl">', page)
+        for word in ("TAGLINE-RTL", "CHECKLIST-RTL", "G133"):
+            self.assertIn(word, page)
+        self.assertEqual(check_links(out), ([], []))
+
+    def test_translation_missing_a_gate_fails(self):
+        bad = json.loads((HERE / "fixtures/i18n_rtl.json").read_text())
+        del bad["strings"]["gates"]["T133"]
+        path = self.tmp / "bad.json"
+        path.write_text(json.dumps(bad))
+        with self.assertRaisesRegex(build.BuildError, "gates.T133"):
+            build.load_languages([path], ["T133"])
+
+    def test_notice_shows_and_expires(self):
+        orig = (SITE / "data/notice.json").read_text()
+        try:
+            for until, shown in (("2999-01-01", True), ("2000-01-01", False), (None, True)):
+                (SITE / "data/notice.json").write_text(json.dumps({"notice": {"text": "Testnet starts [soon](roadmap.html).", "until": until}}))
+                out = self.tmp / "notice"
+                build.build(out)
+                home = (out / "index.html").read_text()
+                self.assertEqual('class="notice"' in home, shown, until)
+                if shown:
+                    self.assertIn('<a href="roadmap.html">soon</a>', home)
+        finally:
+            (SITE / "data/notice.json").write_text(orig)
 
     @unittest.skipIf(shutil.which("node") is None, "node not installed")
     def test_calculator_js_matches_python(self):

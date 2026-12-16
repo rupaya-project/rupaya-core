@@ -36,6 +36,8 @@ def nav_items(site):
         items.append(("explorer.html", "Explorer", "explorer"))
     if f.get("library"):
         items.append(("learn.html", "Learn", "learn"))
+    if f.get("faq"):
+        items.append(("faq.html", "Questions", "faq"))
     return items
 
 
@@ -63,6 +65,8 @@ def footer_links(site):
         cols["Trust"] += [("learn.html", "Read the rules"), ("library/spec.html", "SPEC.md")]
     if f.get("translations"):
         cols["Project"].append(("translate.html", "Translations"))
+    if f.get("brand"):
+        cols["Project"].append(("brand.html", "Brand"))
     return cols
 
 
@@ -76,6 +80,10 @@ def render(page, site, ctx):
         + "</ul></div>" for h, links in footer_links(site).items() if links)
     full_title = f"{page.title} · {site['name']}" if page.title != site["name"] else f"{site['name']} ({site['ticker']})"
     stage = ctx["stage"]
+    notice = ""
+    if ctx.get("notice"):
+        from . import md
+        notice = f'<div class="notice"><div class="wrap">{md.inline(ctx["notice"]["text"], link=ctx["link_for"](page))}</div></div>\n'
     return f"""<!doctype html>
 <html lang="{e(page.lang)}" dir="{e(page.direction)}">
 <head>
@@ -97,7 +105,7 @@ def render(page, site, ctx):
 <span>Launch checklist: <b>{t['done']} of {t['total']}</b> tasks done</span>
 <span class="more">Mainnet: <b>not launched</b>. No coins exist yet. <a href="{page.rel('roadmap.html#launch')}">What is left</a></span>
 </div></div>
-<header class="top"><div class="wrap">
+{notice}<header class="top"><div class="wrap">
 <a class="brand" href="{page.rel('index.html')}">{art.mark(34)}<span>{e(site['name'])}</span><span class="tick">{e(site['ticker'])}</span></a>
 <nav class="main" aria-label="Main">{navs}</nav>
 <button class="theme" type="button" aria-label="Switch theme"></button>

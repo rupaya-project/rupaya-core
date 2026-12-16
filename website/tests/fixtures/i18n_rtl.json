@@ -1,0 +1,17 @@
+{
+  "code": "xx",
+  "name": "Test RTL",
+  "dir": "rtl",
+  "status": "published",
+  "reviewed_by": ["fixture"],
+  "strings": {
+    "tagline": "TAGLINE-RTL",
+    "lede": "LEDE-RTL",
+    "checklist_title": "CHECKLIST-RTL",
+    "steps_left": "STEPS-LEFT-RTL",
+    "tasks_done": "{done} / {total} DONE-RTL",
+    "read_more": "MORE-RTL",
+    "english": "ENGLISH-RTL",
+    "gates": {"T126": "G126", "T130": "G130", "T131": "G131", "T132": "G132", "T133": "G133", "T134": "G134"}
+  }
+}

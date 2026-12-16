@@ -1,0 +1,1 @@
+{"_doc": "A short site-wide notice shown under the status strip, or null. Fields: text (Markdown, one line), until (YYYY-MM-DD, hidden on builds after this date) or null.", "notice": null}
