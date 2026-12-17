@@ -192,9 +192,10 @@ def build(out, flags=None, repo=None, drafts=False, languages=None):
     gates = [dict(g, task=by_id[g["id"]]) for g in data["launch"]["gates"]]
     fz = data["security"]["fuzzing"]
     met = sum(r["inputs"] >= fz["goal"] and r["crashes"] == 0 for r in fz["runs"])
+    crashes = sum(r["crashes"] for r in fz["runs"])
     for g in gates:
         if g["id"] == "T126" and not g["task"]["done"]:
-            g["progress"] = f"So far: {met} of {len(fz['runs'])} parsers done, 0 crashes."
+            g["progress"] = f"So far: {met} of {len(fz['runs'])} parsers done, {crashes} crash{'' if crashes == 1 else 'es'}."
     stage = next(s for s in data["launch"]["stages"] if s["until"] is None or not by_id[s["until"]]["done"])
 
     posts = sorted((parse_post(p) for p in (HERE / "content/updates").glob("*.md")),
@@ -224,7 +225,10 @@ def build(out, flags=None, repo=None, drafts=False, languages=None):
     planned |= {f"{lang['code']}/index.html" for lang in langs}
 
     commit = git(repo, "rev-parse", "--short", "HEAD") or "unknown"
-    tree_dirty = bool(git(repo, "status", "--porcelain", "--untracked-files=no"))
+    # Only files the site reads count; unrelated work in the repo does not mark the build dirty.
+    read = [os.path.relpath(HERE, repo), "SPEC.md", "specs/001-rupx-protocol-v1/tasks.md", "contrib/seeds",
+            "docs/testnet.md"] + [d["src"] for d in site["library"]]
+    tree_dirty = bool(git(repo, "status", "--porcelain", "--untracked-files=no", "--", *read))
     epoch = os.environ.get("SOURCE_DATE_EPOCH") or git(repo, "log", "-1", "--format=%ct") or "0"
     built = dt.datetime.fromtimestamp(int(epoch), dt.timezone.utc).strftime("%Y-%m-%d")
     tasks_ct = git(repo, "log", "-1", "--format=%cs", "--", "specs/001-rupx-protocol-v1/tasks.md") or built

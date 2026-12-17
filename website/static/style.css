@@ -2,11 +2,11 @@
    default; "paper" is the Parchment light look. The header switch picks (static/site.js).
    Fonts are SIL OFL and served from this site, never a font CDN (static/fonts/). */
 
-@font-face { font-family: "Barlow"; src: url(fonts/barlow_regular.ttf) format("truetype"); font-weight: 400; font-display: swap; }
-@font-face { font-family: "Barlow"; src: url(fonts/barlow_semibold.ttf) format("truetype"); font-weight: 600 700; font-display: swap; }
-@font-face { font-family: "Barlow Semi Condensed"; src: url(fonts/barlow_sc_medium.ttf) format("truetype"); font-weight: 500; font-display: swap; }
-@font-face { font-family: "Barlow Semi Condensed"; src: url(fonts/barlow_sc_semibold.ttf) format("truetype"); font-weight: 600 700; font-display: swap; }
-@font-face { font-family: "JetBrains Mono"; src: url(fonts/jetbrains_mono.ttf) format("truetype"); font-weight: 100 800; font-display: swap; }
+@font-face { font-family: "Barlow"; src: url(fonts/barlow_regular.woff2) format("woff2"); font-weight: 400; font-display: swap; }
+@font-face { font-family: "Barlow"; src: url(fonts/barlow_semibold.woff2) format("woff2"); font-weight: 600 700; font-display: swap; }
+@font-face { font-family: "Barlow Semi Condensed"; src: url(fonts/barlow_sc_medium.woff2) format("woff2"); font-weight: 500; font-display: swap; }
+@font-face { font-family: "Barlow Semi Condensed"; src: url(fonts/barlow_sc_semibold.woff2) format("woff2"); font-weight: 600 700; font-display: swap; }
+@font-face { font-family: "JetBrains Mono"; src: url(fonts/jetbrains_mono.woff2) format("woff2"); font-weight: 100 800; font-display: swap; }
 
 :root {
   --bg: #0F0B24; --panel: #1A1440; --panel-2: #231B52; --ink: #EFECFB; --mute: #A8A1CF;

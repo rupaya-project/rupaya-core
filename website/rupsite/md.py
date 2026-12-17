@@ -45,7 +45,7 @@ def inline(text, link=None):
             return label
         return f'<a href="{html.escape(href)}">{label}</a>'
 
-    text = re.sub(r"\[([^\]]+)\]\(([^)\s]+)\)", do_link, text)
+    text = re.sub(r"\[([^\]]+)\]\(((?:[^()\s]|\([^()\s]*\))+)\)", do_link, text)
     text = re.sub(r"\*\*(.+?)\*\*", r"<strong>\1</strong>", text)
     text = re.sub(r"(?<![\w*])\*(?!\s)(.+?)(?<!\s)\*(?![\w*])", r"<em>\1</em>", text)
     text = re.sub(r"(?<![\w_])_(?!\s)(.+?)(?<!\s)_(?![\w_])", r"<em>\1</em>", text)
@@ -53,7 +53,8 @@ def inline(text, link=None):
 
 
 def _table(rows, link):
-    cells = [[c.strip() for c in r.strip().strip("|").split("|")] for r in rows]
+    # A pipe escaped as \| (often inside a code span) is cell text, not a column break.
+    cells = [[c.strip().replace("\\|", "|") for c in re.split(r"(?<!\\)\|", r.strip().strip("|"))] for r in rows]
     head, body = cells[0], cells[2:]
     out = ["<div class=\"table-wrap\"><table><thead><tr>"]
     out += [f"<th>{inline(c, link)}</th>" for c in head]
@@ -146,17 +147,43 @@ def _list(lines, i, out, link):
     """One list (with one level of nesting). Returns the index after it."""
     ordered = _LIST_RE.match(lines[i]).group(2)[0].isdigit()
     tag = "ol" if ordered else "ul"
-    items = []
+    items = []  # [text, sub-items, blocks]; blocks are HTML after the text (fenced code, later text)
     while i < len(lines):
         m = _LIST_RE.match(lines[i])
+        if not lines[i].strip():
+            # A blank line stays inside the list only if the list goes on after it.
+            j = i
+            while j < len(lines) and not lines[j].strip():
+                j += 1
+            nxt = _LIST_RE.match(lines[j]) if j < len(lines) else None
+            if items and j < len(lines) and (lines[j].startswith("  ") or (nxt and len(nxt.group(1)) < 2 and nxt.group(2)[0].isdigit() == ordered)):
+                i = j
+                continue
+            break
+        if items and lines[i].startswith("  ") and lines[i].lstrip().startswith("```"):
+            ind = len(lines[i]) - len(lines[i].lstrip())
+            lang = lines[i].strip()[3:].strip()
+            body = []
+            i += 1
+            while i < len(lines) and not lines[i].lstrip().startswith("```"):
+                body.append(lines[i][ind:] if lines[i][:ind].isspace() else lines[i].lstrip())
+                i += 1
+            cls = f' class="lang-{html.escape(lang)}"' if lang else ""
+            items[-1][2].append(f"<pre><code{cls}>{html.escape(chr(10).join(body))}</code></pre>")
+            i += 1
+            continue
         if m and len(m.group(1)) < 2:
-            items.append([m.group(3), []])
+            if m.group(2)[0].isdigit() != ordered:
+                break
+            items.append([m.group(3), [], []])
             i += 1
         elif m and items:
             items[-1][1].append(lines[i].strip())
             i += 1
         elif lines[i].startswith("  ") and lines[i].strip() and items:
-            if items[-1][1]:
+            if items[-1][2]:
+                items[-1][2].append(f"<p>{inline(lines[i].strip(), link)}</p>")
+            elif items[-1][1]:
                 items[-1][1][-1] += " " + lines[i].strip()
             else:
                 items[-1][0] += " " + lines[i].strip()
@@ -164,12 +191,12 @@ def _list(lines, i, out, link):
         else:
             break
     out.append(f"<{tag}>")
-    for text, subs in items:
+    for text, subs, blocks in items:
         sub = ""
         if subs:
             sub = "<ul>" + "".join(
                 f"<li>{inline(_LIST_RE.match(s).group(3) if _LIST_RE.match(s) else s, link)}</li>"
                 for s in subs) + "</ul>"
-        out.append(f"<li>{inline(text, link)}{sub}</li>")
+        out.append(f"<li>{inline(text, link)}{''.join(blocks)}{sub}</li>")
     out.append(f"</{tag}>")
     return i

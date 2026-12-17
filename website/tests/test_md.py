@@ -42,3 +42,18 @@ class Markdown(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Review1(unittest.TestCase):
+    def test_fenced_code_inside_a_numbered_list(self):
+        out = render("1. Start:\n\n   ```bash\n   rupxd -regtest\n   ```\n\n2. Mine.\n")
+        self.assertEqual(out.count("<ol>"), 1)
+        self.assertIn('<pre><code class="lang-bash">rupxd -regtest</code></pre>', out)
+        self.assertNotIn("```", out)
+
+    def test_escaped_pipe_stays_in_its_cell(self):
+        out = render("| a | b |\n|---|---|\n| `u32 x \\| u64 y` | z |\n")
+        self.assertIn("<td><code>u32 x | u64 y</code></td><td>z</td>", out)
+
+    def test_link_with_parentheses(self):
+        self.assertEqual(inline("[x](https://e.org/a_(b))"), '<a href="https://e.org/a_(b)">x</a>')

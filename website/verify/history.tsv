@@ -115,3 +115,19 @@ ts	id	event	commit	hash	note	result
 2026-12-17T14:00:25Z	block-parse	run	1eab4b6	e23492ac1d770278	exit 0, 0.5 s	holds
 2026-12-17T14:00:28Z	site-links	sync	1eab4b6	c75f8e5f5494c182	build.py change only redraws favicon.svg; checks rerun green	holds
 2026-12-17T14:00:29Z	data-shape	sync	1eab4b6	c75f8e5f5494c182	build.py change only redraws favicon.svg; checks rerun green	holds
+2026-12-17T14:10:41Z	supply-state	run	9ed86ca	7e17389a9ec9781f	exit 0, 0.5 s	holds
+2026-12-17T14:10:42Z	supply-step	run	9ed86ca	7e17389a9ec9781f	exit 0, 0.6 s	holds
+2026-12-17T14:10:42Z	height-pre	run	9ed86ca	7e17389a9ec9781f	exit 0, 0.4 s	holds
+2026-12-17T14:10:43Z	tasks-post	run	9ed86ca	7e17389a9ec9781f	exit 0, 0.4 s	holds
+2026-12-17T14:10:43Z	supply-cap	run	9ed86ca	7e17389a9ec9781f	exit 0, 1.1 s	holds
+2026-12-17T14:10:44Z	supply-end	run	9ed86ca	7e17389a9ec9781f	exit 0, 1.2 s	holds
+2026-12-17T14:10:45Z	md-escape	run	9ed86ca	af8f37f36291fb9d	exit 0, 0.4 s	holds
+2026-12-17T14:10:46Z	site-links	run	9ed86ca	a0a9274926b688a2	exit 0, 8.2 s	holds
+2026-12-17T14:10:54Z	data-shape	run	9ed86ca	a0a9274926b688a2	exit 0, 2.1 s	holds
+2026-12-17T14:10:56Z	calc-parity	run	9ed86ca	0f0b30056d83b075	exit 0, 2 s	holds
+2026-12-17T14:10:58Z	block-parse	run	9ed86ca	e23492ac1d770278	exit 0, 0.3 s	holds
+2026-12-17T14:11:00Z	md-escape	sync	9ed86ca	af8f37f36291fb9d	review round 1: md.py list fences, escaped pipes, link parens; build.py crash count and dirty scope; site.js block time from data; checks rerun green	holds
+2026-12-17T14:11:01Z	site-links	sync	9ed86ca	a0a9274926b688a2	review round 1: md.py list fences, escaped pipes, link parens; build.py crash count and dirty scope; site.js block time from data; checks rerun green	holds
+2026-12-17T14:11:02Z	data-shape	sync	9ed86ca	a0a9274926b688a2	review round 1: md.py list fences, escaped pipes, link parens; build.py crash count and dirty scope; site.js block time from data; checks rerun green	holds
+2026-12-17T14:11:03Z	calc-parity	sync	9ed86ca	0f0b30056d83b075	review round 1: md.py list fences, escaped pipes, link parens; build.py crash count and dirty scope; site.js block time from data; checks rerun green	holds
+2026-12-17T14:11:13Z	md-escape	mutate	9ed86ca	af8f37f36291fb9d	killed 2, survived 0, invalid 0. 2 planted. Report in verify/mutation/md-escape.txt	killed 2 of 2

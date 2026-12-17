@@ -67,6 +67,8 @@ git for the commit and dates.
 | Learn + library | flag `library` | SPEC, constitution, Shariah rationale, guides, unchanged | the repo files |
 | Explorer | flag `explorer` (off) | recent blocks from a snapshot | data/explorer.json |
 | Translations | flag `translations` (off) | languages wanted and their status | data/translations.json |
+| Questions | flag `faq` | plain answers | content/faq.md |
+| Brand | flag `brand` | logo files, colours, type | rupsite/art.py, static/fonts |
 | status.json | yes | machine-readable stage, counts, open tasks | build |
 
 ## 5. Future features, plumbed in

@@ -101,3 +101,17 @@ class Tasks(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SpecAgrees(unittest.TestCase):
+    """facts.py copies its constants from SPEC.md; fail the build if SPEC.md changes under it."""
+
+    def test_issuance_and_block_time_match_spec(self):
+        spec = (REPO / "SPEC.md").read_text(encoding="utf-8")
+        sec = spec[spec.index("### §5.1 Issuance"):]
+        sec = sec[:sec.index("\n## ")]  # to the end of §5
+        m = re.search(r"`1 ≤ h ≤ ([\d,]+)`: ([\d,]+), plus ([\d,]+) more at `h = ([\d,]+)`", sec)
+        self.assertIsNotNone(m, "SPEC §5.1 issuance line changed shape")
+        mint, sub, bonus, at = (int(x.replace(",", "")) for x in m.groups())
+        self.assertEqual((mint, sub, bonus, at), (MINT_BLOCKS, SUBSIDY, FINAL_BONUS, MINT_BLOCKS))
+        self.assertIn(f"`T = {facts.BLOCK_SECONDS}`", sec)

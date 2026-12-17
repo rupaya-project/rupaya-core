@@ -217,7 +217,7 @@ def supply(ctx):
 <p>Schedules that halve over time pay early miners far more than later ones. Rupaya pays the block found on the last day exactly what it pays the block found on the first. Nobody starts ahead: no pre-mine, no founder or developer allocation, no sale. The founders mine on the same terms as everyone else, and the genesis block pays nothing.</p>
 <p>The reward does not divide evenly into whole paisa (1 RUPX = 100,000,000 paisa), so block {MINT_BLOCKS:,} also carries the {fmt_rupx(FINAL_BONUS)} RUPX remainder. The total is exactly {TOTAL_SUPPLY:,} paisa.</p>
 <h2>Look up any block</h2>
-<div class="card" id="calc" data-mint="{MINT_BLOCKS}" data-subsidy="{SUBSIDY}" data-bonus="{FINAL_BONUS}" data-coin="{COIN}" data-total="{TOTAL_SUPPLY}">
+<div class="card" id="calc" data-mint="{MINT_BLOCKS}" data-subsidy="{SUBSIDY}" data-bonus="{FINAL_BONUS}" data-coin="{COIN}" data-total="{TOTAL_SUPPLY}" data-block="{BLOCK_SECONDS}">
 <div class="calc">
 <label for="height">Block height</label><input id="height" inputmode="numeric" autocomplete="off" value="{year}">
 <span>Coins in existence</span><output id="issued" for="height">{fmt_rupx(issued(year))} RUPX</output>
@@ -312,7 +312,7 @@ def download(ctx):
 <ol><li>Download the release folder, including <code>SHA256SUMS</code> and its <code>.sig</code> files, from any mirror.</li>
 <li>Check the signatures with the tool shipped in the source: <code>contrib/release/verify-sigs.sh &lt;release folder&gt;</code>. It checks each signature against the developers' keys in <code>contrib/release/allowed_signers</code>, then the file hashes.</li>
 <li>Run nothing that fails. A file is trusted because of its signatures, not because of the site you found it on.</li></ol>
-<p>Release signatures use SLH-DSA, a hash-based signature that stays safe even against quantum computers.</p>
+<p>Release signatures use SLH-DSA, a hash-based signature designed to resist attacks by quantum computers. The code is written in-house and has not been audited yet (T133).</p>
 <h2 id="build">Build from source</h2>
 <pre><code>cmake --preset default
 cmake --build --preset default
@@ -341,7 +341,7 @@ def security(ctx):
     t126 = ctx["task"]("T126")
     frows = "".join(
         f'<tr><td><code>{e(r["harness"])}</code></td><td class="num">{r["inputs"]:,}</td><td class="num">{r["crashes"]}</td>'
-        f'<td>{"Done" if r["inputs"] >= fz["goal"] and r["crashes"] == 0 else "Not run" if r["inputs"] == 0 else "Running"}</td></tr>'
+        f'<td>{"Crashed" if r["crashes"] else "Done" if r["inputs"] >= fz["goal"] else "Not run" if r["inputs"] == 0 else "Running"}</td></tr>'
         for r in fz["runs"])
     met = sum(r["inputs"] >= fz["goal"] and r["crashes"] == 0 for r in fz["runs"])
     att = s["attestations"]
@@ -368,8 +368,8 @@ def security(ctx):
 <h2 id="reproducible">Reproducible builds</h2>
 <p>Releases are built with Guix so that anyone can rebuild them from the published code and get the same bytes. That is how you know a binary contains only the code you can read.</p>
 {repro}
-<h2 id="tests">What is checked before every commit</h2>
-<ul><li>Unit tests, every published test vector, and sanitizer builds (AddressSanitizer, UndefinedBehaviorSanitizer).</li>
+<h2 id="tests">What is checked</h2>
+<ul><li>Before every commit: unit tests and every published test vector. After major changes: the same again under the AddressSanitizer and UndefinedBehaviorSanitizer builds.</li>
 <li>A second implementation of transaction validation, written from SPEC.md alone, that must agree with every vector.</li>
 <li>A supply test that fails any build able to create more than 100,000,000 RUPX.</li>
 <li>Checks that no admin key, checkpoint, oracle or value-creating opcode has crept in.</li>

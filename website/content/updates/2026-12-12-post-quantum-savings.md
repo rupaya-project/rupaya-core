@@ -1,5 +1,5 @@
 ---
-title: Savings that stay safe against quantum computers
+title: Savings with post-quantum signatures
 date: 2026-12-12
 summary: Wallets now have a second pocket protected by hash-based, post-quantum signatures, made from the same 24 words. Releases are signed the same way.
 ---
