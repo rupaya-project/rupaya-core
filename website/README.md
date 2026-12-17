@@ -10,7 +10,7 @@ python3 -m http.server -d dist 8000               # preview at http://127.0.0.1:
 python3 -I -m unittest discover -s tests          # run the checks
 ```
 
-Python 3.9 or newer, standard library only. No npm, no packages, no web fonts, no CDN.
+Python 3.9 or newer, standard library only. No npm, no packages, no CDN. The fonts (Barlow, Barlow Semi Condensed, JetBrains Mono; SIL OFL, licences beside them) live in `static/fonts/` and are served from the site itself.
 
 ## What it is not
 

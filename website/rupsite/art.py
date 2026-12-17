@@ -25,13 +25,15 @@ def _octagram(cx, cy, r):
     return sq1, sq2
 
 
+# The Rupaya logo, from "Rupaya Logo Files" via the wallet's Art.kt (box 255.9 x 232.12).
+LOGO_PATH = "M136.26,155.1L161.4,199.89L138.47,224.15C133.68,229.21 126.95,232.12 119.99,232.12C110.42,232.12 101.75,226.84 97.37,218.35L11.14,51.48L118.95,51.48C129.35,51.48 137.82,59.94 137.82,70.35C137.82,80.76 129.35,89.22 118.95,89.22L99.28,89.22L112.81,113.33L93.59,113.33L102.9,129.33L121.8,129.33L127.28,139.1L108.34,139.1L117.65,155.1ZM248.18,108.09L175.79,184.66L159.2,155.1L176.36,155.1L167.06,139.1L150.22,139.1L144.73,129.33L161.61,129.33L152.31,113.33L135.75,113.33L132.15,106.91C147.1,101.5 157.82,87.15 157.82,70.35C157.82,48.92 140.38,31.48 118.95,31.48L1.6,31.48C0,24.99 1.02,18.11 4.6,12.22C9.26,4.57 17.38,0 26.32,0C26.54,0 26.77,0 27,0.01L137.75,0L138.09,0L138.43,0.01C142.81,0.2 147.09,1.52 150.81,3.84L151.2,4.09L151.58,4.35L243.62,69.32C249.86,73.4 253.97,79.95 254.92,87.36C255.9,94.97 253.44,102.52 248.18,108.09Z"
+
+
 def mark(size=40, title="Rupaya"):
-    s1, s2 = _octagram(50, 50, 44)
-    return (f'<svg class="mark" width="{size}" height="{size}" viewBox="0 0 100 100" role="img" '
-            f'aria-label="{title}"><g fill="none" stroke="currentColor" stroke-width="5" '
-            f'stroke-linejoin="round"><polygon points="{s1}"/><polygon points="{s2}"/></g>'
-            f'<circle cx="50" cy="50" r="17" fill="none" stroke="var(--accent)" stroke-width="5"/>'
-            f'<circle cx="50" cy="50" r="5" fill="var(--accent)"/></svg>')
+    """The logo in currentColor; size is the width."""
+    h = round(size * 232.12 / 255.9, 2)
+    return (f'<svg class="mark" width="{size}" height="{h}" viewBox="0 0 255.9 232.12" role="img" '
+            f'aria-label="{title}"><path fill="currentColor" d="{LOGO_PATH}"/></svg>')
 
 
 def hero_star():

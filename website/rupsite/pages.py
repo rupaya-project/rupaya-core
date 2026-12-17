@@ -501,21 +501,21 @@ def faq(ctx):
 
 # ---- brand ----------------------------------------------------------------
 
-BRAND_COLOURS = [("Ink", "#17140F"), ("Paper", "#F4EFE4"), ("Green", "#0B6B47"), ("Brass", "#8E6A22"), ("Night", "#12100C")]
+BRAND_COLOURS = [("Rupaya indigo", "#231861"), ("Night", "#0F0B24"), ("Panel", "#1A1440"), ("Lavender", "#B9B0FF"), ("Ink", "#EFECFB"), ("Parchment", "#F5EEDF")]
 
 
 def brand(ctx):
     p = Page("brand.html", "Brand", "", nav="brand", desc="The Rupaya mark and colours, free to use.")
     sw = "".join(f'<div class="swatch"><i style="background:{c}"></i><b>{e(n)}</b><code>{c}</code></div>' for n, c in BRAND_COLOURS)
-    p.body = head("Brand", "The mark", "An eight-pointed star around a coin. Anyone may use it to refer to Rupaya; using it implies no endorsement, because there is nobody to endorse.") + f"""
+    p.body = head("Brand", "The mark", "Anyone may use it to refer to Rupaya; using it implies no endorsement, because there is nobody to endorse.") + f"""
 <div class="wrap body">
 <div class="grid3 brand-marks">
 <div class="card">{art.mark(120)}<p><a href="{p.rel('brand/rupaya-mark.svg')}" download>rupaya-mark.svg</a> · on light</p></div>
 <div class="card dark-card">{art.mark(120)}<p><a href="{p.rel('brand/rupaya-mark-light.svg')}" download>rupaya-mark-light.svg</a> · on dark</p></div>
-<div class="card">{art.mark(40)} {art.mark(24)} {art.mark(16)}<p>Small sizes keep the centre dot.</p></div>
+<div class="card">{art.mark(40)} {art.mark(24)} {art.mark(16)}<p>White on dark backgrounds, Rupaya indigo on light ones.</p></div>
 </div>
 <h2>Colours</h2><div class="swatches">{sw}</div>
-<h2>Type</h2><p>Headings use the reader's own book serif (Iowan Old Style, Palatino or Georgia); text uses the system sans serif. No web fonts are downloaded.</p>
+<h2>Type</h2><p>Headings, numbers and the RUPAYA wordmark use Barlow Semi Condensed in capitals; text uses Barlow; addresses and code use JetBrains Mono. All three are free under the SIL Open Font License and are served from this site, not a font service.</p>
 <h2>Please don't</h2><ul><li>Show the mark next to a price, an exchange or a token sale.</li><li>Use it in a way that suggests the project endorses a person, product or company.</li></ul>
 </div>"""
     return [p]
@@ -523,11 +523,11 @@ def brand(ctx):
 
 def brand_files():
     """Standalone SVGs of the mark for download: (path, svg)."""
-    def standalone(ink, accent):
+    def standalone(ink):
         return (art.mark(256).replace('<svg class="mark"', '<svg xmlns="http://www.w3.org/2000/svg" class="mark"', 1)
-                .replace("currentColor", ink).replace("var(--accent)", accent) + "\n")
-    return [("brand/rupaya-mark.svg", standalone("#17140F", "#0B6B47")),
-            ("brand/rupaya-mark-light.svg", standalone("#F1E7D3", "#3FB683"))]
+                .replace("currentColor", ink) + "\n")
+    return [("brand/rupaya-mark.svg", standalone("#231861")),
+            ("brand/rupaya-mark-light.svg", standalone("#FFFFFF"))]
 
 
 # ---- translated home pages --------------------------------------------------

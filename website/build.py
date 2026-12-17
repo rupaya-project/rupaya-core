@@ -274,10 +274,11 @@ def build(out, flags=None, repo=None, drafts=False, languages=None):
         dest.write_text(layout.render(pg, site, ctx), encoding="utf-8")
     for name in ("style.css", "site.js"):
         shutil.copyfile(HERE / "static" / name, out / name)
+    shutil.copytree(HERE / "static" / "fonts", out / "fonts")
     (out / "tile.svg").write_text(art.tile_svg(), encoding="utf-8")
     (out / "favicon.svg").write_text(
         art.mark(64).replace('<svg class="mark"', '<svg xmlns="http://www.w3.org/2000/svg" class="mark"', 1)
-        .replace("currentColor", "#17140F").replace("var(--accent)", "#0B6B47") + "\n", encoding="utf-8")
+        .replace("currentColor", "#231861") + "\n", encoding="utf-8")
     if f.get("brand"):
         for path, svg in pages.brand_files():
             (out / path).parent.mkdir(exist_ok=True)
