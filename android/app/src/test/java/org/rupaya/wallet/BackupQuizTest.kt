@@ -35,4 +35,11 @@ class BackupQuizTest {
     @Test(expected = IllegalArgumentException::class) fun refusesRepeatedPositions() {
         BackupQuiz(words, listOf(1, 1, 2))
     }
+
+    @Test fun marksOnlyTheWrongAnswers() {
+        val q = BackupQuiz(words, listOf(2, 9, 22))
+        assertEquals(setOf(1), q.wrong(listOf(" WORD3 ", "nope", "word23")))
+        assertEquals(emptySet<Int>(), q.wrong(listOf("word3", "word10", "word23")))
+        assertEquals(setOf(2), q.wrong(listOf("word3", "word10")))
+    }
 }

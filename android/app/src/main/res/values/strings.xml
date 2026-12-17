@@ -44,7 +44,7 @@
     <!-- Quiz field label; %1$d is the word number, 1 to 24. -->
     <string name="quiz_word">Word %1$d</string>
     <string name="quiz_check">Check</string>
-    <string name="quiz_wrong">That is not what was shown. Look at your paper again.</string>
+    <string name="quiz_wrong">Words marked in red are not what was shown. Look at your paper again.</string>
     <string name="quiz_show_again">Show the words again</string>
 
     <!-- Restore screen. -->
@@ -60,7 +60,7 @@
     <string name="unlock">Open wallet</string>
     <string name="BAD_PASSPHRASE">That passphrase does not open this wallet.</string>
     <!-- Unlock: link to restore from the 24 words when the passphrase is forgotten. -->
-    <string name="forgot_pass">Forgot your passphrase? Use your 24 words</string>
+    <string name="forgot_pass">Forgot passphrase? Use your 24 words</string>
 
     <!-- Home: label above the balance. -->
     <string name="balance">Balance</string>
@@ -86,6 +86,9 @@
     <string name="FAILED">Failed. The coins came back</string>
     <!-- %1$d is a count of blocks, 1 to 5; after 6 only "Confirmed" shows. -->
     <string name="confirmations">%1$d of 6 blocks</string>
+    <string name="arriving">Arriving · %1$d of 6 blocks</string>
+    <string name="restore_label">Your 24 words, a space between each</string>
+    <string name="restore_count">%1$d of 24 words</string>
 
     <!-- Sync states on Home. -->
     <string name="sync_starting">Starting the node in this phone</string>

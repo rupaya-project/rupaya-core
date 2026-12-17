@@ -191,11 +191,11 @@ fun BackRow(onBack: () -> Unit, title: String? = null) {
 
 @Composable
 fun Field(value: String, onChange: (String) -> Unit, label: String, secret: Boolean = false, mono: Boolean = false,
-          minLines: Int = 1, last: Boolean = false, onDone: () -> Unit = {}) {
+          minLines: Int = 1, last: Boolean = false, isError: Boolean = false, onDone: () -> Unit = {}) {
     val p = pal()
     var shown by remember { mutableStateOf(false) }
     OutlinedTextField(
-        value = value, onValueChange = onChange, label = { Text(label) },
+        value = value, onValueChange = onChange, label = { Text(label) }, isError = isError,
         trailingIcon = if (secret) {
             { TextButton(onClick = { shown = !shown }) { Text(stringResource(if (shown) R.string.hide else R.string.show), color = p.accent) } }
         } else null,
@@ -334,14 +334,15 @@ fun QuizScreen(m: AppModel, quiz: BackupQuiz) {
             Column {
                 quiz.positions.forEachIndexed { k, pos ->
                     Field(answers[k], { answers[k] = it }, stringResource(R.string.quiz_word, pos + 1), mono = true,
-                        last = k == 2, onDone = { m.checkQuiz(quiz, answers.toList()) })
+                        last = k == 2, isError = m.error == "quiz_wrong" && k in quiz.wrong(answers), onDone = { m.checkQuiz(quiz, answers.toList()) })
                     Spacer(Modifier.height(12.dp))
                 }
             }
         }
         ErrorLine(m.error)
         if (m.error == "quiz_wrong") {
-            TextButton(onClick = { m.go(Screen.Backup) }) { Text(stringResource(R.string.quiz_show_again), color = pal().accent) }
+            Spacer(Modifier.height(8.dp))
+            Secondary(stringResource(R.string.quiz_show_again)) { m.go(Screen.Backup) }
         }
         Spacer(Modifier.height(16.dp))
         Primary(stringResource(R.string.quiz_check), enabled = answers.all { it.isNotBlank() }) { m.checkQuiz(quiz, answers.toList()) }
@@ -364,7 +365,9 @@ fun RestoreWordsScreen(m: AppModel) {
             Body(stringResource(R.string.restore_replace_body), pal().ink)
         }
         Spacer(Modifier.height(20.dp))
-        Ltr { Field(text, { text = it }, "$n / 24", mono = true, minLines = 6) }
+        Ltr { Field(text, { text = it }, stringResource(R.string.restore_label), mono = true, minLines = 6) }
+        Text(stringResource(R.string.restore_count, n), style = Type.small, color = if (n == 24) pal().good else pal().mute,
+            modifier = Modifier.padding(top = 6.dp))
         ErrorLine(m.error)
         Spacer(Modifier.height(20.dp))
         Primary(stringResource(R.string.continue_), enabled = n > 0) { m.restoreWords(text) }
@@ -535,8 +538,10 @@ fun PaymentRow(pay: Payment) {
         Column(Modifier.weight(1f)) {
             Text(stringResource(if (pay.incoming) R.string.received else R.string.sent), style = Type.body, color = p.ink)
             val state = message(pay.state)
-            Text(if (pay.state == "CONFIRMED" && pay.confirmations < 6) "$state · ${stringResource(R.string.confirmations, pay.confirmations)}" else state,
-                style = Type.small, color = stateColor)
+            // "Confirmed" only once 6 blocks deep; before that it is still arriving.
+            val arriving = pay.state == "CONFIRMED" && pay.confirmations < 6
+            Text(if (arriving) stringResource(R.string.arriving, pay.confirmations) else state,
+                style = Type.small, color = if (arriving) p.accent else stateColor)
         }
         Ltr {
             Text((if (pay.incoming) "+" else "−") + Amount.format(pay.amount), style = Type.body.copy(fontSize = 19.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium, fontFeatureSettings = "tnum"),
@@ -651,7 +656,7 @@ fun SettingsScreen(m: AppModel) {
         // Ordinary users never need the peer: it sits behind "Advanced".
         var advanced by remember { mutableStateOf(false) }
         TextButton(onClick = { advanced = !advanced }, contentPadding = PaddingValues(0.dp)) {
-            Text(stringResource(if (advanced) R.string.advanced_hide else R.string.advanced).uppercase(), style = Type.label, color = p.accent)
+            Text(stringResource(if (advanced) R.string.advanced_hide else R.string.advanced).uppercase() + if (advanced) "  ▴" else "  ▾", style = Type.label, color = p.accent)
         }
         if (advanced) {
             Text(stringResource(R.string.peer).uppercase(), style = Type.label, color = p.mute)
