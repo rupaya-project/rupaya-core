@@ -14,4 +14,4 @@ Some prose that is not a task: - [ ] T999 inline mention
 - [ ] T004 Open task with `code`
   - Done: this note belongs to T004
 - [X] T005 Done task
-    - [ ] T006 indented checkbox is a note, not a task
+    - an indented note under a done task

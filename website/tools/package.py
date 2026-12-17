@@ -19,7 +19,7 @@ SITE = Path(__file__).resolve().parent.parent
 
 def pack(dist, out_dir):
     status = json.loads((dist / "status.json").read_text())
-    name = f"rupaya-site-{status['commit']}"
+    name = f"rupaya-site-{status['commit']}" + ("-dirty" if status.get("dirty") else "")
     buf = io.BytesIO()
     with tarfile.open(fileobj=buf, mode="w", format=tarfile.PAX_FORMAT) as tar:
         for f in sorted(p for p in dist.rglob("*") if p.is_file() and p.name != ".rupaya-site"):

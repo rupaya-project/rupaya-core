@@ -198,7 +198,7 @@ def supply(ctx):
              desc="Rupaya's fixed supply: 100,000,000 RUPX over 525,600 blocks, then zero forever.")
     year = 262_800
     milestones = [(1, "the first block"), (720, "about one day"), (21_900, "about one month"),
-                  (year, "about one year"), (MINT_BLOCKS - 1, "the day before the end"),
+                  (year, "about one year"), (MINT_BLOCKS - 1, "one block before the last"),
                   (MINT_BLOCKS, "the last block with new coins"), (MINT_BLOCKS + 1, "every block after")]
     rows = "".join(
         f'<tr><td class="num">{h:,}</td><td>{e(w)}</td><td class="num">{fmt_rupx(issued(h) - issued(h - 1))}</td>'
@@ -212,7 +212,7 @@ def supply(ctx):
 <div><dt>Blocks with new coins</dt><dd>{MINT_BLOCKS:,}</dd></div>
 <div><dt>Block time</dt><dd>{BLOCK_SECONDS // 60} minutes</dd></div>
 </dl>
-{art.supply_chart()}
+<div class="chart-wrap">{art.supply_chart()}</div>
 <h2>Why a flat reward</h2>
 <p>Schedules that halve over time pay early miners far more than later ones. Rupaya pays the block found on the last day exactly what it pays the block found on the first. Nobody starts ahead: no pre-mine, no founder or developer allocation, no sale. The founders mine on the same terms as everyone else, and the genesis block pays nothing.</p>
 <p>The reward does not divide evenly into whole paisa (1 RUPX = 100,000,000 paisa), so block {MINT_BLOCKS:,} also carries the {fmt_rupx(FINAL_BONUS)} RUPX remainder. The total is exactly {TOTAL_SUPPLY:,} paisa.</p>
@@ -482,7 +482,8 @@ def library_doc(ctx, d):
     body = md.render(d["text"], link=ctx["link_for"](p, d["src"]), toc=toc)
     links = "".join(f'<a class="l{lvl}" href="#{hid}">{md.inline(txt)}</a>' for lvl, hid, txt in toc if lvl in (2, 3))
     p.body = (f'<div class="wrap body doc"><nav class="toc" aria-label="Contents">{links}</nav>'
-              f'<article><p class="source">Copied from <code>{e(d["src"])}</code> at commit {e(ctx["commit"])}. '
+              f'<article><p class="source">Copied from <code>{e(d["src"])}</code> at commit {e(ctx["commit"])}'
+              f'{" plus uncommitted edits to this file" if d.get("dirty") else ""}. '
               f'Links to files that are not on this site are shown as plain text.</p>{body}</article></div>')
     return [p]
 
@@ -538,7 +539,7 @@ def home_translated(ctx, lang):
     p = Page(f"{lang['code']}/index.html", lang["name"], "", nav="home", lang=lang["code"], direction=lang.get("dir", "ltr"))
     gates_open = sum(not g["task"]["done"] for g in ctx["gates"])
     rows = "".join(
-        f'<li><span class="id">{task_link(p, g["id"])}</span><span class="what"><b>{e(s["gates"][g["id"]])}</b></span>'
+        f'<li><span class="id">{task_link(p, g["id"])}</span><span class="what"><b>{e(s["gates"].get(g["id"], g["title"]))}</b></span>'
         f'<span class="pill {gate_state(g["task"])[0]}">{e(g["id"])}</span></li>' for g in ctx["gates"])
     p.body = f"""
 <section class="hero"><div class="wrap"><div>

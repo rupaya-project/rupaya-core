@@ -1,34 +1,20 @@
 # made by 100x verify mutate
 # command: python3 -I -m unittest discover -q -s tests -p test_facts.py -k test_sample_exact -k test_rejects -k test_each_line
-# defect: rupsite/facts.py:48 edit: upper-case [X] no longer counted
+# defect: rupsite/facts.py:50 edit: upper-case [X] no longer counted
 # exit: 1
-# digest: d2408c82dc329aad
-FAIL  tasks-post. a planted defect made the check fail at rupsite/facts.py:48: edit: upper-case [X] no longer counted (exit 1)
+# digest: 15e9a3b83910089a
+FAIL  tasks-post. a planted defect made the check fail at rupsite/facts.py:50: edit: upper-case [X] no longer counted (exit 1)
 ======================================================================
-FAIL: test_sample_exact (test_facts.Tasks.test_sample_exact)
+ERROR: test_sample_exact (test_facts.Tasks.test_sample_exact)
 ----------------------------------------------------------------------
 Traceback (most recent call last):
-  File "<project>/tests/test_facts.py", line 69, in test_sample_exact
-    self.assertEqual(ids, [("T001", True), ("T002", True), ("T003", False), ("T004", False), ("T005", True)])
-    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-AssertionError: Lists differ: [('T002', True), ('T003', False), ('T004', False)] != [('T001', True), ('T002', True), ('T003', False[30 chars]rue)]
-
-First differing element 0:
-('T002', True)
-('T001', True)
-
-Second list contains 2 additional elements.
-First extra element 3:
-('T004', False)
-
-- [('T002', True), ('T003', False), ('T004', False)]
-+ [('T001', True),
-+  ('T002', True),
-+  ('T003', False),
-+  ('T004', False),
-+  ('T005', True)]
+  File "<project>/tests/test_facts.py", line 66, in test_sample_exact
+    phases = parse_tasks((HERE / "fixtures/tasks_sample.md").read_text())
+  File "<project>/rupsite/facts.py", line 80, in parse_tasks
+    raise ValueError(f"tasks.md line looks like a task but is not one: {line.strip()!r}")
+ValueError: tasks.md line looks like a task but is not one: '- [X] T001 Create the layout'
 
 ----------------------------------------------------------------------
-Ran 3 tests in 0.029s
+Ran 3 tests in 0.005s
 
-FAILED (failures=1)
+FAILED (errors=1)

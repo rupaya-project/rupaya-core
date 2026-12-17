@@ -131,3 +131,27 @@ ts	id	event	commit	hash	note	result
 2026-12-17T14:11:02Z	data-shape	sync	9ed86ca	a0a9274926b688a2	review round 1: md.py list fences, escaped pipes, link parens; build.py crash count and dirty scope; site.js block time from data; checks rerun green	holds
 2026-12-17T14:11:03Z	calc-parity	sync	9ed86ca	0f0b30056d83b075	review round 1: md.py list fences, escaped pipes, link parens; build.py crash count and dirty scope; site.js block time from data; checks rerun green	holds
 2026-12-17T14:11:13Z	md-escape	mutate	9ed86ca	af8f37f36291fb9d	killed 2, survived 0, invalid 0. 2 planted. Report in verify/mutation/md-escape.txt	killed 2 of 2
+2026-12-17T14:20:05Z	supply-state	run	99ea47c	c622c141502bca2b	exit 0, 0.4 s	holds
+2026-12-17T14:20:05Z	supply-step	run	99ea47c	c622c141502bca2b	exit 0, 0.4 s	holds
+2026-12-17T14:20:05Z	height-pre	run	99ea47c	c622c141502bca2b	exit 0, 0.4 s	holds
+2026-12-17T14:20:06Z	tasks-post	run	99ea47c	c622c141502bca2b	exit 0, 0.4 s	holds
+2026-12-17T14:20:06Z	supply-cap	run	99ea47c	c622c141502bca2b	exit 0, 0.9 s	holds
+2026-12-17T14:20:07Z	supply-end	run	99ea47c	c622c141502bca2b	exit 0, 1 s	holds
+2026-12-17T14:20:08Z	md-escape	run	99ea47c	0ca5114e8c3734c5	exit 0, 0.3 s	holds
+2026-12-17T14:20:08Z	site-links	run	99ea47c	b3dc409a044a3feb	exit 0, 12.3 s	holds
+2026-12-17T14:20:21Z	data-shape	run	99ea47c	b3dc409a044a3feb	exit 0, 3.5 s	holds
+2026-12-17T14:20:24Z	calc-parity	run	99ea47c	63286d210217a2a5	exit 0, 3.6 s	holds
+2026-12-17T14:20:28Z	block-parse	run	99ea47c	e23492ac1d770278	exit 0, 0.4 s	holds
+2026-12-17T14:20:30Z	supply-state	sync	99ea47c	c622c141502bca2b	review round 2: near-miss task lines refused (test), non-gate open tasks counted (test), per-file dirty note, md image alt only; checks rerun green	holds
+2026-12-17T14:20:31Z	supply-step	sync	99ea47c	c622c141502bca2b	review round 2: near-miss task lines refused (test), non-gate open tasks counted (test), per-file dirty note, md image alt only; checks rerun green	holds
+2026-12-17T14:20:32Z	height-pre	sync	99ea47c	c622c141502bca2b	review round 2: near-miss task lines refused (test), non-gate open tasks counted (test), per-file dirty note, md image alt only; checks rerun green	holds
+2026-12-17T14:20:33Z	tasks-post	sync	99ea47c	c622c141502bca2b	review round 2: near-miss task lines refused (test), non-gate open tasks counted (test), per-file dirty note, md image alt only; checks rerun green	holds
+2026-12-17T14:20:33Z	supply-cap	sync	99ea47c	c622c141502bca2b	review round 2: near-miss task lines refused (test), non-gate open tasks counted (test), per-file dirty note, md image alt only; checks rerun green	holds
+2026-12-17T14:20:34Z	supply-end	sync	99ea47c	c622c141502bca2b	review round 2: near-miss task lines refused (test), non-gate open tasks counted (test), per-file dirty note, md image alt only; checks rerun green	holds
+2026-12-17T14:20:35Z	md-escape	sync	99ea47c	0ca5114e8c3734c5	review round 2: near-miss task lines refused (test), non-gate open tasks counted (test), per-file dirty note, md image alt only; checks rerun green	holds
+2026-12-17T14:20:36Z	site-links	sync	99ea47c	b3dc409a044a3feb	review round 2: near-miss task lines refused (test), non-gate open tasks counted (test), per-file dirty note, md image alt only; checks rerun green	holds
+2026-12-17T14:20:36Z	data-shape	sync	99ea47c	b3dc409a044a3feb	review round 2: near-miss task lines refused (test), non-gate open tasks counted (test), per-file dirty note, md image alt only; checks rerun green	holds
+2026-12-17T14:20:37Z	calc-parity	sync	99ea47c	63286d210217a2a5	review round 2: near-miss task lines refused (test), non-gate open tasks counted (test), per-file dirty note, md image alt only; checks rerun green	holds
+2026-12-17T14:20:43Z	tasks-post	mutate	99ea47c	c622c141502bca2b	killed 2, survived 0, invalid 0. 2 planted. Report in verify/mutation/tasks-post.txt	killed 2 of 2
+2026-12-17T14:20:46Z	supply-cap	mutate	99ea47c	c622c141502bca2b	killed 2, survived 0, invalid 0. 2 planted. Report in verify/mutation/supply-cap.txt	killed 2 of 2
+2026-12-17T14:20:47Z	md-escape	mutate	99ea47c	0ca5114e8c3734c5	killed 2, survived 0, invalid 0. 2 planted. Report in verify/mutation/md-escape.txt	killed 2 of 2

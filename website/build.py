@@ -190,6 +190,10 @@ def build(out, flags=None, repo=None, drafts=False, languages=None):
     validate(data, by_id)
 
     gates = [dict(g, task=by_id[g["id"]]) for g in data["launch"]["gates"]]
+    # An open task with no plain-language entry in launch.json still shows and counts, under its tasks.md text.
+    named = {g["id"] for g in gates}
+    gates += [{"id": t["id"], "title": t["text"], "why": "Open in tasks.md.", "task": t}
+              for ph in phases for t in ph["tasks"] if not t["done"] and t["id"] not in named]
     fz = data["security"]["fuzzing"]
     met = sum(r["inputs"] >= fz["goal"] and r["crashes"] == 0 for r in fz["runs"])
     crashes = sum(r["crashes"] for r in fz["runs"])
@@ -207,7 +211,8 @@ def build(out, flags=None, repo=None, drafts=False, languages=None):
         src = repo / d["src"]
         if not src.exists():
             raise BuildError(f"site.json library: {d['src']} not found in the repo")
-        library.append(dict(d, text=src.read_text(encoding="utf-8")))
+        library.append(dict(d, text=src.read_text(encoding="utf-8"),
+                            dirty=bool(git(repo, "status", "--porcelain", "--", d["src"]))))
 
     f = site["features"]
     langs = []
@@ -325,8 +330,8 @@ def main(argv=None):
     flags = (lambda k, v: True) if a.all_features else (lambda k, v: False) if a.no_features else None
     try:
         r = build(a.out, flags=flags, repo=a.repo, drafts=a.drafts)
-    except BuildError as err:
-        print(f"build failed: {err}", file=sys.stderr)
+    except (BuildError, OSError, ValueError, TypeError, KeyError) as err:
+        print(f"build failed: {type(err).__name__}: {err}", file=sys.stderr)
         return 1
     t = r["tracker"]
     print(f"built {r['pages']} pages, {r['posts']} updates into {r['out']} "

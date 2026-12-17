@@ -212,7 +212,8 @@ details.phase[open] summary { border-bottom: 1px solid var(--rule); }
 .tasks .note { display: block; color: var(--mute); font-size: .86rem; margin-top: .2rem; }
 
 /* ---- supply ---- */
-.chart { width: 100%; height: auto; font: 12px var(--body); }
+.chart-wrap { overflow-x: auto; }
+.chart { width: 100%; min-width: 560px; height: auto; font: 14px var(--body); }
 .chart text { fill: var(--mute); }
 .chart .grid { stroke: var(--rule); }
 .chart .area { fill: var(--accent); opacity: .12; }
@@ -268,4 +269,4 @@ footer.site .fine { margin-top: 2rem; font-family: var(--mono); font-size: .76re
 
 [dir="rtl"] .ledger li, [dir="rtl"] .tasks li { direction: rtl; }
 [dir="rtl"] blockquote, [dir="rtl"] pre { border-left: 0; border-right: 3px solid var(--accent); }
-@media print { .top, .strip, footer.site, .theme { display: none; } body { background: #fff; color: #000; } }
+@media print { .top, .strip, footer.site, .theme { display: none; } body { background: #fff; color: #000; } .ledger li { opacity: 1 !important; transform: none !important; } }

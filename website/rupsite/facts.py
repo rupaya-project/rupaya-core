@@ -45,6 +45,8 @@ def fmt_rupx(paisa, decimals=8):
 # ---- tasks.md -------------------------------------------------------------
 
 PHASE_RE = re.compile(r"^## (Phase (\d+)):\s*(.*?)\s*$")
+# Anything with a checkbox and a T-number; a line matching this but not TASK_RE is a typo.
+LOOSE_TASK_RE = re.compile(r"^\s*[-*+]\s*\[[^\]]*\]\s*T\d{3}\b")
 TASK_RE = re.compile(r"^- \[([ xX])\] (T\d{3})\b\s*(.*?)\s*$")
 NOTE_RE = re.compile(r"^\s{2,}- (.*?)\s*$")
 TAG_RE = re.compile(r"\[(?:P|US\d+)\]\s*")
@@ -54,7 +56,8 @@ def parse_tasks(text):
     """Phases in file order, each {id, number, title, tasks: [{id, done, text, notes}]}.
 
     A task is a top-level `- [ ]` or `- [x]` line (either case of x) with a T-number.
-    Indented `  - ...` lines after a task are its notes. Anything else is ignored.
+    Indented `  - ...` lines after a task are its notes. A line with a checkbox and a T-number that
+    is not a task (indented, starred, `[]`) is refused, so no task drops out of the count unseen.
     """
     phases, phase, task = [], None, None
     for line in text.splitlines():
@@ -73,6 +76,8 @@ def parse_tasks(text):
                     "text": TAG_RE.sub("", m.group(3)), "notes": []}
             phase["tasks"].append(task)
             continue
+        if LOOSE_TASK_RE.match(line):
+            raise ValueError(f"tasks.md line looks like a task but is not one: {line.strip()!r}")
         m = NOTE_RE.match(line)
         if m and task is not None:
             task["notes"].append(m.group(1))

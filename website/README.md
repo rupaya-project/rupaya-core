@@ -12,6 +12,11 @@ python3 -I -m unittest discover -s tests          # run the checks
 
 Python 3.9 or newer, standard library only. No npm, no packages, no CDN. The fonts (Barlow, Barlow Semi Condensed, JetBrains Mono; SIL OFL, licences beside them) live in `static/fonts/` as Latin subsets in WOFF2 (about 170 KB in all), made from the wallet's TTFs with `python3 -m fontTools.subset`, and are served from the site itself.
 
+Two limits to know:
+
+- The calculator check (`test_calculator_js_matches_python`) needs `node`. Without it the test is skipped and the run still says OK, so run it once on a machine that has node before a release.
+- Every link is relative so the site works from a folder, a USB stick or an onion mirror. The one cost: `404.html` is only styled when the server shows it at the site root. Shown for a missing page deeper down, it appears unstyled but still readable.
+
 ## What it is not
 
 - **Not a dependency of the network.** Nodes never contact any website (constitution,

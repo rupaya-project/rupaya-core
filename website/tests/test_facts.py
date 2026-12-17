@@ -115,3 +115,10 @@ class SpecAgrees(unittest.TestCase):
         mint, sub, bonus, at = (int(x.replace(",", "")) for x in m.groups())
         self.assertEqual((mint, sub, bonus, at), (MINT_BLOCKS, SUBSIDY, FINAL_BONUS, MINT_BLOCKS))
         self.assertIn(f"`T = {facts.BLOCK_SECONDS}`", sec)
+
+
+class MalformedTasks(unittest.TestCase):
+    def test_a_near_miss_task_line_is_refused(self):
+        for bad in ("  - [ ] T126 indented", "- [] T131 no space", "* [ ] T132 star bullet"):
+            with self.assertRaises(ValueError, msg=bad):
+                facts.parse_tasks("## Phase 1: Setup\n- [x] T001 ok\n" + bad + "\n")

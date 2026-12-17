@@ -181,6 +181,22 @@ class Build(unittest.TestCase):
         with self.assertRaises(build.BuildError):
             build.validate(dict(data, mirrors=bad_mirror), ids)
 
+    def test_open_task_without_a_gate_entry_still_counts(self):
+        repo = self.tmp / "repo"
+        tasks = repo / "specs/001-rupx-protocol-v1/tasks.md"
+        tasks.parent.mkdir(parents=True)
+        tasks.write_text((build.HERE.parent / "specs/001-rupx-protocol-v1/tasks.md").read_text() + "- [ ] T139 A brand new open task\n")
+        shutil.copytree(build.HERE.parent / "contrib/seeds", repo / "contrib/seeds")
+        for src in [d["src"] for d in json.loads((SITE / "site.json").read_text())["library"]] + ["docs/testnet.md"]:
+            (repo / src).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(build.HERE.parent / src, repo / src)
+        out = self.tmp / "extra-task"
+        build.build(out, flags=lambda k, v: False, repo=repo)
+        home = (out / "index.html").read_text()
+        self.assertIn("A brand new open task", home)
+        self.assertIn("<b>7</b> steps left", home)
+        self.assertIn("132 of 139 tasks done. The last 7", home)
+
     def test_translation_renders_right_to_left(self):
         out = self.tmp / "i18n"
         build.build(out, flags=lambda k, v: True, languages=[HERE / "fixtures/i18n_rtl.json"])

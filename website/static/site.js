@@ -60,6 +60,7 @@
     var group = function (s) { return s.replace(/\B(?=(\d{3})+(?!\d))/g, ","); };
     var issued = function (h) { var n = h < M ? h : M; return n * S + (h >= M ? F : 0n); };
     var fmt = function (p) { return group((p / C).toString()) + "." + (p % C).toString().padStart(8, "0"); };
+    var unit = function (n, w) { return n + " " + w + (n === 1 ? "" : "s"); };
     var run = function () {
       var v = input.value.trim().replace(/[,_\s]/g, "");
       if (!/^\d{1,12}$/.test(v)) { out.textContent = "enter a block height of up to 12 digits, such as 262800"; pct.textContent = ""; when.textContent = ""; return; }
@@ -68,7 +69,7 @@
       pct.textContent = (Number(p * 1000000n / T) / 10000).toFixed(4) + "% of all coins that will ever exist";
       var days = Number(h) * B / 86400;
       when.textContent = h === 0n ? "the genesis block pays nothing" :
-        "about " + (days * 24 < 1 ? Math.round(days * 1440) + " minutes" : days < 2 ? Math.round(days * 24) + " hours" : days < 730 ? Math.round(days) + " days" : (days / 365.25).toFixed(1) + " years") + " after launch, at one block every " + B / 60 + " minutes";
+        "about " + (days * 24 < 1 ? Math.round(days * 1440) + " minutes" : days < 2 ? unit(Math.round(days * 24), "hour") : days < 730 ? unit(Math.round(days), "day") : group((days / 365.25).toFixed(1)) + " years") + " after launch, at one block every " + B / 60 + " minutes";
     };
     input.addEventListener("input", run);
     run();
