@@ -122,7 +122,7 @@ fun Primary(text: String, enabled: Boolean = true, busy: Boolean = false, onClic
         colors = ButtonDefaults.buttonColors(containerColor = p.accent, contentColor = p.onAccent,
             disabledContainerColor = p.rule, disabledContentColor = p.mute),
     ) {
-        if (busy) Spinner(p.onAccent) else Text(text, fontSize = 17.sp)
+        if (busy) Spinner(p.onAccent) else Text(text, style = Type.button)
     }
 }
 
@@ -135,7 +135,7 @@ fun Secondary(text: String, enabled: Boolean = true, onClick: () -> Unit) {
         shape = RoundedCornerShape(4.dp),
         border = BorderStroke(1.dp, if (enabled) p.accent else p.rule),
         colors = ButtonDefaults.outlinedButtonColors(contentColor = p.ink, disabledContentColor = p.mute),
-    ) { Text(text, fontSize = 17.sp) }
+    ) { Text(text, style = Type.button) }
 }
 
 @Composable
@@ -233,7 +233,7 @@ fun WelcomeScreen(m: AppModel) {
             Spacer(Modifier.weight(1f))
             Mark(84.dp, p.logo, Modifier.graphicsLayer { alpha = rise.value; translationY = (1f - rise.value) * 24.dp.toPx() })
             Spacer(Modifier.height(28.dp))
-            Text("Rupaya", style = Type.hero, color = p.ink, modifier = Modifier.semantics { heading() })
+            Text("RUPAYA", style = Type.wordmark, color = p.ink, modifier = Modifier.semantics { heading() })
             Spacer(Modifier.height(6.dp))
             Text(stringResource(R.string.tagline), style = Type.title.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Normal), color = p.mute)
             Spacer(Modifier.height(40.dp))
@@ -444,7 +444,7 @@ fun HomeScreen(m: AppModel) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Mark(26.dp, p.logo)
                 Spacer(Modifier.width(10.dp))
-                Text("Rupaya", style = Type.title, color = p.ink, modifier = Modifier.weight(1f))
+                Text("RUPAYA", style = Type.title.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold, letterSpacing = 2.5.sp), color = p.ink, modifier = Modifier.weight(1f))
                 Box(
                     Modifier.size(48.dp).clip(RoundedCornerShape(24.dp)).clickable { m.go(Screen.Settings) }
                         .semantics { contentDescription = "settings" },
@@ -536,7 +536,7 @@ fun PaymentRow(pay: Payment) {
                 style = Type.small, color = stateColor)
         }
         Ltr {
-            Text((if (pay.incoming) "+" else "−") + Amount.format(pay.amount), style = Type.mono.copy(fontSize = 18.sp),
+            Text((if (pay.incoming) "+" else "−") + Amount.format(pay.amount), style = Type.body.copy(fontSize = 19.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium, fontFeatureSettings = "tnum"),
                 color = if (pay.incoming) p.good else p.ink)
         }
     }

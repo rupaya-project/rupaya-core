@@ -9,9 +9,11 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
+import org.rupaya.wallet.R
 
 /** Three looks behind one switch (Settings): Rupaya indigo (the brand, default), a warm dark ledger, and parchment for bright sunlight. */
 @Immutable
@@ -49,14 +51,36 @@ fun paletteFor(theme: String) = when (theme) {
 
 val LocalPalette = staticCompositionLocalOf { Indigo }
 
+/** Brand type, bundled under res/font (SIL OFL, licences in assets/licenses). Barlow Semi Condensed is the free
+ *  face closest to the DIN-like Rupaya wordmark; Barlow carries reading; JetBrains Mono keeps 0/O and 1/l apart
+ *  in addresses and the 24 words. */
+val Condensed = FontFamily(Font(R.font.barlow_sc_medium, FontWeight.Medium), Font(R.font.barlow_sc_semibold, FontWeight.SemiBold))
+val Sans = FontFamily(
+    Font(R.font.barlow_regular, FontWeight.Normal), Font(R.font.barlow_medium, FontWeight.Medium),
+    Font(R.font.barlow_semibold, FontWeight.SemiBold),
+)
+val Mono = FontFamily(Font(R.font.jetbrains_mono, FontWeight.Normal))
+
 object Type {
-    val display = TextStyle(fontFamily = FontFamily.Serif, fontWeight = FontWeight.SemiBold, fontSize = 30.sp, lineHeight = 36.sp)
-    val hero = TextStyle(fontFamily = FontFamily.Serif, fontWeight = FontWeight.SemiBold, fontSize = 56.sp, lineHeight = 60.sp)
-    val title = TextStyle(fontFamily = FontFamily.Serif, fontWeight = FontWeight.SemiBold, fontSize = 22.sp, lineHeight = 28.sp)
-    val body = TextStyle(fontSize = 17.sp, lineHeight = 24.sp)
-    val small = TextStyle(fontSize = 14.sp, lineHeight = 20.sp)
-    val label = TextStyle(fontSize = 13.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium, letterSpacing = 1.2.sp)
-    val mono = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 16.sp, lineHeight = 24.sp)
+    /** The name set like the wordmark: capitals, condensed, opened up. */
+    val wordmark = TextStyle(fontFamily = Condensed, fontWeight = FontWeight.SemiBold, fontSize = 44.sp, lineHeight = 48.sp, letterSpacing = 3.5.sp)
+    val display = TextStyle(fontFamily = Condensed, fontWeight = FontWeight.SemiBold, fontSize = 32.sp, lineHeight = 38.sp, letterSpacing = 0.2.sp)
+    /** The balance: tabular figures so digits do not jump while it syncs. */
+    val hero = TextStyle(fontFamily = Condensed, fontWeight = FontWeight.SemiBold, fontSize = 60.sp, lineHeight = 64.sp, fontFeatureSettings = "tnum, lnum")
+    val title = TextStyle(fontFamily = Condensed, fontWeight = FontWeight.Medium, fontSize = 23.sp, lineHeight = 29.sp, letterSpacing = 0.2.sp)
+    val body = TextStyle(fontFamily = Sans, fontSize = 17.sp, lineHeight = 25.sp)
+    val small = TextStyle(fontFamily = Sans, fontSize = 15.sp, lineHeight = 21.sp)
+    val label = TextStyle(fontFamily = Sans, fontSize = 13.sp, lineHeight = 16.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.6.sp)
+    val button = TextStyle(fontFamily = Sans, fontSize = 17.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.3.sp)
+    val mono = TextStyle(fontFamily = Mono, fontSize = 15.sp, lineHeight = 24.sp)
+}
+
+/** Material parts we do not style by hand (text fields, dialogs) still get Barlow. */
+private val materialType = androidx.compose.material3.Typography().run {
+    copy(bodyLarge = bodyLarge.copy(fontFamily = Sans), bodyMedium = bodyMedium.copy(fontFamily = Sans),
+        bodySmall = bodySmall.copy(fontFamily = Sans), labelLarge = labelLarge.copy(fontFamily = Sans, fontWeight = FontWeight.SemiBold),
+        labelMedium = labelMedium.copy(fontFamily = Sans), labelSmall = labelSmall.copy(fontFamily = Sans),
+        titleLarge = titleLarge.copy(fontFamily = Condensed), titleMedium = titleMedium.copy(fontFamily = Sans))
 }
 
 @Composable
@@ -70,6 +94,6 @@ fun RupayaTheme(theme: String, content: @Composable () -> Unit) {
             onBackground = p.ink, onSurface = p.ink, error = p.danger, outline = p.rule)
     }
     CompositionLocalProvider(LocalPalette provides p) {
-        MaterialTheme(colorScheme = scheme, content = content)
+        MaterialTheme(colorScheme = scheme, typography = materialType, content = content)
     }
 }
