@@ -84,6 +84,14 @@ RUPX_TEST(test_words_restore_same_wallet_and_receive) {
         RUPX_CHECK(access(dir_c, F_OK) != 0); /* no wallet was written */
     }
 
+    /* A restore never overwrites a wallet that is already there: the first one still opens. */
+    r = call(dir_a, "other", "wallet", "restore", words);
+    RUPX_CHECK(r && strstr(r, "\"error\":\"ALREADY_KNOWN\""));
+    free(r);
+    r = call(dir_a, "pass one", "wallet", "address", NULL);
+    RUPX_CHECK(r && strstr(r, "\"address\""));
+    free(r);
+
     /* A wrong passphrase opens nothing. */
     r = call(dir_a, "not the passphrase", "wallet", "address", NULL);
     RUPX_CHECK(r && strstr(r, "\"error\":\"BAD_PASSPHRASE\""));

@@ -469,10 +469,17 @@ fun HomeScreen(m: AppModel) {
             val display = if (total == null) "–" else if (animating) Amount.format(shown.value.toLong() / 1_000_000 * 1_000_000) else exact
             Ltr {
                 Row(verticalAlignment = Alignment.Bottom, modifier = Modifier.semantics { contentDescription = "$exact RUPX" }) {
-                    Text(display, style = Type.hero, color = p.ink)
+                    // Steps down so a long amount (8 decimals, millions) stays on one 360 dp line with RUPX.
+                    val size = when { exact.length > 14 -> 36.sp; exact.length > 10 -> 46.sp; else -> 60.sp }
+                    Text(display, style = Type.hero.copy(fontSize = size, lineHeight = size * 1.07f), color = p.ink, maxLines = 1)
                     Spacer(Modifier.width(10.dp))
                     Text("RUPX", style = Type.title, color = p.accent, modifier = Modifier.padding(bottom = 8.dp))
                 }
+            }
+            // Say how much of the balance is still under 6 blocks, so the big number never overclaims.
+            val arriving = m.history.filter { it.incoming && it.state != "FAILED" && it.confirmations < 6 }.sumOf { it.amount }
+            if (arriving > 0) {
+                Text(stringResource(R.string.arriving_total, Amount.format(arriving)), style = Type.small, color = p.accent)
             }
             if (m.wallet.network.dirName != "mainnet") {
                 Text(stringResource(R.string.test_coins), style = Type.small, color = p.mute)

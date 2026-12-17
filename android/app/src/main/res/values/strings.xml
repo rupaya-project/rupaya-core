@@ -71,6 +71,7 @@
     <!-- Home: under the Receive button. -->
     <string name="send_soon">This version receives only. Sending comes next.</string>
     <!-- Home, under the balance, on test networks. -->
+    <string name="arriving_total">%1$s still arriving, safe after 6 blocks</string>
     <string name="test_coins">Test coins. They have no market value.</string>
     <string name="recent">Recent payments</string>
     <string name="no_payments">No payments yet. Tap Receive to show your address.</string>
@@ -96,7 +97,7 @@
     <!-- %1$d and %2$d are block heights, %3$d a percentage. -->
     <string name="sync_checking">Checking blocks %1$d of %2$d (%3$d%%)</string>
     <!-- %1$d is a block height. -->
-    <string name="sync_done">Fully verified · block %1$d</string>
+    <string name="sync_done">Up to date · block %1$d</string>
     <string name="sync_node_down">The node stopped. Close and reopen the app.</string>
 
     <!-- Receive screen. -->
@@ -104,7 +105,7 @@
     <string name="receive_body">Show this to the person paying you. You can use it again and again.</string>
     <string name="copy">Copy</string>
     <string name="share">Share</string>
-    <string name="copied">Address copied</string>
+    <string name="copied">Copied</string>
 
     <!-- Settings. -->
     <string name="settings">Settings</string>
