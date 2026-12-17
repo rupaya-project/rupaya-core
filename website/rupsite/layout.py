@@ -106,7 +106,7 @@ def render(page, site, ctx):
 <a class="skip" href="#main">Skip to content</a>
 <div class="strip"><div class="wrap">
 <span><span class="dot" aria-hidden="true"></span><b>{e(stage['label'])}</b></span>
-<span>Launch checklist: <b>{t['done']} of {t['total']}</b> tasks done</span>
+<span{' class="dup"' if page.path == 'index.html' else ''}>Launch checklist: <b>{t['done']} of {t['total']}</b> tasks done</span>
 <span class="more">Mainnet: <b>not launched</b>. No coins exist yet. <a href="{page.rel('roadmap.html#launch')}">What is left</a></span>
 </div></div>
 {notice}<header class="top"><div class="wrap">

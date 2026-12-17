@@ -57,7 +57,7 @@ def _table(rows, link):
     # A pipe escaped as \| (often inside a code span) is cell text, not a column break.
     cells = [[c.strip().replace("\\|", "|") for c in re.split(r"(?<!\\)\|", r.strip().strip("|"))] for r in rows]
     head, body = cells[0], cells[2:]
-    out = ["<div class=\"table-wrap\"><table><thead><tr>"]
+    out = ["<div class=\"table-wrap\" tabindex=\"0\" role=\"region\" aria-label=\"Table, scrolls sideways on small screens\"><table><thead><tr>"]
     out += [f"<th>{inline(c, link)}</th>" for c in head]
     out.append("</tr></thead><tbody>")
     for r in body:

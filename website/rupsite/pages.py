@@ -91,6 +91,7 @@ def home(ctx):
 <div class="eyebrow">{e(site['ticker'])} · not live yet · no coins exist</div>
 <h1>{e(site['tagline'])}</h1>
 <p class="hero-facts"><span><b>{fmt_rupx(TOTAL_SUPPLY, 0)}</b> RUPX, fixed forever</span><span><b>{gates_open}</b> steps left to mainnet</span></p>
+<ul class="hero-left" aria-label="Steps left to mainnet">{"".join(f'<li><span class="id">{e(g["id"])}</span> {e(g["title"])}</li>' for g in ctx["gates"] if not g["task"]["done"])}</ul>
 <p class="lede">Rupaya is a cryptocurrency with a fixed supply and no one in charge. Islamic principles are built into its rules. It is built to keep working through censorship, shutdowns and war. It is not live yet, and this site shows exactly what is left.</p>
 <div class="cta"><a class="btn primary" href="{p.rel('roadmap.html#launch')}">See the launch checklist</a><a class="btn" href="{p.rel('updates/index.html')}">Read the updates</a></div>
 </div>
@@ -227,7 +228,7 @@ def supply(ctx):
 <noscript><p class="source">The calculator needs JavaScript. The table below has the same numbers.</p></noscript>
 </div>
 <h2>Milestones</h2>
-<div class="table-wrap"><table><thead><tr><th>Block</th><th>When</th><th>New coins in that block</th><th>Coins in existence after it</th></tr></thead><tbody>{rows}</tbody></table></div>
+<div class="table-wrap" tabindex="0" role="region" aria-label="Table, scrolls sideways on small screens"><table><thead><tr><th>Block</th><th>When</th><th>New coins in that block</th><th>Coins in existence after it</th></tr></thead><tbody>{rows}</tbody></table></div>
 <p class="source">Computed when this site was built from the formula in SPEC.md §5.1, the same rule every node enforces. Heights are exact; times assume one block every two minutes, which the difficulty adjustment aims for but does not guarantee.</p>
 </div>"""
     return [p]
@@ -265,7 +266,7 @@ def testnet(ctx):
 <h2>Nobody runs it</h2>
 <p>There is no operator, no faucet and no reset switch. Like mainnet, the testnet exists for as long as people run nodes. Get test coins by mining them, or ask another tester.</p>
 <h2>Parameters</h2>
-<div class="table-wrap"><table><thead><tr><th></th><th>Testnet</th><th>Mainnet</th></tr></thead><tbody>{params}</tbody></table></div>
+<div class="table-wrap" tabindex="0" role="region" aria-label="Table, scrolls sideways on small screens"><table><thead><tr><th></th><th>Testnet</th><th>Mainnet</th></tr></thead><tbody>{params}</tbody></table></div>
 <h2>Join</h2>
 <pre><code>rupxd -testnet                         # run a node (TCP port 17865)
 rupx-cli -testnet getinfo              # height, tip, peers
@@ -295,7 +296,7 @@ def download(ctx):
         files = "".join(f'<tr><td><code>{e(f["name"])}</code></td><td class="num">{f["size"]:,}</td><td><code>{e(f["sha256"])}</code></td></tr>' for f in r["files"])
         signers = ", ".join(e(s) for s in r["signers"])
         main = (f'<h2>Version {e(r["version"])} <span class="meta">{e(r["date"])}</span></h2><p>{md.inline(r.get("notes", ""))}</p>'
-                f'<div class="table-wrap"><table><thead><tr><th>File</th><th>Bytes</th><th>SHA-256</th></tr></thead><tbody>{files}</tbody></table></div>'
+                f'<div class="table-wrap" tabindex="0" role="region" aria-label="Table, scrolls sideways on small screens"><table><thead><tr><th>File</th><th>Bytes</th><th>SHA-256</th></tr></thead><tbody>{files}</tbody></table></div>'
                 f'<p>Signed by: {signers}.</p>')
         older = "".join(f'<li>{e(o["version"])} ({e(o["date"])})</li>' for o in rel[1:])
         if older:
@@ -305,7 +306,7 @@ def download(ctx):
         main = empty(f"No release yet · {task['id']}",
                      "<p>There are no binaries to download yet. Reproducible, signed binaries will be published here and on the mirrors at least 30 days before mainnet, together with the genesis time. Until then, build from source.</p>")
     p.body = head("Download", "Get Rupaya, and check it",
-                  "Releases are built reproducibly and signed by several developers. Verify the signatures before you run anything, wherever you got the files.") + f"""
+                  "There is nothing to install yet. Releases will be built so anyone can rebuild them and get the same bytes, and signed by several developers. Until the first one, follow the updates or the Atom feed.") + f"""
 <div class="wrap body">
 {main}
 <h2 id="verify">Verify before you run</h2>
@@ -348,7 +349,7 @@ def security(ctx):
     t131 = ctx["task"]("T131")
     if att:
         arows = "".join(f'<tr><td>{e(x["builder"])}</td><td>{e(x["version"])}</td><td><code>{e(x["sha256sums"])}</code></td><td>{"Match" if x["match"] else "Mismatch"}</td></tr>' for x in att)
-        repro = f'<div class="table-wrap"><table><thead><tr><th>Who rebuilt it</th><th>Release</th><th>SHA256SUMS hash</th><th>Result</th></tr></thead><tbody>{arows}</tbody></table></div>'
+        repro = f'<div class="table-wrap" tabindex="0" role="region" aria-label="Table, scrolls sideways on small screens"><table><thead><tr><th>Who rebuilt it</th><th>Release</th><th>SHA256SUMS hash</th><th>Result</th></tr></thead><tbody>{arows}</tbody></table></div>'
     else:
         repro = empty(f"No outside rebuild yet · {t131['id']}",
                       "<p>Nobody outside the core team has rebuilt a release yet. When someone does, their name, the release and their hash appear here, matching or not.</p>")
@@ -363,7 +364,7 @@ def security(ctx):
 {a}
 <h2 id="fuzzing">Fuzzing</h2>
 <p>Every parser is fed random input until it has survived {fz['goal']:,} tries with no crash. {met} of {len(fz['runs'])} parsers have met that goal ({task_link(p, t126['id'])}).</p>
-<div class="table-wrap"><table><thead><tr><th>Parser</th><th>Inputs run</th><th>Crashes</th><th>Status</th></tr></thead><tbody>{frows}</tbody></table></div>
+<div class="table-wrap" tabindex="0" role="region" aria-label="Table, scrolls sideways on small screens"><table><thead><tr><th>Parser</th><th>Inputs run</th><th>Crashes</th><th>Status</th></tr></thead><tbody>{frows}</tbody></table></div>
 <p class="source">{md.inline(fz['source'])}</p>
 <h2 id="reproducible">Reproducible builds</h2>
 <p>Releases are built with Guix so that anyone can rebuild them from the published code and get the same bytes. That is how you know a binary contains only the code you can read.</p>
@@ -406,7 +407,7 @@ def mirrors(ctx):
     kinds = {"onion": "Tor onion service", "ipfs": "IPFS", "torrent": "BitTorrent", "https": "Web"}
     if m:
         rows = "".join(f'<tr><td>{e(kinds.get(x["kind"], x["kind"]))}</td><td><code>{e(x["address"])}</code></td><td>{e(x["operator"])}</td><td>{e(x["added"])}</td></tr>' for x in m)
-        lst = f'<div class="table-wrap"><table><thead><tr><th>Kind</th><th>Address</th><th>Run by</th><th>Added</th></tr></thead><tbody>{rows}</tbody></table></div>'
+        lst = f'<div class="table-wrap" tabindex="0" role="region" aria-label="Table, scrolls sideways on small screens"><table><thead><tr><th>Kind</th><th>Address</th><th>Run by</th><th>Added</th></tr></thead><tbody>{rows}</tbody></table></div>'
     else:
         lst = empty("No mirrors listed yet", "<p>No public mirrors are listed yet. They come with the first release, as an onion address, an IPFS address and a torrent magnet link. Anyone can add one.</p>")
     p.body = head("Mirrors", "No single point of failure",
@@ -433,7 +434,7 @@ def explorer(ctx):
     if snap:
         rows = "".join(f'<tr><td class="num">{b["height"]:,}</td><td><code>{e(b["hash"][:20])}…</code></td><td>{e(b["time"])}</td><td class="num">{b["txs"]}</td></tr>' for b in snap["blocks"])
         body = (f'<p>Network: <b>{e(snap["network"])}</b>. As of {e(snap["time"])}, reported by {e(snap["source"])}.</p>'
-                f'<div class="table-wrap"><table><thead><tr><th>Height</th><th>Block</th><th>Time</th><th>Transactions</th></tr></thead><tbody>{rows}</tbody></table></div>'
+                f'<div class="table-wrap" tabindex="0" role="region" aria-label="Table, scrolls sideways on small screens"><table><thead><tr><th>Height</th><th>Block</th><th>Time</th><th>Transactions</th></tr></thead><tbody>{rows}</tbody></table></div>'
                 '<p class="source">A static snapshot from one node. Your own node is the authority: <code>rupx-cli getinfo</code>.</p>')
     else:
         body = empty("No chain to show yet", "<p>There is no public chain yet. When the testnet runs, this page shows recent blocks from a node snapshot taken at build time. It never needs a server, and it never replaces your own node.</p>")
@@ -449,7 +450,7 @@ def translate(ctx):
     rows = "".join(f'<tr><td lang="{e(l["code"])}" dir="{e(l.get("dir", "ltr"))}">{e(l["name"])}</td><td>{e(l["english"])}</td><td>{e(l["status"])}</td></tr>' for l in langs)
     p.body = head("Translations", "In the languages people speak",
                   "The wallet design names eight launch languages. This site will follow; translated pages appear here as they are reviewed.") + \
-        f'<div class="wrap body"><div class="table-wrap"><table><thead><tr><th>Language</th><th></th><th>Status</th></tr></thead><tbody>{rows}</tbody></table></div>' \
+        f'<div class="wrap body"><div class="table-wrap" tabindex="0" role="region" aria-label="Table, scrolls sideways on small screens"><table><thead><tr><th>Language</th><th></th><th>Status</th></tr></thead><tbody>{rows}</tbody></table></div>' \
         '<p>Translations of money software must be exact. Each one needs a translator and a second reader who both speak the language natively.</p></div>'
     return [p]
 

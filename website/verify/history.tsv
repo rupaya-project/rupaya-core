@@ -155,3 +155,15 @@ ts	id	event	commit	hash	note	result
 2026-12-17T14:20:43Z	tasks-post	mutate	99ea47c	c622c141502bca2b	killed 2, survived 0, invalid 0. 2 planted. Report in verify/mutation/tasks-post.txt	killed 2 of 2
 2026-12-17T14:20:46Z	supply-cap	mutate	99ea47c	c622c141502bca2b	killed 2, survived 0, invalid 0. 2 planted. Report in verify/mutation/supply-cap.txt	killed 2 of 2
 2026-12-17T14:20:47Z	md-escape	mutate	99ea47c	0ca5114e8c3734c5	killed 2, survived 0, invalid 0. 2 planted. Report in verify/mutation/md-escape.txt	killed 2 of 2
+2026-12-17T17:53:30Z	supply-state	run	39a8ced	c622c141502bca2b	exit 0, 0.3 s	holds
+2026-12-17T17:53:31Z	supply-step	run	39a8ced	c622c141502bca2b	exit 0, 0.4 s	holds
+2026-12-17T17:53:31Z	height-pre	run	39a8ced	c622c141502bca2b	exit 0, 0.3 s	holds
+2026-12-17T17:53:31Z	tasks-post	run	39a8ced	c622c141502bca2b	exit 0, 0.3 s	holds
+2026-12-17T17:53:32Z	supply-cap	run	39a8ced	c622c141502bca2b	exit 0, 0.7 s	holds
+2026-12-17T17:53:32Z	supply-end	run	39a8ced	c622c141502bca2b	exit 0, 0.6 s	holds
+2026-12-17T17:53:33Z	md-escape	run	39a8ced	8ed2d19e96a1b9e2	exit 0, 0.3 s	holds
+2026-12-17T17:53:33Z	site-links	run	39a8ced	b3dc409a044a3feb	exit 0, 9.6 s	holds
+2026-12-17T17:53:43Z	data-shape	run	39a8ced	b3dc409a044a3feb	exit 0, 2.4 s	holds
+2026-12-17T17:53:45Z	calc-parity	run	39a8ced	63286d210217a2a5	exit 0, 2 s	holds
+2026-12-17T17:53:47Z	block-parse	run	39a8ced	e23492ac1d770278	exit 0, 0.2 s	holds
+2026-12-17T17:53:48Z	md-escape	sync	39a8ced	8ed2d19e96a1b9e2	review round 3: markup and CSS only (hero task list, table regions, tap targets); checks rerun green	holds
