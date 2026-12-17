@@ -44,6 +44,9 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -625,29 +628,40 @@ fun SettingsScreen(m: AppModel) {
         BackRow({ m.back() }, stringResource(R.string.settings))
         Text(stringResource(R.string.look).uppercase(), style = Type.label, color = p.mute)
         Spacer(Modifier.height(10.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        // One full-width row per look: names never wrap mid-word, even with large text on a small phone.
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             listOf("indigo" to R.string.look_indigo, "brass" to R.string.look_brass, "parchment" to R.string.look_parchment).forEach { (key, label) ->
                 val on = m.theme == key
                 val sw = paletteFor(key)
-                Column(
-                    Modifier.weight(1f).clip(RoundedCornerShape(6.dp)).background(sw.bg)
+                Row(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).background(sw.bg)
                         .border(if (on) 2.dp else 1.dp, if (on) p.accent else p.rule, RoundedCornerShape(6.dp))
-                        .clickable { m.chooseTheme(key) }.padding(16.dp),
+                        .selectable(selected = on, role = Role.RadioButton) { m.chooseTheme(key) }
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Mark(28.dp, sw.logo)
-                    Spacer(Modifier.height(10.dp))
-                    Text(stringResource(label), style = Type.body, color = sw.ink)
+                    Mark(26.dp, sw.logo)
+                    Spacer(Modifier.width(14.dp))
+                    Text(stringResource(label), style = Type.body, color = sw.ink, modifier = Modifier.weight(1f))
+                    if (on) Text("✓", style = Type.body, color = sw.accent)
                 }
             }
         }
         Spacer(Modifier.height(28.dp))
-        Text(stringResource(R.string.peer).uppercase(), style = Type.label, color = p.mute)
-        Spacer(Modifier.height(6.dp))
-        Text(stringResource(R.string.peer_body), style = Type.small, color = p.mute)
-        Spacer(Modifier.height(10.dp))
-        Ltr { Field(peer, { peer = it }, stringResource(R.string.peer), mono = true, last = true) }
-        Spacer(Modifier.height(10.dp))
-        Secondary(stringResource(R.string.save)) { m.setPeer(peer) }
+        // Ordinary users never need the peer: it sits behind "Advanced".
+        var advanced by remember { mutableStateOf(false) }
+        TextButton(onClick = { advanced = !advanced }, contentPadding = PaddingValues(0.dp)) {
+            Text(stringResource(if (advanced) R.string.advanced_hide else R.string.advanced).uppercase(), style = Type.label, color = p.accent)
+        }
+        if (advanced) {
+            Text(stringResource(R.string.peer).uppercase(), style = Type.label, color = p.mute)
+            Spacer(Modifier.height(6.dp))
+            Text(stringResource(R.string.peer_body), style = Type.small, color = p.mute)
+            Spacer(Modifier.height(10.dp))
+            Ltr { Field(peer, { peer = it }, stringResource(R.string.peer), mono = true, last = true) }
+            Spacer(Modifier.height(10.dp))
+            Secondary(stringResource(R.string.save)) { m.setPeer(peer) }
+        }
         m.notice?.let { Text(message(it), style = Type.small, color = p.good, modifier = Modifier.padding(top = 8.dp)) }
         Spacer(Modifier.height(28.dp))
         Text(stringResource(R.string.about).uppercase(), style = Type.label, color = p.mute)

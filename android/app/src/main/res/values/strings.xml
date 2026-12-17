@@ -110,6 +110,8 @@
     <string name="look_brass">Brass</string>
     <string name="look_parchment">Parchment</string>
     <string name="peer">Network peer</string>
+    <string name="advanced">Advanced</string>
+    <string name="advanced_hide">Hide advanced</string>
     <string name="peer_body">The computer this phone first connects to. Any Rupaya node works; none is special.</string>
     <string name="save">Save</string>
     <string name="peer_restart">Saved. It is used the next time the app starts.</string>

@@ -10,6 +10,11 @@ import androidx.compose.runtime.snapshotFlow
 import org.rupaya.wallet.ui.App
 
 class MainActivity : ComponentActivity() {
+    /** Debug builds only, and only after `adb shell run-as org.rupaya.wallet touch files/allow-capture`: lets a
+     *  reviewer screenshot the backup screens. A release build is not debuggable, so this is always false there. */
+    private fun reviewCapture() = (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0 &&
+        java.io.File(filesDir, "allow-capture").exists()
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val m = model(this)
@@ -18,7 +23,8 @@ class MainActivity : ComponentActivity() {
             // The 24 words and the quiz never appear in screenshots or the app switcher (FLAG_SECURE).
             LaunchedEffect(Unit) {
                 snapshotFlow { m.screen }.collect { s ->
-                    val secret = s == Screen.Backup || s is Screen.Quiz || s == Screen.RestoreWords || s is Screen.RestorePass
+                    val secret = (s == Screen.Backup || s is Screen.Quiz || s == Screen.RestoreWords || s is Screen.RestorePass) &&
+                        !reviewCapture()
                     if (secret) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
                     else window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
                 }
