@@ -52,7 +52,11 @@
     <string name="restore_body">In order, with spaces between them.</string>
     <string name="need_24">That is not 24 words yet.</string>
     <!-- Restore, when reached from Unlock (forgotten passphrase). -->
-    <string name="restore_replace_body">Your money comes back with your words, and you choose a new passphrase. The old locked copy stays on this phone.</string>
+    <string name="restore_replace_body">Your money comes back with your words, and you choose a new passphrase. This replaces the wallet now on this phone, so only go on if you also have its words.</string>
+    <string name="word_not_known">Word %1$d, \"%2$s\", is not a backup word. Check it against your paper.</string>
+    <string name="word_unknown">One of the words is not a backup word. Check each one against your paper.</string>
+    <string name="restore_pass_title">Choose a passphrase</string>
+    <string name="restore_pass_body">It opens the wallet on this phone. Your 24 words stay the real backup.</string>
     <string name="BAD_MNEMONIC">These words are not a Rupaya backup. Check each one against your paper.</string>
 
     <!-- Unlock screen. -->
@@ -69,7 +73,7 @@
     <string name="receive">Receive</string>
     <string name="send">Send</string>
     <!-- Home: under the Receive button. -->
-    <string name="send_soon">This version receives only. Sending comes next.</string>
+    <string name="send_soon">This version receives only, while it is open. Sending comes next.</string>
     <!-- Home, under the balance, on test networks. -->
     <string name="arriving_total">%1$s still arriving, safe after 6 blocks</string>
     <string name="test_coins">Test coins. They have no market value.</string>
@@ -92,7 +96,7 @@
     <string name="restore_count">%1$d of 24 words</string>
 
     <!-- Sync states on Home. -->
-    <string name="sync_starting">Starting the node in this phone</string>
+    <string name="sync_starting">Starting up on this phone</string>
     <string name="sync_peers">Looking for the network</string>
     <!-- %1$d and %2$d are block heights, %3$d a percentage. -->
     <string name="sync_checking">Checking blocks %1$d of %2$d (%3$d%%)</string>

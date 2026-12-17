@@ -54,7 +54,10 @@ class AndroidPrefs(context: Context) : Prefs {
  * The screens' state and the rules between them. The invariant the design asks for: the receive
  * address is reachable only after the backup quiz passed (or the wallet came from 24 words).
  */
-class AppModel(val wallet: Wallet, val prefs: Prefs, private val io: CoroutineDispatcher = Dispatchers.IO) {
+class AppModel(
+    val wallet: Wallet, val prefs: Prefs, private val io: CoroutineDispatcher = Dispatchers.IO,
+    val mnemonic: Mnemonic? = null, // null in tests that use made-up words; the core checks again on restore
+) {
     var screen by mutableStateOf<Screen>(Screen.Welcome)
         private set
     var busy by mutableStateOf(false)
@@ -163,6 +166,10 @@ class AppModel(val wallet: Wallet, val prefs: Prefs, private val io: CoroutineDi
         val w = text.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
         if (w.size != 24) {
             error = "need_24"
+            return
+        }
+        if (mnemonic != null && !mnemonic.valid(w)) {
+            error = if (mnemonic.unknown(w).isEmpty()) "BAD_MNEMONIC" else "word_unknown"
             return
         }
         error = null

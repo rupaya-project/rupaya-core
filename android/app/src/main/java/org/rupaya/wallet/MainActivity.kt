@@ -53,6 +53,7 @@ class MainActivity : ComponentActivity() {
         /** One model per process: the node, the unlocked wallet and the screen survive the activity. */
         fun model(a: ComponentActivity): AppModel = shared ?: AppModel(
             Wallet(NativeBridge, a.applicationContext.filesDir), AndroidPrefs(a.applicationContext),
+            mnemonic = Mnemonic(a.assets.open("bip39_english.txt").bufferedReader().readLines()),
         ).also { shared = it }
     }
 }

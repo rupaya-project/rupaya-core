@@ -30,6 +30,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
@@ -104,12 +106,17 @@ fun message(code: String): String {
     return if (id != 0) stringResource(id) else stringResource(R.string.error_generic, code)
 }
 
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun Page(scroll: Boolean = true, content: @Composable () -> Unit) {
     val p = pal()
+    val state = rememberScrollState()
+    val ime = WindowInsets.isImeVisible
+    // with the keyboard up, keep the end of the page (the button and any error) in sight on small phones
+    LaunchedEffect(ime, state.maxValue) { if (ime && scroll) state.animateScrollTo(state.maxValue) }
     Box(Modifier.fillMaxSize().background(p.bg).safeDrawingPadding().imePadding()) {
         Column(
-            Modifier.fillMaxSize().then(if (scroll) Modifier.verticalScroll(rememberScrollState()) else Modifier)
+            Modifier.fillMaxSize().then(if (scroll) Modifier.verticalScroll(state) else Modifier)
                 .padding(horizontal = 24.dp, vertical = 20.dp),
         ) { content() }
     }
@@ -159,10 +166,10 @@ fun Body(text: String, color: Color = pal().mute) {
 }
 
 @Composable
-fun ErrorLine(code: String?) {
-    if (code != null) {
+fun ErrorLine(code: String?, reserve: Boolean = false) {
+    if (code != null || reserve) { // reserve: keep one line so the button below does not jump when an error appears
         Spacer(Modifier.height(12.dp))
-        Text(message(code), style = Type.body, color = pal().danger)
+        Text(code?.let { message(it) } ?: "", style = Type.body, color = pal().danger, minLines = 1)
     }
 }
 
@@ -259,7 +266,7 @@ fun WelcomeScreen(m: AppModel) {
 /* ---------- Passphrase (create and restore) ---------- */
 
 @Composable
-fun PassScreen(m: AppModel, onSubmit: suspend (String, String) -> Unit) {
+fun PassScreen(m: AppModel, restoring: Boolean = false, onSubmit: suspend (String, String) -> Unit) {
     val scope = rememberCoroutineScope()
     var a by remember { mutableStateOf("") }
     var b by remember { mutableStateOf("") }
@@ -268,9 +275,9 @@ fun PassScreen(m: AppModel, onSubmit: suspend (String, String) -> Unit) {
         BackRow({ m.back() })
         Mark(40.dp, pal().logo)
         Spacer(Modifier.height(16.dp))
-        Heading(stringResource(R.string.pass_title))
+        Heading(stringResource(if (restoring) R.string.restore_pass_title else R.string.pass_title))
         Spacer(Modifier.height(8.dp))
-        Body(stringResource(R.string.pass_body))
+        Body(stringResource(if (restoring) R.string.restore_pass_body else R.string.pass_body))
         Spacer(Modifier.height(24.dp))
         Field(a, { a = it }, stringResource(R.string.pass_label), secret = true)
         Spacer(Modifier.height(12.dp))
@@ -356,7 +363,9 @@ fun QuizScreen(m: AppModel, quiz: BackupQuiz) {
 @Composable
 fun RestoreWordsScreen(m: AppModel) {
     var text by remember { mutableStateOf("") }
-    val n = text.trim().split(Regex("\\s+")).count { it.isNotEmpty() }
+    val list = text.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
+    val n = list.size
+    val unknown = m.mnemonic?.unknown(list).orEmpty().filter { it < 24 }
     Page {
         BackRow({ m.back() })
         Heading(stringResource(R.string.restore_title))
@@ -368,11 +377,14 @@ fun RestoreWordsScreen(m: AppModel) {
         }
         Spacer(Modifier.height(20.dp))
         Ltr { Field(text, { text = it }, stringResource(R.string.restore_label), mono = true, minLines = 6) }
-        Text(stringResource(R.string.restore_count, n), style = Type.small, color = if (n == 24) pal().good else pal().mute,
+        Text(stringResource(R.string.restore_count, n), style = Type.small, color = if (n == 24 && unknown.isEmpty()) pal().good else pal().mute,
             modifier = Modifier.padding(top = 6.dp))
+        unknown.firstOrNull()?.let {
+            Text(stringResource(R.string.word_not_known, it + 1, list[it]), style = Type.small, color = pal().danger, modifier = Modifier.padding(top = 4.dp))
+        }
         ErrorLine(m.error)
         Spacer(Modifier.height(20.dp))
-        Primary(stringResource(R.string.continue_), enabled = n == 24) { m.restoreWords(text) }
+        Primary(stringResource(R.string.continue_), enabled = n == 24 && unknown.isEmpty()) { m.restoreWords(text) }
     }
 }
 
@@ -388,7 +400,7 @@ fun UnlockScreen(m: AppModel) {
         Heading(stringResource(R.string.unlock_title))
         Spacer(Modifier.height(24.dp))
         Field(a, { a = it }, stringResource(R.string.pass_label), secret = true, last = true, onDone = submit)
-        ErrorLine(m.error)
+        ErrorLine(m.error, reserve = true)
         Spacer(Modifier.height(24.dp))
         Primary(stringResource(R.string.unlock), enabled = a.isNotEmpty(), busy = m.busy, onClick = submit)
         Spacer(Modifier.height(12.dp))
@@ -696,7 +708,7 @@ fun App(m: AppModel) {
             Screen.Welcome -> WelcomeScreen(m)
             Screen.CreatePass -> PassScreen(m) { a, b -> m.create(a, b) }
             Screen.RestoreWords -> RestoreWordsScreen(m)
-            is Screen.RestorePass -> PassScreen(m) { a, b -> m.restore(s.words, a, b) }
+            is Screen.RestorePass -> PassScreen(m, restoring = true) { a, b -> m.restore(s.words, a, b) }
             Screen.Backup -> BackupScreen(m)
             is Screen.Quiz -> QuizScreen(m, s.quiz)
             Screen.Unlock -> UnlockScreen(m)
