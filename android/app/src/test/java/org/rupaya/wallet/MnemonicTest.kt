@@ -24,5 +24,7 @@ class MnemonicTest {
         assertEquals(listOf(6), m.unknown(typo))
         assertFalse(m.valid(typo))
         assertTrue(m.valid(ok.map { it.uppercase() }))
+        // BIP39 test vector: 32 bytes of 0x7f, so a defect that reads the entropy as zeros fails
+        assertTrue(m.valid("legal winner thank year wave sausage worth useful legal winner thank year wave sausage worth useful legal winner thank year wave sausage worth title".split(" ")))
     }
 }
