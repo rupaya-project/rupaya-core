@@ -77,6 +77,7 @@ class AppModelTest {
         assertEquals(Screen.Backup, m.screen)
         m.wroteThemDown()
         val quiz = (m.screen as Screen.Quiz).quiz
+        assertNull(m.error)
         m.checkQuiz(quiz, listOf("w1", "w2", "w3").let { if (quiz.positions == listOf(0, 1, 2)) listOf("x", "y", "z") else it })
         assertEquals("quiz_wrong", m.error)
         assertFalse(prefs.backedUp)

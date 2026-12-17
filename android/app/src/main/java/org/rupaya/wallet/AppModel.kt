@@ -133,6 +133,7 @@ class AppModel(val wallet: Wallet, val prefs: Prefs, private val io: CoroutineDi
     }
 
     suspend fun create(p1: String, p2: String) {
+        if (busy) return // a second tap while the keys are made must not leave a stale error behind
         if (!passOk(p1, p2)) return
         val w = work { wallet.create(p1) } ?: return
         pass = p1
@@ -143,6 +144,7 @@ class AppModel(val wallet: Wallet, val prefs: Prefs, private val io: CoroutineDi
 
     fun wroteThemDown() {
         val w = words ?: return
+        error = null
         screen = Screen.Quiz(BackupQuiz.create(w))
     }
 
@@ -168,6 +170,7 @@ class AppModel(val wallet: Wallet, val prefs: Prefs, private val io: CoroutineDi
     }
 
     suspend fun restore(w: List<String>, p1: String, p2: String) {
+        if (busy) return
         if (!passOk(p1, p2)) return
         work { wallet.restore(w, p1) } ?: return
         pass = p1
