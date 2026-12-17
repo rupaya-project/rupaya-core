@@ -89,14 +89,15 @@ class Wallet(private val bridge: Bridge, filesDir: File, val network: Network = 
         )
     }.asReversed()
 
-    /**
-     * A wallet whose backup quiz never passed never showed its address, so it cannot hold coins:
-     * deleting it loses nothing. Used when the app was closed between create and quiz.
-     */
     /** Bech32m allows upper case, which QR codes store in their compact alphanumeric mode. */
     fun qr(text: String): QrMatrix? = bridge.qr(text.uppercase())
 
+    /**
+     * A wallet whose backup quiz never passed never showed its address, so it should hold no coins.
+     * Used when the app was closed between create and quiz. Set aside, never deleted, in case the
+     * backed-up flag was lost.
+     */
     fun discardUnbacked() {
-        file.delete()
+        file.renameTo(File(dir, "wallet.dat.unbacked-${System.currentTimeMillis()}"))
     }
 }

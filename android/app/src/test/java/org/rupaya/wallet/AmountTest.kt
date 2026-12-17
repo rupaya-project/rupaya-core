@@ -23,6 +23,8 @@ class AmountTest {
         assertEquals("0", Amount.format(0L, en))
         assertEquals("0.00000001", Amount.format(1L, en))
         assertEquals("1,234,567.5", Amount.format(123_456_750_000_000L, en))
+        assertEquals("123,456", Amount.format(12_345_600_000_000L, en)) // no separator before the first digit
+        assertEquals("-12.5", Amount.format(-1_250_000_000L, en))
         assertEquals("12.50000000", Amount.format(1_250_000_000L, en, full = true))
     }
 

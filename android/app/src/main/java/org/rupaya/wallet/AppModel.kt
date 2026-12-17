@@ -41,7 +41,7 @@ class AndroidPrefs(context: Context) : Prefs {
     private val p = context.getSharedPreferences("rupaya", Context.MODE_PRIVATE)
     override var backedUp: Boolean
         get() = p.getBoolean("backed_up", false)
-        set(v) = p.edit().putBoolean("backed_up", v).apply()
+        set(v) { p.edit().putBoolean("backed_up", v).commit() } // written before we go on: start() trusts it
     override var peer: String
         get() = p.getString("peer", null) ?: defaultPeer()
         set(v) = p.edit().putString("peer", v).apply()
@@ -124,6 +124,9 @@ class AppModel(val wallet: Wallet, val prefs: Prefs, private val io: CoroutineDi
         } catch (e: WalletError) {
             error = e.code
             null
+        } catch (e: org.json.JSONException) { // output we cannot read is an error on screen, not a crash
+            error = "BAD_OUTPUT"
+            null
         } finally {
             busy = false
         }
@@ -192,6 +195,14 @@ class AppModel(val wallet: Wallet, val prefs: Prefs, private val io: CoroutineDi
     /** One refresh of node and wallet state; the home screen calls it every few seconds. */
     suspend fun refresh() {
         val p = pass ?: return
+        // Each wallet call decrypts the file (PBKDF2), so only read it again when a block arrived,
+        // or every 8th poll (about 30 s) to catch payments still waiting for a block.
+        val now = runCatching { withContext(io) { wallet.info() } }.getOrNull()
+        if (balance != null && now != null && now.height == walletHeight && ++quietPolls < 8) {
+            info = now
+            return
+        }
+        quietPolls = 0
         try {
             val (i, b, h, a) = withContext(io) {
                 val b = wallet.balance(p)
@@ -206,7 +217,9 @@ class AppModel(val wallet: Wallet, val prefs: Prefs, private val io: CoroutineDi
             if (fresh != null && balance != null) justReceived = fresh // not on the first load
             balance = b
             history = h
-        } catch (e: WalletError) {
+            walletHeight = b.height
+        } catch (e: Exception) { // WalletError or unreadable output: keep the last good screen
+            if (e !is WalletError && e !is org.json.JSONException) throw e
             info = runCatching { withContext(io) { wallet.info() } }.getOrNull()
         }
     }
@@ -222,6 +235,9 @@ class AppModel(val wallet: Wallet, val prefs: Prefs, private val io: CoroutineDi
     }
 
     fun qr(text: String) = wallet.qr(text)
+
+    private var walletHeight = -1
+    private var quietPolls = 0
 
     private data class Quad<A, B, C, D>(val a: A, val b: B, val c: C, val d: D)
 }

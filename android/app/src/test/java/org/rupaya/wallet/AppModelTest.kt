@@ -24,7 +24,7 @@ class AppModelTest {
             val cmd = args.drop(2)
             val file = File(dir, "regtest/wallet.dat")
             return when {
-                cmd == listOf("getinfo") -> """{"result":{"height":5,"headers":5,"peers":1}}"""
+                cmd == listOf("getinfo") -> """{"result":{"height":${5 + payments.size},"headers":${5 + payments.size},"peers":1}}""" // each payment came in its own block
                 cmd.take(2) == listOf("wallet", "create") -> {
                     file.parentFile.mkdirs(); file.writeText("x"); pass = passphrase
                     """{"words":"${words.joinToString(" ")}","birth_height":1}"""
@@ -37,7 +37,7 @@ class AppModelTest {
                 passphrase != pass -> """{"error":"BAD_PASSPHRASE"}"""
                 cmd == listOf("wallet", "address") -> """{"address":"rupr1qexample"}"""
                 cmd == listOf("wallet", "balance") ->
-                    """{"height":5,"balance":"${payments.size * 12}.00000000","spendable":"0.00000000","pending_out":"0.00000000"}"""
+                    """{"height":${5 + payments.size},"balance":"${payments.size * 12}.00000000","spendable":"0.00000000","pending_out":"0.00000000"}"""
                 cmd == listOf("wallet", "history") -> payments.joinToString("\n") {
                     """{"txid":"$it","state":"CONFIRMED","confirmations":1,"direction":"in","amount":"12.00000000"}"""
                 }
@@ -98,6 +98,7 @@ class AppModelTest {
         assertEquals(Screen.Welcome, again.screen)
         assertEquals("unfinished_backup", again.notice)
         assertFalse(again.wallet.exists())
+        assertEquals(1, again.wallet.dir.listFiles { f -> f.name.startsWith("wallet.dat.unbacked-") }!!.size) // set aside, not deleted
     }
 
     @Test fun restoreThenUnlockAfterRestart() = runBlocking {
@@ -122,6 +123,21 @@ class AppModelTest {
         again.unlock("long enough")
         assertEquals(Screen.Home, again.screen)
         assertEquals("rupr1qexample", again.address)
+    }
+
+    @Test fun theWalletIsReadAgainOnlyWhenABlockArrives() = runBlocking {
+        val (m, b, _) = setup()
+        m.start()
+        m.restoreWords(words.joinToString(" "))
+        m.restore(words, "long enough", "long enough")
+        m.refresh()
+        val reads = { b.calls.count { it.drop(2).take(2) == listOf("wallet", "balance") } }
+        val first = reads()
+        repeat(3) { m.refresh() } // same height: only getinfo, no decrypt
+        assertEquals(first, reads())
+        b.payments += "cc" // a new block
+        m.refresh()
+        assertEquals(first + 1, reads())
     }
 
     @Test fun aNewPaymentIsCelebratedButNotTheOldOnes() = runBlocking {
