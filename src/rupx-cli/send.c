@@ -100,7 +100,7 @@ int rupx_wallet_send(rupx_wallet *w, const rupx_recipient *to, size_t n_to, uint
     if (total_in - total_out - fee >= RUPX_DUST) { /* change to our own silent-payment address, or a fresh savings key */
         memset(&outs[n_out].dest, 0, sizeof outs[n_out].dest);
         if (sav) {
-            change_idx = w->pq_next;
+            change_idx = rupx_wallet_pq_issue_index(w); /* inside the gap limit, so a restore finds the change */
             if ((err = rupx_wallet_pq_extend(w, change_idx + 1))) goto done; /* cache must cover pq_next */
             outs[n_out].dest.kind = RUPX_DEST_PQ;
             memcpy(outs[n_out].dest.payload, w->pq_pk[change_idx], 32);
@@ -214,7 +214,7 @@ int rupx_wallet_send(rupx_wallet *w, const rupx_recipient *to, size_t n_to, uint
     h->raw_len = wr.len;
     buf = NULL;
     for (i = 0; i < n_sel; i++) sel[i]->state = RUPX_COIN_PENDING;
-    if (sav && n_out > n_to) w->pq_next = change_idx + 1; /* cache already covers it (extended above); scanner extends lazily */
+    if (sav && n_out > n_to && change_idx == w->pq_next) w->pq_next = change_idx + 1; /* cache already covers it (extended above); scanner extends lazily */
     *raw = h->raw;
     *raw_len = h->raw_len;
     *fee_out = fee;

@@ -143,6 +143,11 @@ int rupx_wallet_pq_find(const rupx_wallet *w, const uint8_t pk[32], uint32_t *i)
     return 0;
 }
 
+uint32_t rupx_wallet_pq_issue_index(const rupx_wallet *w) {
+    /* Reusing an unpaid key is safe for funds (SLH-DSA is stateless) and costs only a little privacy. */
+    return w->pq_next < w->pq_used + RUPX_PQ_GAP ? w->pq_next : w->pq_used;
+}
+
 static int random_bytes(uint8_t *out, size_t n) {
     FILE *f = fopen("/dev/urandom", "rb");
     size_t got = f ? fread(out, 1, n, f) : 0;
@@ -154,7 +159,7 @@ static size_t plaintext_size(const rupx_wallet *w) {
     size_t n = 32 + 4 + 4 + 32 + 10 + w->n_coins * (32 + 4 + 8 + 1 + 32 + 32 + 4 + 1 + 1) + 10, i;
     for (i = 0; i < w->n_hist; i++) n += 32 + 1 + 1 + 4 + 8 + 8 + 10 + w->hist[i].raw_len;
     for (i = 0, n += 10; i < w->n_arr; i++) n += 10 + w->arr[i].script_len + 1 + 32;
-    n += 4 + 10 + 32 * (size_t)w->n_pq;
+    n += 4 + 4 + 10 + 32 * (size_t)w->n_pq;
     return n;
 }
 
@@ -206,6 +211,7 @@ int rupx_wallet_save(const rupx_wallet *w, const char *path, const char *passphr
     /* Savings keys (added with post-quantum savings; older files load with none). */
     if (w->pq_next || w->n_pq) { /* without savings the file stays in the v0.2 format */
         rupx_write_u32(&pw, w->pq_next);
+        rupx_write_u32(&pw, w->pq_used);
         rupx_write_varint(&pw, w->n_pq);
         for (i = 0; i < w->n_pq; i++) rupx_write_raw(&pw, w->pq_pk[i], 32);
     }
@@ -330,13 +336,14 @@ int rupx_wallet_load(rupx_wallet *w, const char *path, const char *passphrase) {
     }
     if (!r.err && rupx_reader_remaining(&r)) {
         rupx_read_u32(&r, &w->pq_next);
+        rupx_read_u32(&r, &w->pq_used);
         rupx_read_varint(&r, &n);
         if (n > (1u << 20) || !(w->pq_pk = malloc(n ? (size_t)n * 32 : 1))) { err = RUPX_ERR_IO; goto done; }
         for (i = 0; i < n; i++) {
             if (rupx_read_raw(&r, w->pq_pk[i], 32)) break;
             w->n_pq++;
         }
-        if (!r.err && w->pq_next > w->n_pq) { err = RUPX_ERR_IO; goto done; } /* corrupt */
+        if (!r.err && (w->pq_used > w->pq_next || w->pq_next > w->n_pq)) { err = RUPX_ERR_IO; goto done; } /* corrupt */
     }
     err = r.err ? RUPX_ERR_IO : RUPX_OK;
 done:

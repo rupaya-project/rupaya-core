@@ -8,6 +8,7 @@ DIR="${1:?release dir}"
 ALLOWED="$(cd "$(dirname "${2:-$(dirname "$0")/allowed_signers}")" && pwd)/$(basename "${2:-allowed_signers}")"
 MIN="${3:-3}"
 RUPX_SIGN="${RUPX_SIGN:-rupx-sign}"
+command -v "$RUPX_SIGN" >/dev/null || { echo "FAIL: rupx-sign not found; build it from contrib/release (see docs)"; exit 1; }
 cd "$DIR"
 [ -f SHA256SUMS ] || { echo "FAIL: no SHA256SUMS"; exit 1; }
 while read -r hash file; do
@@ -15,7 +16,7 @@ while read -r hash file; do
   [ "$(shasum -a 256 "$file" | cut -d' ' -f1)" = "$hash" ] || { echo "FAIL: $file does not match SHA256SUMS"; exit 1; }
 done < SHA256SUMS
 extra=$(find . -type f ! -name SHA256SUMS ! -path './sigs/*' | sed 's|^\./||' | while read -r f; do
-  grep -q "  $f\$" SHA256SUMS || echo "$f"; done)
+  cut -c67- SHA256SUMS | grep -Fqx -- "$f" || echo "$f"; done) # exact name after "<64 hex>  ", not a regex
 [ -z "$extra" ] || { echo "FAIL: files not in SHA256SUMS: $extra"; exit 1; }
 good=0; seen_keys=""
 for sig in sigs/*.sig; do

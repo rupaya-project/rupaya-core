@@ -32,7 +32,7 @@ RUPX_TEST(test_round_trip_and_tamper) {
     RUPX_CHECK(r.n_coins == 1 && r.coins[0].amount == 123456789 && r.coins[0].index == 3);
     RUPX_CHECK(r.n_hist == 1 && r.hist[0].delta == -5000 && r.hist[0].raw_len == 4 && memcmp(r.hist[0].raw, "abcd", 4) == 0);
     /* No savings: saved in the old format, loads with none. */
-    RUPX_CHECK(r.pq_next == 0 && r.n_pq == 0 && r.pq_pk == NULL);
+    RUPX_CHECK(r.pq_next == 0 && r.pq_used == 0 && r.n_pq == 0 && r.pq_pk == NULL);
     rupx_wallet_free(&r);
 
     RUPX_CHECK_EQ_INT(rupx_wallet_load(&r, path, "wrong"), RUPX_ERR_BAD_PASSPHRASE);
@@ -62,12 +62,14 @@ RUPX_TEST(test_walletdb_savings_roundtrip) {
     RUPX_CHECK_EQ_INT(rupx_wallet_init(&w, RUPX_NET_REGTEST, ent, 0), RUPX_OK);
     RUPX_CHECK_EQ_INT(rupx_wallet_pq_extend(&w, 3), RUPX_OK);
     w.pq_next = 2;
+    w.pq_used = 1;
     c = rupx_wallet_add_coin(&w);
     c->kind = RUPX_COIN_PQ; c->amount = 5000; c->tweak[0] = 1;
     memcpy(c->x, w.pq_pk[1], 32);
     RUPX_CHECK_EQ_INT(rupx_wallet_save(&w, path, "pw"), RUPX_OK);
     RUPX_CHECK_EQ_INT(rupx_wallet_load(&r, path, "pw"), RUPX_OK);
     RUPX_CHECK_EQ_INT(r.pq_next, 2);
+    RUPX_CHECK_EQ_INT(r.pq_used, 1);
     RUPX_CHECK_EQ_INT(r.n_pq, 3);
     RUPX_CHECK(rupx_wallet_pq_find(&r, w.pq_pk[2], &i) && i == 2);
     RUPX_CHECK_EQ_INT(r.coins[0].kind, RUPX_COIN_PQ);
@@ -76,6 +78,15 @@ RUPX_TEST(test_walletdb_savings_roundtrip) {
         RUPX_CHECK_EQ_INT(rupx_wallet_balance(&r, 1000, RUPX_POCKET_SAVINGS, &sp, &pe), 5000);
         RUPX_CHECK_EQ_INT(rupx_wallet_balance(&r, 1000, RUPX_POCKET_SPENDING, &sp, &pe), 0);
     }
+    /* Gap limit: pq_next inside pq_used + 20, else the lowest unpaid key pq_used. */
+    RUPX_CHECK_EQ_INT(rupx_wallet_pq_issue_index(&r), 2);
+    r.pq_next = 1 + RUPX_PQ_GAP;
+    RUPX_CHECK_EQ_INT(rupx_wallet_pq_issue_index(&r), 1);
+    rupx_wallet_free(&r);
+    /* Corrupt: more keys paid than handed out. */
+    w.pq_used = 3;
+    RUPX_CHECK_EQ_INT(rupx_wallet_save(&w, path, "pw"), RUPX_OK);
+    RUPX_CHECK(rupx_wallet_load(&r, path, "pw") != RUPX_OK);
     rupx_wallet_free(&w);
     rupx_wallet_free(&r);
 }

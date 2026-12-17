@@ -188,9 +188,19 @@ int rupx_cli_wallet(rupx_net net, const char *path, int argc, char **argv) {
         return 0;
     }
 
-    if (strcmp(cmd, "savingsaddress") == 0) { /* needs no chain: the next unused savings key */
+    if ((err = rupx_wallet_sync(&w, rupx_cli_call, &tip))) {
+        rupx_wallet_free(&w);
+        return fail(err);
+    }
+    rupx_inherit_warn(&w, tip, stderr);
+    if (strcmp(cmd, "savingsaddress") == 0) { /* after the sync: the gap limit needs the highest paid key */
         char addr[RUPX_ADDRESS_MAX], hex[65];
         uint32_t i0 = w.pq_next;
+        if (i0 != rupx_wallet_pq_issue_index(&w)) {
+            memzero(pass, sizeof pass);
+            rupx_wallet_free(&w);
+            return fail_msg(RUPX_ERR_RANGE, "20 savings addresses are waiting for their first payment; use one of them or wait until one is paid");
+        }
         if ((err = rupx_wallet_pq_extend(&w, i0 + 1))) { rupx_wallet_free(&w); return fail(err); } /* cache covers pq_next */
         rupx_pqaddr_encode(net, w.pq_pk[i0], addr, sizeof addr);
         rupx_tohex(w.pq_pk[i0], 32, hex);
@@ -201,12 +211,6 @@ int rupx_cli_wallet(rupx_net net, const char *path, int argc, char **argv) {
         rupx_wallet_free(&w);
         return err ? fail(err) : 0;
     }
-
-    if ((err = rupx_wallet_sync(&w, rupx_cli_call, &tip))) {
-        rupx_wallet_free(&w);
-        return fail(err);
-    }
-    rupx_inherit_warn(&w, tip, stderr);
     if (strcmp(cmd, "sync") == 0 || strcmp(cmd, "balance") == 0 || strcmp(cmd, "savings") == 0) {
         int sv = strcmp(cmd, "savings") == 0;
         uint64_t spendable, pending, total = rupx_wallet_balance(&w, tip, sv, &spendable, &pending);
@@ -220,7 +224,7 @@ int rupx_cli_wallet(rupx_net net, const char *path, int argc, char **argv) {
         size_t raw_len;
         uint8_t txid[32];
         uint64_t fee, rate = argc > 2 ? strtoull(argv[2], NULL, 10) : RUPX_DEFAULT_FEERATE, spendable, pending, nin = 0;
-        uint32_t i0 = w.pq_next;
+        uint32_t i0 = rupx_wallet_pq_issue_index(&w); /* at the gap limit, an unpaid key again: never blocked */
         char txhex[65];
         if (argc < 2) { rupx_wallet_free(&w); return fail(RUPX_ERR_AMOUNT_RANGE); }
         if (strcmp(argv[1], "all") == 0) { /* what one send carries: the largest RUPX_MAX_SEND_INPUTS coins minus the fee */
@@ -262,7 +266,7 @@ int rupx_cli_wallet(rupx_net net, const char *path, int argc, char **argv) {
             rupx_wallet_free(&w);
             return fail(err);
         }
-        w.pq_next = i0 + 1; /* the key is paid now; the scanner would advance it anyway */
+        if (i0 == w.pq_next) w.pq_next = i0 + 1; /* the key is paid now; the scanner sets pq_used when it confirms */
         if (!rupx_cli_broadcast(raw, raw_len)) { rupx_wallet_free(&w); return 1; } /* nothing saved: coins stay free */
         rupx_pay_seen(rupx_wallet_find_hist(&w, txid));
         rupx_tohex(txid, 32, txhex);

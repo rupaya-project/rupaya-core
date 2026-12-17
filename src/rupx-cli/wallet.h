@@ -59,7 +59,8 @@ typedef struct {
     size_t n_hist, cap_hist;
     rupx_warr *arr;
     size_t n_arr, cap_arr;
-    uint32_t pq_next;      /* next unused savings key index */
+    uint32_t pq_next;      /* next savings key index never handed out */
+    uint32_t pq_used;      /* highest paid savings index + 1 (0: none); pq_used <= pq_next <= n_pq */
     uint8_t (*pq_pk)[32];  /* derived savings public keys 0 .. n_pq-1 (keygen is slow, so cached) */
     uint32_t n_pq;
 } rupx_wallet;
@@ -83,6 +84,10 @@ rupx_warr *rupx_wallet_find_arr(rupx_wallet *w, const uint8_t id[32]);
 
 /* Derive and cache savings keys until n_pq >= n. */
 int rupx_wallet_pq_extend(rupx_wallet *w, uint32_t n);
+/* §9.5 look-ahead, and the gap limit: never hand out a savings key >= pq_used + RUPX_PQ_GAP. */
+#define RUPX_PQ_GAP 20u
+/* The savings key to hand out next: pq_next inside the gap limit, else pq_used (issued, unpaid). */
+uint32_t rupx_wallet_pq_issue_index(const rupx_wallet *w);
 /* 1 and *i set if pk is one of our cached savings keys. */
 int rupx_wallet_pq_find(const rupx_wallet *w, const uint8_t pk[32], uint32_t *i);
 

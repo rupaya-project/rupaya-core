@@ -70,6 +70,20 @@ rupx-cli -testnet wallet balance             # rewards are spendable after 180 b
 rupx-cli -testnet wallet address             # your trupx1… address, for others to pay you
 ```
 
+Savings are a second pocket, protected by post-quantum keys from the same 24 words. Savings
+spends are about 8 KB per input, so fees are higher, and they cannot go offline or to a
+silent-payment address.
+
+```bash
+rupx-cli -testnet wallet tosavings 10        # move 10 RUPX (or `all`) from spending to savings
+rupx-cli -testnet wallet savings             # the savings balance
+rupx-cli -testnet wallet savingsaddress      # a savings address (trupx1…) for others to pay into
+rupx-cli -testnet send <address> 5 --from savings   # pay from savings to a key or savings address
+```
+
+A wallet gives out at most 20 savings addresses that have not been paid yet, so a restore from
+the words finds them all.
+
 `0` uses every core; `--fast` uses RandomX fast mode (about 2 GiB of memory). While the testnet
 is small, a laptop finds a block in about a minute. As more people mine, difficulty rises to keep
 blocks two minutes apart. To merge-mine with Monero, see [mining.md](mining.md); `createauxblock`

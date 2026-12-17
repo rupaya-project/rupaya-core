@@ -113,7 +113,11 @@ contrib/release/verify-sigs.sh <release dir>                         # ≥ 3 ind
 python3 -I tests/vectors/py/validate_tx.py tests/vectors             # spec-only second implementation
 ```
 
+Build the `rupx-sign` that `verify-sigs.sh` uses from source you trust, not from the release you
+are checking: `cmake --build build --target rupx-sign`, then put `build/contrib/release` on `PATH`
+or set `RUPX_SIGN=build/contrib/release/rupx-sign`.
+
 Expected: hashes match those published by other signers; `OK: ... 3 independent signers`;
-`195/195 vectors agree`. Releases, SPEC.md and chain bundles (`rupx-cli exportchain`) are
+`207/207 vectors agree`. Releases, SPEC.md and chain bundles (`rupx-cli exportchain`) are
 published as torrents and IPFS CIDs (`contrib/distribution/publish.sh`) and on onion mirrors
 (`contrib/distribution/onion-mirror.md`).

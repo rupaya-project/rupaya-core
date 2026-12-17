@@ -68,7 +68,7 @@ int rupx_coin_deserialize(const uint8_t *in, size_t len, rupx_coin *c) {
     rupx_reader_init(&r, in, len);
     rupx_read_varint(&r, &c->amount);
     rupx_read_u8(&r, &c->type);
-    c->payload_len = 32; /* only PAY_KEY / PAY_SCRIPT coins are ever stored */
+    c->payload_len = 32; /* PAY_KEY, PAY_SCRIPT and PAY_PQ coins all have 32-byte payloads */
     rupx_read_raw(&r, c->payload, 32);
     rupx_read_varint(&r, &h);
     rupx_read_u8(&r, &cb);

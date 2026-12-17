@@ -715,8 +715,8 @@ a fresh, unlinkable `PAY_KEY` output.
 ### §9.2 Eligible inputs and the input hash
 
 - A transaction is **eligible** if at least one input spends a `PAY_KEY` output. Each such input
-  contributes `P_i = lift_x(payload)` (the BIP340 point with even y). `PAY_SCRIPT` inputs
-  contribute nothing.
+  contributes `P_i = lift_x(payload)` (the BIP340 point with even y). `PAY_SCRIPT` and `PAY_PQ`
+  inputs contribute no key, but their outpoints still count toward `outpoint_L`.
 - `A = Σ P_i`. If `A` is the point at infinity the transaction is not eligible.
 - `outpoint_L` = the lexicographically smallest `prev_txid || u32 LE prev_index` over **all** the
   transaction's inputs.
@@ -752,5 +752,7 @@ other keys, so the 24 words back them up too. Key `i` (u32, from 0):
 
 Each receive into savings uses the next unused `i` and pays a version 3 address (§7.4). A
 restoring wallet derives keys in order and stops after 20 consecutive keys with no payment.
+A wallet never gives out a key more than 20 past its highest paid key, so a restore finds every
+key it used; at the limit it reuses an unpaid key.
 
 Vectors: `tests/vectors/pq_keys.hex` (name | seed[64] u32 LE i | pk[32] sk[64])

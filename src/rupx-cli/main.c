@@ -88,7 +88,10 @@ int main(int argc, char **argv) {
         }
     }
     if (i >= argc) {
-        fprintf(stderr, "usage: rupx-cli [-regtest|-testnet] [-datadir=DIR] [-rpc=SOCKET] <method> [args...]\n");
+        fprintf(stderr, "usage: rupx-cli [-regtest|-testnet] [-datadir=DIR] [-rpc=SOCKET] <method> [args...]\n"
+                        "  wallet: create|restore|address|keyaddress|mineaddress|sync|balance|history|coins\n"
+                        "          |savings|savingsaddress|tosavings <amount|all> [fee_rate]\n"
+                        "  send <address> <amount RUPX> [fee_rate] [--from savings] [--offline [--export=...]]\n");
         return 2;
     }
     if (!rpc_path[0]) {

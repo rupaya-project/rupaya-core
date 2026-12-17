@@ -126,14 +126,15 @@ int rupx_wallet_scan_block(rupx_wallet *w, const uint8_t *block, size_t len, uin
                 /* §9.5 look-ahead, derived lazily (keygen is slow): a wallet with no savings never pays for it.
                  * shortcut: an output paying index k+20 seen before one paying k in the same block is missed
                  * until a rescan; upgrade if that ordering ever matters. */
-                if (rupx_wallet_pq_extend(w, w->pq_next + 20)) return RUPX_ERR_IO;
+                if (rupx_wallet_pq_extend(w, w->pq_used + RUPX_PQ_GAP > w->pq_next ? w->pq_used + RUPX_PQ_GAP : w->pq_next))
+                    return RUPX_ERR_IO; /* 20 past the highest paid key, and every key handed out */
                 if (!rupx_wallet_pq_find(w, o->payload, &pqi)) continue;
                 nc = add_coin(w, txid, (uint32_t)j, o, RUPX_COIN_PQ, NULL, height, tx->is_coinbase);
                 if (!nc) return RUPX_ERR_IO;
                 nc->tweak[0] = (uint8_t)pqi; nc->tweak[1] = (uint8_t)(pqi >> 8);
                 nc->tweak[2] = (uint8_t)(pqi >> 16); nc->tweak[3] = (uint8_t)(pqi >> 24);
-                if (pqi >= w->pq_next) w->pq_next = pqi + 1;
-                if (rupx_wallet_pq_extend(w, w->pq_next + 20)) return RUPX_ERR_IO; /* §9.5 gap of 20 */
+                if (pqi >= w->pq_used) w->pq_used = pqi + 1; /* never lowered, not even by a reorg */
+                if (w->pq_used > w->pq_next) w->pq_next = w->pq_used;
                 received += o->amount;
             }
         }

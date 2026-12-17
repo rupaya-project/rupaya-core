@@ -55,6 +55,16 @@ grep -q "bin/rupx-cli does not match" "$WORK/out" || fail "tampering not named: 
 printf 'rupx-cli binary' > "$WORK/rel/bin/rupx-cli"; printf 'x' > "$WORK/rel/bin/extra"
 verify >"$WORK/out" && fail "an unlisted file must fail"
 grep -q "not in SHA256SUMS: bin/extra" "$WORK/out" || fail "extra file not named"
+# File names are matched exactly, not as patterns: an unlisted a.b must fail when SHA256SUMS lists axb.
+release; printf 'x' > "$WORK/rel/axb"
+for n in alice bob carol; do "$ATTEST" "$WORK/rel" "$WORK/$n" "$n" >/dev/null; done
+printf 'y' > "$WORK/rel/a.b"
+verify >"$WORK/out" && fail "an unlisted a.b must fail when axb is listed"
+grep -q "not in SHA256SUMS: a.b" "$WORK/out" || fail "a.b not named: $(cat "$WORK/out")"
+# A missing rupx-sign is reported as such, not as bad signatures.
+rm "$WORK/rel/a.b"
+RUPX_SIGN="$WORK/no-such-rupx-sign" verify >"$WORK/out" && fail "verify without rupx-sign must fail"
+grep -q "rupx-sign not found" "$WORK/out" || fail "missing rupx-sign not named: $(cat "$WORK/out")"
 # The same key listed twice, once in upper case, signed once: still one signer.
 release
 "$ATTEST" "$WORK/rel" "$WORK/alice" alice >/dev/null
