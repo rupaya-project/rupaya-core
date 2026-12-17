@@ -203,8 +203,10 @@ fun Field(value: String, onChange: (String) -> Unit, label: String, secret: Bool
         textStyle = if (mono) Type.mono.copy(color = p.ink) else Type.body.copy(color = p.ink),
         visualTransformation = if (secret && !shown) PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None,
         keyboardOptions = KeyboardOptions(
-            keyboardType = if (secret) KeyboardType.Password else KeyboardType.Ascii,
+            // Secrets and the 24 words use the password keyboard, and "nm" asks it not to learn them.
+            keyboardType = if (secret || mono) KeyboardType.Password else KeyboardType.Ascii,
             capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false,
+            platformImeOptions = if (secret || mono) androidx.compose.ui.text.input.PlatformImeOptions("nm") else null,
             imeAction = if (last) ImeAction.Done else ImeAction.Next,
         ),
         keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { onDone() }),
@@ -295,7 +297,7 @@ fun BackupScreen(m: AppModel) {
         Row(
             Modifier.fillMaxWidth().clip(RoundedCornerShape(4.dp)).background(p.danger.copy(alpha = 0.14f))
                 .border(1.dp, p.danger.copy(alpha = 0.6f), RoundedCornerShape(4.dp)).padding(14.dp),
-        ) { Text(stringResource(R.string.backup_warning), style = Type.small, color = p.ink) }
+        ) { Text(stringResource(R.string.backup_warning), style = Type.body, color = p.ink) }
         Spacer(Modifier.height(20.dp))
         Ltr {
             Column(
@@ -370,7 +372,7 @@ fun RestoreWordsScreen(m: AppModel) {
             modifier = Modifier.padding(top = 6.dp))
         ErrorLine(m.error)
         Spacer(Modifier.height(20.dp))
-        Primary(stringResource(R.string.continue_), enabled = n > 0) { m.restoreWords(text) }
+        Primary(stringResource(R.string.continue_), enabled = n == 24) { m.restoreWords(text) }
     }
 }
 
@@ -388,7 +390,7 @@ fun UnlockScreen(m: AppModel) {
         Field(a, { a = it }, stringResource(R.string.pass_label), secret = true, last = true, onDone = submit)
         ErrorLine(m.error)
         Spacer(Modifier.height(24.dp))
-        Primary(stringResource(R.string.unlock), busy = m.busy, onClick = submit)
+        Primary(stringResource(R.string.unlock), enabled = a.isNotEmpty(), busy = m.busy, onClick = submit)
         Spacer(Modifier.height(12.dp))
         TextButton(onClick = { m.go(Screen.RestoreWords) }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
             Text(stringResource(R.string.forgot_pass), style = Type.body, color = pal().accent, textAlign = TextAlign.Center)
@@ -485,7 +487,7 @@ fun HomeScreen(m: AppModel) {
             Text(stringResource(R.string.send_soon), style = Type.small, color = p.mute,
                 modifier = Modifier.fillMaxWidth().padding(top = 10.dp), textAlign = TextAlign.Center)
             Spacer(Modifier.height(28.dp))
-            Divider(p.rule, Modifier.fillMaxWidth().height(14.dp))
+            Canvas(Modifier.fillMaxWidth().height(1.dp)) { drawRect(p.rule) }
             Spacer(Modifier.height(16.dp))
             Text(stringResource(R.string.recent).uppercase(), style = Type.label, color = p.mute)
             Spacer(Modifier.height(8.dp))

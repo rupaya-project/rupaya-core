@@ -112,14 +112,3 @@ fun CopyIcon(color: Color, modifier: Modifier = Modifier) {
     }
 }
 
-/** A thin brass rule with a small star in the middle: the engraved divider. */
-@Composable
-fun Divider(color: Color, modifier: Modifier = Modifier) {
-    Canvas(modifier) {
-        val y = size.height / 2
-        val r = 5.dp.toPx()
-        drawLine(color, Offset(0f, y), Offset(size.width / 2 - r * 2, y), 1.dp.toPx())
-        drawLine(color, Offset(size.width / 2 + r * 2, y), Offset(size.width, y), 1.dp.toPx())
-        khatam(Offset(size.width / 2, y), r, color, 1.dp.toPx())
-    }
-}

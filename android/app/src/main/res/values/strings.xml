@@ -35,7 +35,7 @@
     <!-- Backup screen title. -->
     <string name="backup_title">Write these 24 words on paper</string>
     <!-- Backup warning, money-critical: needs a second native speaker\'s check. -->
-    <string name="backup_warning">Anyone with these words can take your money. Never photograph them or type them anywhere else.</string>
+    <string name="backup_warning">Anyone with these words can take your money. Never photograph them or type them anywhere else. Nobody, not even Rupaya, can recover them.</string>
     <string name="backup_done">I wrote them down</string>
 
     <!-- Quiz screen title. -->
