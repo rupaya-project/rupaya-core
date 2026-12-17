@@ -59,4 +59,4 @@ Each empty page says so on the page. Nothing is faked.
 Every link is relative, so `dist/` works from any folder, a USB stick, an onion service or an
 IPFS gateway path. The output is the same bytes for the same commit (dates come from git, or
 `SOURCE_DATE_EPOCH`), so two mirrors can compare their copies by hash. `tools/package.py` makes a
-tarball and its `SHA256SUMS`.
+tarball and its `SHA256SUMS`. It refuses a site built from uncommitted files (pass `--allow-dirty` for a test copy), so a mirror only ever carries text that some commit contains.

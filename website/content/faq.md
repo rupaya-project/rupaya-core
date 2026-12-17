@@ -36,4 +36,4 @@ Every wallet has a second pocket protected by post-quantum signatures (SLH-DSA),
 
 ## How can I help?
 
-Run a node on the testnet when it starts, volunteer a seed node, try to break things and report what you find, mirror the site and releases, or help translate. See [Testnet](testnet.html) and [Mirrors](mirrors.html).
+Run a node on the testnet when it starts, volunteer a seed node, try to break things and report what you find, mirror the site and releases, or help translate. See [Testnet](testnet.html) and [Mirrors](mirrors.html). There is no public contact address yet; it will be listed on the [Security](security.html) page, and announced in the updates, before the testnet starts.

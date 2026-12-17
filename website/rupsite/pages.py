@@ -190,7 +190,7 @@ def roadmap(ctx):
 <p>Mainnet starts only when all of these are done. None can be skipped by a decision: the constitution requires a public testnet of at least three months and an independent audit before real money is at stake.</p>
 {ledger(ctx, p)}</section>
 <h2>Every phase</h2>
-<p>Open phases are expanded. Click a finished phase to see its tasks.</p>
+<p>These are the developers' own task titles, shown as they are. Open phases are expanded. Click a finished phase to see its tasks.</p>
 {''.join(phases)}
 </div>"""
     return [p]
@@ -277,7 +277,7 @@ rupx-cli -testnet getinfo              # height, tip, peers
 rupx-cli -testnet wallet create        # write the 24 words down
 rupx-cli -testnet wallet mineaddress   # the key mining rewards pay to
 rupx-cli -testnet generate 10 &lt;mining key&gt; 0 --fast</code></pre>
-<p>Build from source as in the {link(ctx, p, 'download.html#build', 'download page')} until signed releases exist.</p>
+<p>The source code is not public yet. It is published at least 30 days before mainnet (T134), and these steps work from then on. Then build from source as in the {link(ctx, p, 'download.html#build', 'download page')} until signed releases exist.</p>
 <h2>Seed nodes</h2>
 {seed_html}
 <h2>What to report</h2>
@@ -308,7 +308,7 @@ def download(ctx):
     else:
         task = ctx["task"]("T134")
         main = empty(f"No release yet · {task['id']}",
-                     "<p>There are no binaries to download yet. Reproducible, signed binaries will be published here and on the mirrors at least 30 days before mainnet, together with the genesis time. Until then, build from source.</p>")
+                     "<p>There are no binaries to download yet. Reproducible, signed binaries will be published here and on the mirrors at least 30 days before mainnet, together with the genesis time. Until then, build from source once it is public: the source code is not public yet. It is published at least 30 days before mainnet (T134), and these steps work from then on.</p>")
     p.body = head("Download", "Get Rupaya, and check it",
                   "There is nothing to install yet. Releases will be built so anyone can rebuild them and get the same bytes, and signed by several developers. Until the first one, follow the updates or the Atom feed.") + f"""
 <div class="wrap body">
@@ -468,7 +468,7 @@ def learn(ctx):
     items = "".join(f'<div class="card"><h3><a href="{p.rel("library/" + d["slug"] + ".html")}">{e(d["title"])}</a></h3><p>{e(d["blurb"])}</p>'
                     f'<p class="source"><code>{e(d["src"])}</code></p></div>' for d in docs)
     p.body = head("Learn", "Read the rules yourself",
-                  "Nothing about Rupaya is secret. These are the project's own documents, copied here unchanged when the site was built.") + f"""
+                  "Nothing about Rupaya is secret. These are the project's own documents, rendered here from the repository when the site was built. The wording is theirs; the site adds only a table of contents.") + f"""
 <div class="wrap body">
 <div class="grid2">{items}</div>
 <h2>In short: the Islamic principles</h2>

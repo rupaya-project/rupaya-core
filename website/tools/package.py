@@ -42,5 +42,8 @@ if __name__ == "__main__":
     dist = SITE / "dist"
     if not (dist / "status.json").exists():
         sys.exit("build the site first: python3 build.py")
+    if json.loads((dist / "status.json").read_text()).get("dirty") and "--allow-dirty" not in sys.argv[1:]:
+        sys.exit("refusing to package: the site was built from uncommitted files. Commit them, rebuild, "
+                 "or pass --allow-dirty for a test copy")
     tgz, digest = pack(dist, SITE / "release")
     print(f"{digest}  {tgz}")

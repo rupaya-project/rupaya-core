@@ -4,7 +4,7 @@
   "contact": null,
   "fuzzing": {
     "goal": 1000000000,
-    "source": "From the T126 campaign table, `build-fuzz/campaign-table.md`, 2026-12-12. `docs/fuzzing.md` with the full write-up is not published yet.",
+    "source": "From the developers' T126 campaign record, 2026-12-12. A full write-up with the commands and corpora will be published with the code.",
     "runs": [
       {"harness": "fuzz_script", "inputs": 1000000000, "crashes": 0},
       {"harness": "fuzz_tx", "inputs": 1000000000, "crashes": 0},
