@@ -146,12 +146,16 @@ def updates(ctx):
                     f'Dated, plain reports on what changed. Follow them in any feed reader with the <a href="{idx.rel("feed.xml")}">Atom feed</a>.') + \
         f'<div class="wrap narrow body">{body}</div>'
     pages = [idx]
-    for post in ctx["posts"]:
+    posts = ctx["posts"]  # newest first
+    for n, post in enumerate(posts):
         pg = Page(f"updates/{post['slug']}.html", post["title"], "", nav="updates", desc=post["summary"])
         pg.body = (f'<header class="page-head"><div class="wrap narrow"><div class="meta"><time datetime="{post["date"]}">{e(post["date_long"])}</time></div>'
                    f'<h1>{e(post["title"])}</h1><p class="lede">{md.inline(post["summary"])}</p></div></header>'
                    f'<div class="wrap narrow body post-body">{md.render(post["body"], link=ctx["link_for"](pg), heading_offset=1)}'
-                   f'<hr><p><a href="{pg.rel("updates/index.html")}">All updates</a></p></div>')
+                   f'<hr><p class="post-nav">'
+                   + (f'<a href="{e(posts[n + 1]["slug"])}.html">Older: {e(posts[n + 1]["title"])}</a>' if n + 1 < len(posts) else "")
+                   + (f'<a href="{e(posts[n - 1]["slug"])}.html">Newer: {e(posts[n - 1]["title"])}</a>' if n > 0 else "")
+                   + f'<a href="index.html">All updates</a><a href="{pg.rel("feed.xml")}">Atom feed</a></p></div>')
         pages.append(pg)
     return pages
 
@@ -268,7 +272,7 @@ def testnet(ctx):
 <h2>Parameters</h2>
 <div class="table-wrap" tabindex="0" role="region" aria-label="Table, scrolls sideways on small screens"><table><thead><tr><th></th><th>Testnet</th><th>Mainnet</th></tr></thead><tbody>{params}</tbody></table></div>
 <h2>Join</h2>
-<pre><code>rupxd -testnet                         # run a node (TCP port 17865)
+<pre tabindex="0" role="region" aria-label="Code, scrolls sideways on small screens"><code>rupxd -testnet                         # run a node (TCP port 17865)
 rupx-cli -testnet getinfo              # height, tip, peers
 rupx-cli -testnet wallet create        # write the 24 words down
 rupx-cli -testnet wallet mineaddress   # the key mining rewards pay to
@@ -315,7 +319,7 @@ def download(ctx):
 <li>Run nothing that fails. A file is trusted because of its signatures, not because of the site you found it on.</li></ol>
 <p>Release signatures use SLH-DSA, a hash-based signature designed to resist attacks by quantum computers. The code is written in-house and has not been audited yet (T133).</p>
 <h2 id="build">Build from source</h2>
-<pre><code>cmake --preset default
+<pre tabindex="0" role="region" aria-label="Code, scrolls sideways on small screens"><code>cmake --preset default
 cmake --build --preset default
 ctest --preset default</code></pre>
 <p>This builds <code>rupxd</code> (the node) and <code>rupx-cli</code> (the command-line wallet). The core builds as plain C99 with no heap, no I/O and no clock, so it also runs on microcontrollers.</p>
@@ -341,8 +345,9 @@ def security(ctx):
     fz = s["fuzzing"]
     t126 = ctx["task"]("T126")
     frows = "".join(
-        f'<tr><td><code>{e(r["harness"])}</code></td><td class="num">{r["inputs"]:,}</td><td class="num">{r["crashes"]}</td>'
-        f'<td>{"Crashed" if r["crashes"] else "Done" if r["inputs"] >= fz["goal"] else "Not run" if r["inputs"] == 0 else "Running"}</td></tr>'
+        f'<tr><td><code>{e(r["harness"])}</code></td>'
+        f'<td>{"Crashed" if r["crashes"] else "Done" if r["inputs"] >= fz["goal"] else "Not run" if r["inputs"] == 0 else "Running"}</td>'
+        f'<td class="num">{r["inputs"]:,}</td><td class="num">{r["crashes"]}</td></tr>'
         for r in fz["runs"])
     met = sum(r["inputs"] >= fz["goal"] and r["crashes"] == 0 for r in fz["runs"])
     att = s["attestations"]
@@ -364,7 +369,7 @@ def security(ctx):
 {a}
 <h2 id="fuzzing">Fuzzing</h2>
 <p>Every parser is fed random input until it has survived {fz['goal']:,} tries with no crash. {met} of {len(fz['runs'])} parsers have met that goal ({task_link(p, t126['id'])}).</p>
-<div class="table-wrap" tabindex="0" role="region" aria-label="Table, scrolls sideways on small screens"><table><thead><tr><th>Parser</th><th>Inputs run</th><th>Crashes</th><th>Status</th></tr></thead><tbody>{frows}</tbody></table></div>
+<div class="table-wrap" tabindex="0" role="region" aria-label="Table, scrolls sideways on small screens"><table><thead><tr><th>Parser</th><th>Status</th><th>Inputs run</th><th>Crashes</th></tr></thead><tbody>{frows}</tbody></table></div>
 <p class="source">{md.inline(fz['source'])}</p>
 <h2 id="reproducible">Reproducible builds</h2>
 <p>Releases are built with Guix so that anyone can rebuild them from the published code and get the same bytes. That is how you know a binary contains only the code you can read.</p>
@@ -482,10 +487,14 @@ def library_doc(ctx, d):
     toc = []
     body = md.render(d["text"], link=ctx["link_for"](p, d["src"]), toc=toc)
     links = "".join(f'<a class="l{lvl}" href="#{hid}">{md.inline(txt)}</a>' for lvl, hid, txt in toc if lvl in (2, 3))
+    top = '<p class="to-top"><a href="#main">Back to top</a></p>'
+    first, *rest = body.split("<h2 ")
+    body = first + "".join(top + "<h2 " + part for part in rest) + (top if rest else "")
     p.body = (f'<div class="wrap body doc"><nav class="toc" aria-label="Contents">{links}</nav>'
               f'<article><p class="source">Copied from <code>{e(d["src"])}</code> at commit {e(ctx["commit"])}'
               f'{" plus uncommitted edits to this file" if d.get("dirty") else ""}. '
-              f'Links to files that are not on this site are shown as plain text.</p>{body}</article></div>')
+              f'Links to files that are not on this site are shown as plain text.</p>'
+              f'{f"<details class=toc-m><summary>On this page</summary>{links}</details>" if links else ""}{body}</article></div>')
     return [p]
 
 
@@ -512,7 +521,7 @@ def brand(ctx):
     p.body = head("Brand", "The mark", "Anyone may use it to refer to Rupaya; using it implies no endorsement, because there is nobody to endorse.") + f"""
 <div class="wrap body">
 <div class="grid3 brand-marks">
-<div class="card">{art.mark(120)}<p><a href="{p.rel('brand/rupaya-mark.svg')}" download>rupaya-mark.svg</a> · on light</p></div>
+<div class="card light-card">{art.mark(120)}<p><a href="{p.rel('brand/rupaya-mark.svg')}" download>rupaya-mark.svg</a> · on light</p></div>
 <div class="card dark-card">{art.mark(120)}<p><a href="{p.rel('brand/rupaya-mark-light.svg')}" download>rupaya-mark-light.svg</a> · on dark</p></div>
 <div class="card">{art.mark(40)} {art.mark(24)} {art.mark(16)}<p>White on dark backgrounds, Rupaya indigo on light ones.</p></div>
 </div>
@@ -560,7 +569,8 @@ def home_translated(ctx, lang):
 def not_found(ctx):
     p = Page("404.html", "Not found", "", nav=None)
     p.body = head("404", "That page is not here", "It may have moved, or this mirror may be older than the link.") + \
-        '<div class="wrap body"><p>Every page of this site is linked from the menu above.</p></div>'
+        (f'<div class="wrap body"><p>Try <a href="index.html">the home page</a>, <a href="updates/index.html">the updates</a> or '
+         f'<a href="roadmap.html">the roadmap</a>. Every page is linked from the menu at the top or the footer at the bottom.</p></div>')
     return [p]
 
 

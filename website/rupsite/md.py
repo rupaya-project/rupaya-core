@@ -91,7 +91,7 @@ def render(text, link=None, heading_offset=0, toc=None):
                 body.append(lines[i])
                 i += 1
             cls = f' class="lang-{html.escape(lang)}"' if lang else ""
-            out.append(f"<pre><code{cls}>{html.escape(chr(10).join(body))}</code></pre>")
+            out.append(f"<pre tabindex=\"0\" role=\"region\" aria-label=\"Code, scrolls sideways on small screens\"><code{cls}>{html.escape(chr(10).join(body))}</code></pre>")
             i += 1
             continue
         m = re.match(r"^(#{1,6})\s+(.*?)\s*#*\s*$", line)
@@ -170,7 +170,7 @@ def _list(lines, i, out, link):
                 body.append(lines[i][ind:] if lines[i][:ind].isspace() else lines[i].lstrip())
                 i += 1
             cls = f' class="lang-{html.escape(lang)}"' if lang else ""
-            items[-1][2].append(f"<pre><code{cls}>{html.escape(chr(10).join(body))}</code></pre>")
+            items[-1][2].append(f"<pre tabindex=\"0\" role=\"region\" aria-label=\"Code, scrolls sideways on small screens\"><code{cls}>{html.escape(chr(10).join(body))}</code></pre>")
             i += 1
             continue
         if m and len(m.group(1)) < 2:

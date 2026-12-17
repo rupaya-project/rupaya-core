@@ -26,7 +26,7 @@ class Markdown(unittest.TestCase):
     def test_code_is_literal(self):
         self.assertEqual(inline("`**x** <y>`"), "<code>**x** &lt;y&gt;</code>")
         out = render("```bash\nrupxd -testnet <x>\n```")
-        self.assertIn('<pre><code class="lang-bash">rupxd -testnet &lt;x&gt;</code></pre>', out)
+        self.assertIn('<code class="lang-bash">rupxd -testnet &lt;x&gt;</code></pre>', out)
 
     def test_blocks(self):
         out = render("# T\n\n| a | b |\n|---|---|\n| 1 | `2` |\n\n- one\n  - sub\n- two\n\n1. x\n2. y\n\n> q\n\n---")
@@ -48,7 +48,7 @@ class Review1(unittest.TestCase):
     def test_fenced_code_inside_a_numbered_list(self):
         out = render("1. Start:\n\n   ```bash\n   rupxd -regtest\n   ```\n\n2. Mine.\n")
         self.assertEqual(out.count("<ol>"), 1)
-        self.assertIn('<pre><code class="lang-bash">rupxd -regtest</code></pre>', out)
+        self.assertIn('<code class="lang-bash">rupxd -regtest</code></pre>', out)
         self.assertNotIn("```", out)
 
     def test_escaped_pipe_stays_in_its_cell(self):

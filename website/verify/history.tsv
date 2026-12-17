@@ -167,3 +167,15 @@ ts	id	event	commit	hash	note	result
 2026-12-17T17:53:45Z	calc-parity	run	39a8ced	63286d210217a2a5	exit 0, 2 s	holds
 2026-12-17T17:53:47Z	block-parse	run	39a8ced	e23492ac1d770278	exit 0, 0.2 s	holds
 2026-12-17T17:53:48Z	md-escape	sync	39a8ced	8ed2d19e96a1b9e2	review round 3: markup and CSS only (hero task list, table regions, tap targets); checks rerun green	holds
+2026-12-17T17:59:43Z	supply-state	run	858efd7	c622c141502bca2b	exit 0, 0.1 s	holds
+2026-12-17T17:59:43Z	supply-step	run	858efd7	c622c141502bca2b	exit 0, 0.1 s	holds
+2026-12-17T17:59:43Z	height-pre	run	858efd7	c622c141502bca2b	exit 0, 0.1 s	holds
+2026-12-17T17:59:43Z	tasks-post	run	858efd7	c622c141502bca2b	exit 0, 0.1 s	holds
+2026-12-17T17:59:43Z	supply-cap	run	858efd7	c622c141502bca2b	exit 0, 0.3 s	holds
+2026-12-17T17:59:44Z	supply-end	run	858efd7	c622c141502bca2b	exit 0, 0.3 s	holds
+2026-12-17T17:59:44Z	md-escape	run	858efd7	16054e475e88a85a	exit 0, 0.1 s	holds
+2026-12-17T17:59:44Z	site-links	run	858efd7	b3dc409a044a3feb	exit 0, 4.4 s	holds
+2026-12-17T17:59:48Z	data-shape	run	858efd7	b3dc409a044a3feb	exit 0, 1.2 s	holds
+2026-12-17T17:59:50Z	calc-parity	run	858efd7	63286d210217a2a5	exit 0, 1.1 s	holds
+2026-12-17T17:59:51Z	block-parse	run	858efd7	e23492ac1d770278	exit 0, 0.1 s	holds
+2026-12-17T17:59:51Z	md-escape	sync	858efd7	16054e475e88a85a	review round 4: pre markup (tests updated), library toc and back-to-top, post nav, CSS; checks rerun green	holds
