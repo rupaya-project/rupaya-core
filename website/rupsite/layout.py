@@ -96,7 +96,7 @@ def render(page, site, ctx):
 <meta property="og:description" content="{e(page.desc or site['description'])}">
 <meta property="og:type" content="website">
 <meta name="theme-color" content="#0F0B24">
-<meta name="color-scheme" content="light dark">
+<meta name="color-scheme" content="dark light">
 <link rel="icon" href="{page.rel('favicon.svg')}" type="image/svg+xml">
 <link rel="stylesheet" href="{page.rel('style.css')}">
 <link rel="alternate" type="application/atom+xml" title="{e(site['name'])} updates" href="{page.rel('feed.xml')}">

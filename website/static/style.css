@@ -3,7 +3,6 @@
    Fonts are SIL OFL and served from this site, never a font CDN (static/fonts/). */
 
 @font-face { font-family: "Barlow"; src: url(fonts/barlow_regular.ttf) format("truetype"); font-weight: 400; font-display: swap; }
-@font-face { font-family: "Barlow"; src: url(fonts/barlow_medium.ttf) format("truetype"); font-weight: 500; font-display: swap; }
 @font-face { font-family: "Barlow"; src: url(fonts/barlow_semibold.ttf) format("truetype"); font-weight: 600 700; font-display: swap; }
 @font-face { font-family: "Barlow Semi Condensed"; src: url(fonts/barlow_sc_medium.ttf) format("truetype"); font-weight: 500; font-display: swap; }
 @font-face { font-family: "Barlow Semi Condensed"; src: url(fonts/barlow_sc_semibold.ttf) format("truetype"); font-weight: 600 700; font-display: swap; }
@@ -22,7 +21,7 @@
 }
 :root[data-theme="paper"] {
   --bg: #F5EEDF; --panel: #FFFAF0; --panel-2: #EDE3CF; --ink: #221A12; --mute: #6B5D4A;
-  --rule: #D9CBB0; --accent: #231861; --accent-ink: #231861; --on-accent: #FFFAF0; --brass: #8A6418;
+  --rule: #D9CBB0; --accent: #231861; --accent-ink: #231861; --on-accent: #FFFAF0; --brass: #6E4F12;
   --open: #9E2F2A; --open-bg: #F4DDD6; --done-bg: #DCEBE0; --good: #2F6B47; --logo: #231861;
   --tile-op: .06; color-scheme: light;
 }

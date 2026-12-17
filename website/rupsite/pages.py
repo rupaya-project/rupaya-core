@@ -73,7 +73,7 @@ def home(ctx):
     pill = "".join(
         f'<div class="card pillar"><div class="n">{n}</div><h3>{e(h)}</h3><p>{e(x)}</p></div>'
         for n, h, x in pillars)
-    transports = ["Internet (TCP)", "Tor and I2P", "Disguised HTTPS", "QR codes", "SMS", "USB stick or file", "Local Wi-Fi and Bluetooth mesh"]
+    transports = ["Internet (TCP)", "QR codes", "SMS", "USB stick or file", "Tor (tested on the live Tor network only on request)", "I2P and disguised HTTPS (tested against stand-in servers so far)", "Bluetooth (optional, not yet run on real hardware)"]
     tr = "".join(f"<li>{e(x)}</li>" for x in transports)
     latest = post_list(ctx, p, ctx["posts"][:3]) if ctx["posts"] else empty("No updates yet", "<p>The first update will appear here.</p>")
     f = site["features"]
@@ -120,8 +120,8 @@ def home(ctx):
 <section class="band"><div class="wrap grid2">
 <div><div class="kicker">Latest</div><h2>Updates</h2>{latest}
 <p><a href="{p.rel('updates/index.html')}">All updates</a></p></div>
-<div><div class="kicker">Resilience</div><h2>Works when the internet doesn't</h2>
-<p>A signed payment fits in one QR code or two text messages. It can travel by any of these and settle whenever one node gets online:</p>
+<div><div class="kicker">Resilience</div><h2>Built to work when the internet doesn't</h2>
+<p>A signed payment fits in one QR code or two text messages. The software is built to carry it by any of these and settle it whenever one node gets online. No network is live yet:</p>
 <ul>{tr}</ul>
 <p>Nodes find each other without DNS, so there is no domain name to seize. Not even this one.</p></div>
 </div></section>

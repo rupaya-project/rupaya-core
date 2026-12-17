@@ -277,8 +277,8 @@ def build(out, flags=None, repo=None, drafts=False, languages=None):
     shutil.copytree(HERE / "static" / "fonts", out / "fonts")
     (out / "tile.svg").write_text(art.tile_svg(), encoding="utf-8")
     (out / "favicon.svg").write_text(
-        art.mark(64).replace('<svg class="mark"', '<svg xmlns="http://www.w3.org/2000/svg" class="mark"', 1)
-        .replace("currentColor", "#231861") + "\n", encoding="utf-8")
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="#231861"/>'
+        + art.mark(44).replace('<svg class="mark"', '<svg x="10" y="12"', 1).replace("currentColor", "#FFFFFF") + "</svg>\n", encoding="utf-8")
     if f.get("brand"):
         for path, svg in pages.brand_files():
             (out / path).parent.mkdir(exist_ok=True)
