@@ -1,6 +1,16 @@
 #ifndef RUPX_CLI_MINE_H
 #define RUPX_CLI_MINE_H
 
+#include <stdio.h>
+
+/* Where command output (JSON lines) goes: stdout for rupx-cli, a memory stream for the mobile
+ * bridge (src/rupx-mobile). The passphrase, when set, is used instead of the environment/prompt. */
+extern FILE *rupx_out;
+extern const char *rupx_cli_passphrase;
+#define RUPX_OUT (rupx_out ? rupx_out : stdout)
+/* main.c: the whole command line, as rupx-cli runs it. Output goes to RUPX_OUT. */
+int rupx_cli_main(int argc, char **argv);
+
 char *rupx_cli_call(int argc, const char *const *argv);
 /* Mine n blocks via getblocktemplate / submitblock. Returns 0 on success. */
 int rupx_cli_generate(int n, const char *payout_hex);

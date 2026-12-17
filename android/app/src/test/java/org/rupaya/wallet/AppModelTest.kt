@@ -1,0 +1,178 @@
+package org.rupaya.wallet
+
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.File
+import java.nio.file.Files
+
+/** Screen logic against a fake bridge that answers like rupx-cli. */
+class AppModelTest {
+    private val words = (1..24).map { "w$it" }
+
+    inner class FakeBridge(private val dir: File) : Bridge {
+        var pass: String? = null
+        val payments = mutableListOf<String>()
+        val calls = mutableListOf<List<String>>()
+        override fun call(args: List<String>, passphrase: String?): String {
+            calls += args
+            val cmd = args.drop(2)
+            val file = File(dir, "regtest/wallet.dat")
+            return when {
+                cmd == listOf("getinfo") -> """{"result":{"height":5,"headers":5,"peers":1}}"""
+                cmd.take(2) == listOf("wallet", "create") -> {
+                    file.parentFile.mkdirs(); file.writeText("x"); pass = passphrase
+                    """{"words":"${words.joinToString(" ")}","birth_height":1}"""
+                }
+                cmd.take(2) == listOf("wallet", "restore") -> {
+                    if (file.exists()) """{"error":"ALREADY_KNOWN"}""" // rupx-cli never overwrites a wallet
+                    else if (cmd[2].split(" ").size != 24) """{"error":"BAD_MNEMONIC"}"""
+                    else { file.parentFile.mkdirs(); file.writeText("x"); pass = passphrase; """{"restored":true,"birth_height":0}""" }
+                }
+                passphrase != pass -> """{"error":"BAD_PASSPHRASE"}"""
+                cmd == listOf("wallet", "address") -> """{"address":"rupr1qexample"}"""
+                cmd == listOf("wallet", "balance") ->
+                    """{"height":5,"balance":"${payments.size * 12}.00000000","spendable":"0.00000000","pending_out":"0.00000000"}"""
+                cmd == listOf("wallet", "history") -> payments.joinToString("\n") {
+                    """{"txid":"$it","state":"CONFIRMED","confirmations":1,"direction":"in","amount":"12.00000000"}"""
+                }
+                else -> """{"error":"BAD_CONFIG"}"""
+            }
+        }
+        override fun startNode(args: List<String>) = true
+        override fun qr(text: String): QrMatrix? = null
+    }
+
+    class MemPrefs : Prefs {
+        override var backedUp = false
+        override var peer = ""
+        override var theme = "brass"
+    }
+
+    private fun setup(): Triple<AppModel, FakeBridge, MemPrefs> {
+        val dir = Files.createTempDirectory("rupx").toFile()
+        val b = FakeBridge(dir)
+        val prefs = MemPrefs()
+        return Triple(AppModel(Wallet(b, dir), prefs, Dispatchers.Unconfined), b, prefs)
+    }
+
+    @Test fun noAddressBeforeTheBackupPasses() = runBlocking {
+        val (m, _, prefs) = setup()
+        m.start()
+        assertEquals(Screen.Welcome, m.screen)
+        m.create("short", "short")
+        assertEquals("pass_short", m.error)
+        m.create("long enough", "different!")
+        assertEquals("pass_differ", m.error)
+        m.create("long enough", "long enough")
+        assertEquals(Screen.Backup, m.screen)
+        assertEquals(words, m.words)
+        m.go(Screen.Receive) // refused: the backup is not checked yet
+        m.go(Screen.Home)
+        assertEquals(Screen.Backup, m.screen)
+        m.wroteThemDown()
+        val quiz = (m.screen as Screen.Quiz).quiz
+        m.checkQuiz(quiz, listOf("w1", "w2", "w3").let { if (quiz.positions == listOf(0, 1, 2)) listOf("x", "y", "z") else it })
+        assertEquals("quiz_wrong", m.error)
+        assertFalse(prefs.backedUp)
+        m.checkQuiz(quiz, quiz.positions.map { words[it] })
+        assertEquals(Screen.Home, m.screen)
+        assertTrue(prefs.backedUp)
+        assertNull(m.words) // the words are gone from memory once checked
+        m.go(Screen.Receive)
+        assertEquals(Screen.Receive, m.screen)
+    }
+
+    @Test fun anUnfinishedBackupIsDiscardedOnRestart() = runBlocking {
+        val (m, b, prefs) = setup()
+        m.start()
+        m.create("long enough", "long enough") // then the app is killed before the quiz
+        val dir = File(b.calls.first()[1].removePrefix("-datadir=")).parentFile
+        val again = AppModel(Wallet(b, dir), prefs, Dispatchers.Unconfined)
+        again.start()
+        assertEquals(Screen.Welcome, again.screen)
+        assertEquals("unfinished_backup", again.notice)
+        assertFalse(again.wallet.exists())
+    }
+
+    @Test fun restoreThenUnlockAfterRestart() = runBlocking {
+        val (m, b, prefs) = setup()
+        m.start()
+        m.restoreWords("only three words")
+        assertEquals("need_24", m.error)
+        m.restoreWords(words.joinToString("  \n"))
+        val w = (m.screen as Screen.RestorePass).words
+        m.restore(w, "long enough", "long enough")
+        assertEquals(Screen.Home, m.screen)
+        assertTrue(prefs.backedUp)
+
+        val dir = File(b.calls.first()[1].removePrefix("-datadir=")).parentFile
+        val again = AppModel(Wallet(b, dir), prefs, Dispatchers.Unconfined)
+        again.start()
+        assertEquals(Screen.Unlock, again.screen)
+        again.go(Screen.Home) // locked: no passphrase yet
+        assertEquals(Screen.Unlock, again.screen)
+        again.unlock("wrong passphrase")
+        assertEquals("BAD_PASSPHRASE", again.error)
+        again.unlock("long enough")
+        assertEquals(Screen.Home, again.screen)
+        assertEquals("rupr1qexample", again.address)
+    }
+
+    @Test fun aNewPaymentIsCelebratedButNotTheOldOnes() = runBlocking {
+        val (m, b, _) = setup()
+        m.start()
+        b.payments += "aa"
+        m.restoreWords(words.joinToString(" "))
+        m.restore(words, "long enough", "long enough")
+        m.refresh()
+        assertNull(m.justReceived) // first load: already there, nothing to celebrate
+        assertEquals(1_200_000_000L, m.balance?.total)
+        b.payments += "bb"
+        m.refresh()
+        assertNotNull(m.justReceived)
+        assertEquals("bb", m.justReceived?.txid)
+        assertEquals(2_400_000_000L, m.balance?.total)
+        assertEquals(listOf("bb", "aa"), m.history.map { it.txid }) // newest first
+    }
+
+    @Test fun forgotPassphraseRestoresFromWordsAndKeepsTheOldFile() = runBlocking {
+        val (m, b, prefs) = setup()
+        m.start()
+        m.restoreWords(words.joinToString(" "))
+        m.restore(words, "first passphrase", "first passphrase")
+        val dir = File(b.calls.first()[1].removePrefix("-datadir=")).parentFile
+        val again = AppModel(Wallet(b, dir), prefs, Dispatchers.Unconfined)
+        again.start()
+        assertEquals(Screen.Unlock, again.screen)
+        again.go(Screen.RestoreWords)
+        again.back()
+        assertEquals(Screen.Unlock, again.screen) // back returns to Unlock, not Welcome
+        again.go(Screen.RestoreWords)
+        again.restoreWords(words.joinToString(" "))
+        again.restore(words, "new passphrase", "new passphrase")
+        assertNull(again.error)
+        assertEquals(Screen.Home, again.screen)
+        val kept = File(dir, "regtest").listFiles { f -> f.name.startsWith("wallet.dat.old-") }!!
+        assertEquals(1, kept.size) // the old file is set aside, never deleted
+        assertTrue(again.wallet.exists())
+    }
+
+    @Test fun aFailedRestorePutsTheOldWalletBack() = runBlocking {
+        val (m, b, prefs) = setup()
+        m.start()
+        m.restore(words, "first passphrase", "first passphrase")
+        val dir = File(b.calls.first()[1].removePrefix("-datadir=")).parentFile
+        val again = AppModel(Wallet(b, dir), prefs, Dispatchers.Unconfined)
+        again.start()
+        again.restore(words.take(23) + "bad bad", "new passphrase", "new passphrase")
+        assertEquals("BAD_MNEMONIC", again.error)
+        assertTrue(again.wallet.exists())
+        assertEquals(0, File(dir, "regtest").listFiles { f -> f.name.startsWith("wallet.dat.old-") }!!.size)
+    }
+}

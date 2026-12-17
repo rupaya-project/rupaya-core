@@ -1,0 +1,137 @@
+/* The mobile bridge (src/rupx-mobile): rupx-cli's commands in-process, the node on a thread.
+ * The 24 words restore the same wallet; a wrong passphrase opens nothing; a mined payment shows up. */
+#define _POSIX_C_SOURCE 200809L
+#define _DARWIN_C_SOURCE /* mkdtemp */
+#include "json.h"
+#include "rupx_mobile.h"
+#include "rupx_test.h"
+
+#include <stdlib.h>
+#include <time.h>
+#include <unistd.h>
+
+static char work[256], node_dir[300], rpc[320], dir_a[300], dir_b[300];
+
+static void nap(void) {
+    struct timespec ts = {0, 100000000};
+    nanosleep(&ts, NULL);
+}
+
+/* One command against wallet/node directory `dir`, talking to the test node. */
+static char *call(const char *dir, const char *pass, const char *a0, const char *a1, const char *a2) {
+    char d[320], r[340];
+    const char *v[6];
+    int n = 0;
+    snprintf(d, sizeof d, "-datadir=%s", dir);
+    snprintf(r, sizeof r, "-rpc=%s", rpc);
+    v[n++] = "-regtest";
+    v[n++] = d;
+    v[n++] = r;
+    v[n++] = a0;
+    if (a1) v[n++] = a1;
+    if (a2) v[n++] = a2;
+    return rupx_call(n, v, pass);
+}
+
+static char *field(const char *json, const char *key) { return json ? rupx_json_str(json, key, NULL) : NULL; }
+
+RUPX_TEST(test_words_restore_same_wallet_and_receive) {
+    const char *node_args[3];
+    char nd[320], *r, *words, *addr_a, *addr_b, *key;
+    int i, up = 0, code = -1;
+    snprintf(nd, sizeof nd, "-datadir=%s", node_dir);
+    node_args[0] = "-regtest";
+    node_args[1] = nd;
+    node_args[2] = "-nolisten";
+    RUPX_CHECK_EQ_INT(rupx_node_start(3, node_args), 0);
+    RUPX_CHECK_EQ_INT(rupx_node_start(3, node_args), -1); /* one node per process */
+    for (i = 0; i < 200 && !up; i++) {
+        r = call(node_dir, NULL, "getinfo", NULL, NULL);
+        up = r && strstr(r, "\"height\"") != NULL;
+        free(r);
+        if (!up) nap();
+    }
+    RUPX_CHECK(up);
+
+    r = call(dir_a, "pass one", "wallet", "create", NULL);
+    words = field(r, "words");
+    free(r);
+    RUPX_CHECK(words != NULL);
+    if (!words) return;
+    r = call(dir_a, "pass one", "wallet", "address", NULL);
+    addr_a = field(r, "address");
+    free(r);
+
+    /* Must not break: the words alone give back the same wallet, under any passphrase. */
+    r = call(dir_b, "pass two", "wallet", "restore", words);
+    RUPX_CHECK(r && strstr(r, "\"restored\":true"));
+    free(r);
+    r = call(dir_b, "pass two", "wallet", "address", NULL);
+    addr_b = field(r, "address");
+    free(r);
+    RUPX_CHECK(addr_a && addr_b && strcmp(addr_a, addr_b) == 0);
+
+    /* One wrong word is refused, not turned into some other wallet. */
+    {
+        char bad[600], dir_c[320];
+        char *sp = strchr(words, ' ');
+        snprintf(bad, sizeof bad, "zzzz%s", sp ? sp : "");
+        snprintf(dir_c, sizeof dir_c, "%s/c", work);
+        r = call(dir_c, "p", "wallet", "restore", bad);
+        RUPX_CHECK(r && strstr(r, "\"error\""));
+        free(r);
+        snprintf(dir_c, sizeof dir_c, "%s/c/wallet.dat", work);
+        RUPX_CHECK(access(dir_c, F_OK) != 0); /* no wallet was written */
+    }
+
+    /* A wrong passphrase opens nothing. */
+    r = call(dir_a, "not the passphrase", "wallet", "address", NULL);
+    RUPX_CHECK(r && strstr(r, "\"error\":\"BAD_PASSPHRASE\""));
+    free(r);
+
+    /* Mined coins reach the wallet through the bridge. */
+    r = call(dir_a, "pass one", "wallet", "mineaddress", NULL);
+    key = field(r, "mining_key");
+    free(r);
+    RUPX_CHECK(key != NULL);
+    if (key) {
+        r = call(node_dir, NULL, "generate", "2", key);
+        free(r);
+        r = call(dir_a, "pass one", "wallet", "balance", NULL);
+        RUPX_CHECK(r && strstr(r, "\"height\":2,") && !strstr(r, "\"balance\":\"0.00000000\""));
+        free(r);
+    }
+
+    /* A command that only fails on stderr still answers JSON. */
+    {
+        const char *v[3] = {"-regtest", "-rpc=/nonexistent/rpc.sock", "getinfo"};
+        r = rupx_call(3, v, NULL);
+        RUPX_CHECK(r && strstr(r, "{\"error\":\"FAILED\",\"exit\":1}"));
+        free(r);
+    }
+
+    r = call(node_dir, NULL, "stop", NULL, NULL);
+    free(r);
+    for (i = 0; i < 100 && rupx_node_running(&code); i++) nap();
+    RUPX_CHECK(!rupx_node_running(&code));
+    RUPX_CHECK_EQ_INT(code, 0);
+    free(words);
+    free(addr_a);
+    free(addr_b);
+    free(key);
+}
+
+int main(void) {
+    char cmd[400];
+    snprintf(work, sizeof work, "%s/xm.XXXXXX", getenv("TMPDIR") ? getenv("TMPDIR") : "/tmp");
+    if (!mkdtemp(work)) return 1;
+    unsetenv("RUPX_WALLET_PASSPHRASE");
+    snprintf(node_dir, sizeof node_dir, "%s/node", work);
+    snprintf(rpc, sizeof rpc, "%s/node/rpc.sock", work);
+    snprintf(dir_a, sizeof dir_a, "%s/a", work);
+    snprintf(dir_b, sizeof dir_b, "%s/b", work);
+    RUPX_RUN(test_words_restore_same_wallet_and_receive);
+    snprintf(cmd, sizeof cmd, "rm -rf '%s'", work);
+    if (system(cmd) != 0) fprintf(stderr, "could not remove %s\n", work);
+    return RUPX_TEST_RESULT();
+}

@@ -14,7 +14,7 @@
 | First sync | Cheap checks on every header, RandomX on a sample at once, full pass in the background | Usable in minutes on a weak phone; never claims more than it has checked |
 | Languages at launch | English, Urdu, Arabic, Bahasa, Turkish, Bengali, Hausa, Swahili | Broad reach from day one |
 | First-version features | Create/restore, receive, send, history with payment states, **offline payments** (show / scan a signed payment QR) | "Works when the network is down" is the core promise; the protocol already supports it |
-| Later | SMS sending, arrangements (joint, inheritance, escrow), merchant mode, iOS, desktop | Keep the first version small |
+| Later | SMS sending, arrangements (joint, inheritance, escrow), merchant mode, iOS, desktop; full support for capable Android and iOS phones, with an opt-in mining option (owner request 2026-12-17) | Keep the first version small |
 
 ## 1. Architecture
 

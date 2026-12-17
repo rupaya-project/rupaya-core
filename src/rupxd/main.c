@@ -39,7 +39,7 @@ static void on_signal(int sig) {
     interrupted = 1;
 }
 
-int main(int argc, char **argv) {
+int rupxd_main(int argc, char **argv) {
     static rupx_node node;
     static const char *const names[3] = {"mainnet", "testnet", "regtest"};
     rupx_net net = RUPX_NET_REGTEST;

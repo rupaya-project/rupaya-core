@@ -1,0 +1,102 @@
+package org.rupaya.wallet
+
+import org.json.JSONObject
+import java.io.File
+
+class WalletError(val code: String) : Exception(code)
+
+data class NodeInfo(val height: Int, val headers: Int, val peers: Int)
+data class Balance(val total: Long, val spendable: Long, val height: Int)
+data class Payment(val txid: String, val incoming: Boolean, val amount: Long, val state: String, val confirmations: Int)
+
+/** Where the node and its peers live. The app runs a node of its own; there is no server. */
+data class Network(val flag: String, val dirName: String, val defaultPeer: String) {
+    companion object {
+        // The emulator reaches the computer it runs on at 10.0.2.2; regtest's port is 27865.
+        val REGTEST = Network("-regtest", "regtest", "10.0.2.2:27865")
+        val TESTNET = Network("-testnet", "testnet", "")
+    }
+}
+
+/**
+ * The wallet commands the screens use, each one rupx-cli command through the bridge, with the
+ * same JSON. Calls block: run them off the main thread.
+ */
+class Wallet(private val bridge: Bridge, filesDir: File, val network: Network = Network.REGTEST) {
+    val dir = File(filesDir, network.dirName)
+    val file = File(dir, "wallet.dat")
+    private val base get() = listOf(network.flag, "-datadir=${dir.path}")
+
+    fun exists() = file.exists()
+
+    /**
+     * Light mode keeps headers only, but a light node has no blocks for the wallet to scan, so it
+     * cannot find incoming payments yet (needs a protocol addition). Until then the app's node is
+     * a full node; on regtest and testnet that is small.
+     */
+    fun startNode(peer: String, light: Boolean = false): Boolean {
+        dir.mkdirs()
+        val args = base + "-nolisten" + (if (peer.isNotBlank()) listOf("-connect=$peer") else emptyList()) +
+            (if (light) listOf("-light") else emptyList())
+        return bridge.startNode(args)
+    }
+
+    private fun lines(args: List<String>, pass: String? = null): List<JSONObject> {
+        val out = bridge.call(base + args, pass)
+        val objs = out.lineSequence().filter { it.isNotBlank() }.map { JSONObject(it) }.toList()
+        objs.firstOrNull { it.has("error") }?.let { throw WalletError(it.getString("error")) }
+        return objs
+    }
+
+    private fun one(args: List<String>, pass: String? = null): JSONObject =
+        lines(args, pass).firstOrNull() ?: throw WalletError("EMPTY")
+
+    fun info(): NodeInfo {
+        val r = one(listOf("getinfo")).getJSONObject("result")
+        return NodeInfo(r.getInt("height"), r.getInt("headers"), r.getInt("peers"))
+    }
+
+    /** A new wallet; returns its 24 words, shown once. */
+    fun create(pass: String): List<String> = one(listOf("wallet", "create"), pass).getString("words").split(" ")
+
+    /**
+     * Restore from the 24 words. rupx-cli never overwrites a wallet, so a forgotten passphrase sets
+     * the old file aside first (kept: it still opens with the old passphrase) and puts it back if
+     * the restore fails.
+     */
+    fun restore(words: List<String>, pass: String) {
+        val old = if (file.exists()) File(dir, "wallet.dat.old-${System.currentTimeMillis()}") else null
+        if (old != null && !file.renameTo(old)) throw WalletError("IO")
+        try {
+            one(listOf("wallet", "restore", words.joinToString(" ") { it.trim().lowercase() }), pass)
+        } catch (e: Exception) {
+            if (old != null && !file.exists()) old.renameTo(file)
+            throw e
+        }
+    }
+
+    fun address(pass: String): String = one(listOf("wallet", "address"), pass).getString("address")
+
+    fun balance(pass: String): Balance {
+        val o = one(listOf("wallet", "balance"), pass)
+        return Balance(Amount.parse(o.getString("balance")) ?: 0, Amount.parse(o.getString("spendable")) ?: 0, o.getInt("height"))
+    }
+
+    fun history(pass: String): List<Payment> = lines(listOf("wallet", "history"), pass).map {
+        Payment(
+            it.getString("txid"), it.getString("direction") == "in", Amount.parse(it.getString("amount")) ?: 0,
+            it.getString("state"), it.getInt("confirmations"),
+        )
+    }.asReversed()
+
+    /**
+     * A wallet whose backup quiz never passed never showed its address, so it cannot hold coins:
+     * deleting it loses nothing. Used when the app was closed between create and quiz.
+     */
+    /** Bech32m allows upper case, which QR codes store in their compact alphanumeric mode. */
+    fun qr(text: String): QrMatrix? = bridge.qr(text.uppercase())
+
+    fun discardUnbacked() {
+        file.delete()
+    }
+}

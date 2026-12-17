@@ -1,0 +1,227 @@
+package org.rupaya.wallet
+
+import android.content.Context
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+sealed interface Screen {
+    data object Welcome : Screen
+    data object CreatePass : Screen
+    data object RestoreWords : Screen
+    data class RestorePass(val words: List<String>) : Screen
+    data object Backup : Screen
+    data class Quiz(val quiz: BackupQuiz) : Screen
+    data object Unlock : Screen
+    data object Home : Screen
+    data object Receive : Screen
+    data object Settings : Screen
+}
+
+/** What the app remembers between runs. Never the words or the passphrase. */
+interface Prefs {
+    var backedUp: Boolean
+    var peer: String
+    var theme: String
+}
+
+/**
+ * The emulator reaches its computer at 10.0.2.2. A real phone on USB reaches it at 127.0.0.1 once the
+ * computer runs `adb reverse tcp:27865 tcp:27865`; any other node is set in Settings.
+ */
+fun defaultPeer(): String {
+    val emulator = android.os.Build.FINGERPRINT.contains("generic") || android.os.Build.HARDWARE.contains("ranchu")
+    return if (emulator) Network.REGTEST.defaultPeer else "127.0.0.1:27865"
+}
+
+class AndroidPrefs(context: Context) : Prefs {
+    private val p = context.getSharedPreferences("rupaya", Context.MODE_PRIVATE)
+    override var backedUp: Boolean
+        get() = p.getBoolean("backed_up", false)
+        set(v) = p.edit().putBoolean("backed_up", v).apply()
+    override var peer: String
+        get() = p.getString("peer", null) ?: defaultPeer()
+        set(v) = p.edit().putString("peer", v).apply()
+    override var theme: String
+        get() = p.getString("theme", "indigo") ?: "indigo"
+        set(v) = p.edit().putString("theme", v).apply()
+}
+
+/**
+ * The screens' state and the rules between them. The invariant the design asks for: the receive
+ * address is reachable only after the backup quiz passed (or the wallet came from 24 words).
+ */
+class AppModel(val wallet: Wallet, val prefs: Prefs, private val io: CoroutineDispatcher = Dispatchers.IO) {
+    var screen by mutableStateOf<Screen>(Screen.Welcome)
+        private set
+    var busy by mutableStateOf(false)
+        private set
+    var error by mutableStateOf<String?>(null)
+    var notice by mutableStateOf<String?>(null)
+    var theme by mutableStateOf(prefs.theme)
+        private set
+
+    var info by mutableStateOf<NodeInfo?>(null)
+        private set
+    var nodeUp by mutableStateOf(false)
+        private set
+    var balance by mutableStateOf<Balance?>(null)
+        private set
+    var history by mutableStateOf<List<Payment>>(emptyList())
+        private set
+    var address by mutableStateOf<String?>(null)
+        private set
+    /** The newest incoming payment seen since the home screen opened: the moment worth celebrating. */
+    var justReceived by mutableStateOf<Payment?>(null)
+
+    /** Words exist only between create and a passed quiz. */
+    var words: List<String>? = null
+        private set
+    private var pass: String? = null
+    private var started = false
+
+    fun start() {
+        if (started) return
+        started = true
+        nodeUp = wallet.startNode(prefs.peer)
+        screen = when {
+            wallet.exists() && !prefs.backedUp -> {
+                wallet.discardUnbacked() // its address was never shown, so it holds nothing
+                notice = "unfinished_backup"
+                Screen.Welcome
+            }
+            wallet.exists() -> Screen.Unlock
+            else -> Screen.Welcome
+        }
+    }
+
+    fun go(s: Screen) {
+        val gated = s == Screen.Receive || s == Screen.Home
+        if (gated && (!prefs.backedUp || pass == null)) return // never show an address before the backup
+        error = null
+        screen = s
+    }
+
+    fun back() {
+        when (screen) {
+            Screen.Receive, Screen.Settings -> go(Screen.Home)
+            Screen.CreatePass -> go(Screen.Welcome)
+            Screen.RestoreWords -> go(if (wallet.exists()) Screen.Unlock else Screen.Welcome)
+            is Screen.RestorePass -> go(Screen.RestoreWords)
+            is Screen.Quiz -> go(Screen.Backup)
+            else -> {}
+        }
+    }
+
+    private suspend fun <T> work(block: () -> T): T? {
+        busy = true
+        error = null
+        return try {
+            withContext(io) { block() }
+        } catch (e: WalletError) {
+            error = e.code
+            null
+        } finally {
+            busy = false
+        }
+    }
+
+    suspend fun create(p1: String, p2: String) {
+        if (!passOk(p1, p2)) return
+        val w = work { wallet.create(p1) } ?: return
+        pass = p1
+        words = w
+        prefs.backedUp = false
+        screen = Screen.Backup
+    }
+
+    fun wroteThemDown() {
+        val w = words ?: return
+        screen = Screen.Quiz(BackupQuiz.create(w))
+    }
+
+    fun checkQuiz(quiz: BackupQuiz, answers: List<String>) {
+        if (!quiz.check(answers)) {
+            error = "quiz_wrong"
+            return
+        }
+        prefs.backedUp = true
+        words = null
+        error = null
+        screen = Screen.Home
+    }
+
+    fun restoreWords(text: String) {
+        val w = text.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
+        if (w.size != 24) {
+            error = "need_24"
+            return
+        }
+        error = null
+        screen = Screen.RestorePass(w)
+    }
+
+    suspend fun restore(w: List<String>, p1: String, p2: String) {
+        if (!passOk(p1, p2)) return
+        work { wallet.restore(w, p1) } ?: return
+        pass = p1
+        address = null // a forgotten-passphrase restore replaces the wallet that was open
+        prefs.backedUp = true // the words came from the user's own paper
+        screen = Screen.Home
+    }
+
+    suspend fun unlock(p: String) {
+        val a = work { wallet.address(p) } ?: return
+        pass = p
+        address = a
+        screen = Screen.Home
+    }
+
+    private fun passOk(p1: String, p2: String): Boolean {
+        error = when {
+            p1.length < 8 -> "pass_short"
+            p1 != p2 -> "pass_differ"
+            else -> null
+        }
+        return error == null
+    }
+
+    /** One refresh of node and wallet state; the home screen calls it every few seconds. */
+    suspend fun refresh() {
+        val p = pass ?: return
+        try {
+            val (i, b, h, a) = withContext(io) {
+                val b = wallet.balance(p)
+                val h = wallet.history(p)
+                val a = address ?: wallet.address(p)
+                Quad(runCatching { wallet.info() }.getOrNull(), b, h, a) // after the sync, so both agree
+            }
+            info = i
+            address = a
+            val before = history.map { it.txid }.toSet()
+            val fresh = h.firstOrNull { it.incoming && it.txid !in before }
+            if (fresh != null && balance != null) justReceived = fresh // not on the first load
+            balance = b
+            history = h
+        } catch (e: WalletError) {
+            info = runCatching { withContext(io) { wallet.info() } }.getOrNull()
+        }
+    }
+
+    fun setPeer(peer: String) {
+        prefs.peer = peer.trim()
+        notice = "peer_restart"
+    }
+
+    fun chooseTheme(t: String) {
+        prefs.theme = t
+        theme = t
+    }
+
+    fun qr(text: String) = wallet.qr(text)
+
+    private data class Quad<A, B, C, D>(val a: A, val b: B, val c: C, val d: D)
+}

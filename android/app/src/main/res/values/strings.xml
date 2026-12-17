@@ -1,0 +1,126 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- English strings. Translator notes sit above each string: where it appears and what must not
+     change. Never translate RUPX, Rupaya or %1$s / %1$d placeholders. -->
+<resources>
+    <!-- App name on the launcher. Do not translate. -->
+    <string name="app_name" translatable="false">Rupaya</string>
+    <!-- Welcome screen, under the name. -->
+    <string name="tagline">Money for the people, by the people.</string>
+    <!-- Welcome: main button. -->
+    <string name="create">Create a new wallet</string>
+    <!-- Welcome: second button, for people who already have a backup. -->
+    <string name="restore">I have my 24 words</string>
+    <!-- Welcome: small print at the bottom. -->
+    <string name="no_server">Your wallet lives on this phone. No account, no company in the middle.</string>
+    <!-- Welcome: last line. Money-critical: the words are the only way back. -->
+    <string name="words_are_money">You will get 24 words. Lose them and nobody can bring your money back.</string>
+    <!-- Welcome: shown when the app was closed before the backup check finished. -->
+    <string name="unfinished_backup">The last backup was not finished, so that wallet was removed. It never received money. Start again.</string>
+
+    <!-- Passphrase screen title. -->
+    <string name="pass_title">Lock this phone\'s copy</string>
+    <!-- Passphrase screen explanation. -->
+    <string name="pass_body">This passphrase opens the wallet on this phone. The 24 words you will write down are the real backup.</string>
+    <string name="pass_label">Passphrase</string>
+    <string name="pass_again">Type it again</string>
+    <!-- Button inside a passphrase field that reveals or hides what was typed. -->
+    <string name="show">Show</string>
+    <string name="hide">Hide</string>
+    <string name="continue_">Continue</string>
+    <!-- Under the busy Continue button while keys are made and the wallet is locked. -->
+    <string name="working">Making your keys. This takes a few seconds.</string>
+    <string name="pass_short">Use at least 8 characters.</string>
+    <string name="pass_differ">The two passphrases are different.</string>
+
+    <!-- Backup screen title. -->
+    <string name="backup_title">Write these 24 words on paper</string>
+    <!-- Backup warning, money-critical: needs a second native speaker\'s check. -->
+    <string name="backup_warning">Anyone with these words can take your money. Never photograph them or type them anywhere else.</string>
+    <string name="backup_done">I wrote them down</string>
+
+    <!-- Quiz screen title. -->
+    <string name="quiz_title">Check your paper</string>
+    <string name="quiz_body">Type three of your words. This proves the backup is right before any money arrives.</string>
+    <!-- Quiz field label; %1$d is the word number, 1 to 24. -->
+    <string name="quiz_word">Word %1$d</string>
+    <string name="quiz_check">Check</string>
+    <string name="quiz_wrong">That is not what was shown. Look at your paper again.</string>
+    <string name="quiz_show_again">Show the words again</string>
+
+    <!-- Restore screen. -->
+    <string name="restore_title">Type your 24 words</string>
+    <string name="restore_body">In order, with spaces between them.</string>
+    <string name="need_24">That is not 24 words yet.</string>
+    <!-- Restore, when reached from Unlock (forgotten passphrase). -->
+    <string name="restore_replace_body">Your money comes back with your words, and you choose a new passphrase. The old locked copy stays on this phone.</string>
+    <string name="BAD_MNEMONIC">These words are not a Rupaya backup. Check each one against your paper.</string>
+
+    <!-- Unlock screen. -->
+    <string name="unlock_title">Welcome back</string>
+    <string name="unlock">Open wallet</string>
+    <string name="BAD_PASSPHRASE">That passphrase does not open this wallet.</string>
+    <!-- Unlock: link to restore from the 24 words when the passphrase is forgotten. -->
+    <string name="forgot_pass">Forgot your passphrase? Use your 24 words</string>
+
+    <!-- Home: label above the balance. -->
+    <string name="balance">Balance</string>
+    <!-- Home: spendable line; %1$s is an amount such as 10.5. -->
+    <string name="spendable">%1$s RUPX ready to spend</string>
+    <string name="receive">Receive</string>
+    <string name="send">Send</string>
+    <!-- Home: under the Receive button. -->
+    <string name="send_soon">This version receives only. Sending comes next.</string>
+    <!-- Home, under the balance, on test networks. -->
+    <string name="test_coins">Test coins. They have no market value.</string>
+    <string name="recent">Recent payments</string>
+    <string name="no_payments">No payments yet. Tap Receive to show your address.</string>
+    <string name="received">Received</string>
+    <string name="sent">Sent</string>
+    <!-- The banner when a payment arrives; %1$s is the amount. -->
+    <string name="just_received">Received %1$s RUPX</string>
+
+    <!-- Payment states, money-critical. -->
+    <string name="CONFIRMED">Confirmed</string>
+    <string name="SEEN_BY_NETWORK">Waiting for a block</string>
+    <string name="SIGNED_OFFLINE">Signed offline</string>
+    <string name="FAILED">Failed. The coins came back</string>
+    <!-- %1$d is a count of blocks, 1 to 5; after 6 only "Confirmed" shows. -->
+    <string name="confirmations">%1$d of 6 blocks</string>
+
+    <!-- Sync states on Home. -->
+    <string name="sync_starting">Starting the node in this phone</string>
+    <string name="sync_peers">Looking for the network</string>
+    <!-- %1$d and %2$d are block heights, %3$d a percentage. -->
+    <string name="sync_checking">Checking blocks %1$d of %2$d (%3$d%%)</string>
+    <!-- %1$d is a block height. -->
+    <string name="sync_done">Fully verified · block %1$d</string>
+    <string name="sync_node_down">The node stopped. Close and reopen the app.</string>
+
+    <!-- Receive screen. -->
+    <string name="receive_title">Your address</string>
+    <string name="receive_body">Show this to the person paying you. You can use it again and again.</string>
+    <string name="copy">Copy</string>
+    <string name="share">Share</string>
+    <string name="copied">Address copied</string>
+
+    <!-- Settings. -->
+    <string name="settings">Settings</string>
+    <string name="look">Look</string>
+    <string name="look_indigo">Rupaya</string>
+    <string name="look_brass">Brass</string>
+    <string name="look_parchment">Parchment</string>
+    <string name="peer">Network peer</string>
+    <string name="peer_body">The computer this phone first connects to. Any Rupaya node works; none is special.</string>
+    <string name="save">Save</string>
+    <string name="peer_restart">Saved. It is used the next time the app starts.</string>
+    <string name="about">This phone</string>
+    <!-- %1$s is the network name (regtest, testnet), %2$d height, %3$d peer count. -->
+    <string name="about_node">Full node on %1$s · block %2$d</string>
+    <!-- Settings, after the node line; %d is a count of connected peers. -->
+    <plurals name="peers">
+        <item quantity="one">%d peer connected</item>
+        <item quantity="other">%d peers connected</item>
+    </plurals>
+    <string name="back">Back</string>
+    <string name="error_generic">Something went wrong (%1$s).</string>
+</resources>

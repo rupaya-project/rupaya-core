@@ -1,0 +1,680 @@
+package org.rupaya.wallet.ui
+
+import android.content.Intent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import org.rupaya.wallet.Amount
+import org.rupaya.wallet.AppModel
+import org.rupaya.wallet.BackupQuiz
+import org.rupaya.wallet.Payment
+import org.rupaya.wallet.R
+import org.rupaya.wallet.Screen
+
+/* ---------- shared pieces ---------- */
+
+@Composable
+private fun pal() = LocalPalette.current
+
+/** Messages arrive as codes from the C core (BAD_PASSPHRASE) or the model (quiz_wrong). */
+@Composable
+fun message(code: String): String {
+    val ctx = LocalContext.current
+    val id = ctx.resources.getIdentifier(code, "string", ctx.packageName)
+    return if (id != 0) stringResource(id) else stringResource(R.string.error_generic, code)
+}
+
+@Composable
+fun Page(scroll: Boolean = true, content: @Composable () -> Unit) {
+    val p = pal()
+    Box(Modifier.fillMaxSize().background(p.bg).safeDrawingPadding().imePadding()) {
+        Column(
+            Modifier.fillMaxSize().then(if (scroll) Modifier.verticalScroll(rememberScrollState()) else Modifier)
+                .padding(horizontal = 24.dp, vertical = 20.dp),
+        ) { content() }
+    }
+}
+
+@Composable
+fun Primary(text: String, enabled: Boolean = true, busy: Boolean = false, onClick: () -> Unit) {
+    val p = pal()
+    Button(
+        onClick = { if (!busy) onClick() }, enabled = enabled,
+        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
+        shape = RoundedCornerShape(4.dp),
+        colors = ButtonDefaults.buttonColors(containerColor = p.accent, contentColor = p.onAccent,
+            disabledContainerColor = p.rule, disabledContentColor = p.mute),
+    ) {
+        if (busy) Spinner(p.onAccent) else Text(text, fontSize = 17.sp)
+    }
+}
+
+@Composable
+fun Secondary(text: String, enabled: Boolean = true, onClick: () -> Unit) {
+    val p = pal()
+    OutlinedButton(
+        onClick = onClick, enabled = enabled,
+        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
+        shape = RoundedCornerShape(4.dp),
+        border = BorderStroke(1.dp, if (enabled) p.accent else p.rule),
+        colors = ButtonDefaults.outlinedButtonColors(contentColor = p.ink, disabledContentColor = p.mute),
+    ) { Text(text, fontSize = 17.sp) }
+}
+
+@Composable
+fun Spinner(color: Color, size: Int = 22) {
+    val t = rememberInfiniteTransition(label = "spin")
+    val a by t.animateFloat(0f, 360f, infiniteRepeatable(tween(1400, easing = LinearEasing)), label = "a")
+    Canvas(Modifier.size(size.dp)) { rotate(a) { khatam(center, this.size.minDimension / 2f * 0.96f, color, this.size.minDimension / 14f) } }
+}
+
+@Composable
+fun Heading(text: String) {
+    Text(text, style = Type.display, color = pal().ink, modifier = Modifier.semantics { heading() })
+}
+
+@Composable
+fun Body(text: String, color: Color = pal().mute) {
+    Text(text, style = Type.body, color = color)
+}
+
+@Composable
+fun ErrorLine(code: String?) {
+    if (code != null) {
+        Spacer(Modifier.height(12.dp))
+        Text(message(code), style = Type.body, color = pal().danger)
+    }
+}
+
+@Composable
+fun BackRow(onBack: () -> Unit, title: String? = null) {
+    val p = pal()
+    Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(
+            Modifier.size(48.dp).clip(RoundedCornerShape(24.dp)).clickable(onClick = onBack)
+                .semantics { contentDescription = "back" },
+            contentAlignment = Alignment.Center,
+        ) {
+            Canvas(Modifier.size(20.dp)) {
+                // A chevron pointing to the start edge; mirrored with the layout in right-to-left.
+                val w = 2.dp.toPx()
+                val rtl = layoutDirection == LayoutDirection.Rtl
+                val x0 = if (rtl) size.width * 0.35f else size.width * 0.65f
+                val x1 = if (rtl) size.width * 0.65f else size.width * 0.35f
+                drawLine(p.ink, Offset(x0, size.height * 0.15f), Offset(x1, size.height * 0.5f), w)
+                drawLine(p.ink, Offset(x1, size.height * 0.5f), Offset(x0, size.height * 0.85f), w)
+            }
+        }
+        if (title != null) Text(title, style = Type.title, color = p.ink, modifier = Modifier.padding(start = 4.dp))
+    }
+}
+
+@Composable
+fun Field(value: String, onChange: (String) -> Unit, label: String, secret: Boolean = false, mono: Boolean = false,
+          minLines: Int = 1, last: Boolean = false, onDone: () -> Unit = {}) {
+    val p = pal()
+    var shown by remember { mutableStateOf(false) }
+    OutlinedTextField(
+        value = value, onValueChange = onChange, label = { Text(label) },
+        trailingIcon = if (secret) {
+            { TextButton(onClick = { shown = !shown }) { Text(stringResource(if (shown) R.string.hide else R.string.show), color = p.accent) } }
+        } else null,
+        modifier = Modifier.fillMaxWidth(), minLines = minLines, singleLine = minLines == 1,
+        textStyle = if (mono) Type.mono.copy(color = p.ink) else Type.body.copy(color = p.ink),
+        visualTransformation = if (secret && !shown) PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None,
+        keyboardOptions = KeyboardOptions(
+            keyboardType = if (secret) KeyboardType.Password else KeyboardType.Ascii,
+            capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false,
+            imeAction = if (last) ImeAction.Done else ImeAction.Next,
+        ),
+        keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { onDone() }),
+        colors = OutlinedTextFieldDefaults.colors(
+            focusedBorderColor = p.accent, unfocusedBorderColor = p.rule, focusedLabelColor = p.accent,
+            unfocusedLabelColor = p.mute, cursorColor = p.accent,
+        ),
+        shape = RoundedCornerShape(4.dp),
+    )
+}
+
+/** Addresses, amounts and the 24 words read left to right in every language (design section 3). */
+@Composable
+fun Ltr(content: @Composable () -> Unit) = CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr, content = content)
+
+/* ---------- Welcome ---------- */
+
+@Composable
+fun WelcomeScreen(m: AppModel) {
+    val p = pal()
+    val rise = remember { Animatable(0f) }
+    LaunchedEffect(Unit) { rise.animateTo(1f, tween(900, easing = FastOutSlowInEasing)) }
+    Box(Modifier.fillMaxSize().background(p.bg)) {
+        Lattice(p.accent.copy(alpha = if (p.dark) 0.07f else 0.10f), Modifier.fillMaxSize())
+        Box(Modifier.fillMaxSize().background(
+            androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color.Transparent, p.bg.copy(alpha = 0.92f), p.bg)),
+        ))
+        Column(Modifier.fillMaxSize().safeDrawingPadding().padding(24.dp), horizontalAlignment = Alignment.Start) {
+            Spacer(Modifier.weight(1f))
+            Mark(84.dp, p.logo, Modifier.graphicsLayer { alpha = rise.value; translationY = (1f - rise.value) * 24.dp.toPx() })
+            Spacer(Modifier.height(28.dp))
+            Text("Rupaya", style = Type.hero, color = p.ink, modifier = Modifier.semantics { heading() })
+            Spacer(Modifier.height(6.dp))
+            Text(stringResource(R.string.tagline), style = Type.title.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Normal), color = p.mute)
+            Spacer(Modifier.height(40.dp))
+            m.notice?.let {
+                Text(message(it), style = Type.small, color = p.danger, modifier = Modifier.padding(bottom = 16.dp))
+            }
+            Primary(stringResource(R.string.create)) { m.notice = null; m.go(Screen.CreatePass) }
+            Spacer(Modifier.height(12.dp))
+            Secondary(stringResource(R.string.restore)) { m.notice = null; m.go(Screen.RestoreWords) }
+            Spacer(Modifier.height(24.dp))
+            Text(stringResource(R.string.no_server), style = Type.small, color = p.mute)
+            Spacer(Modifier.height(6.dp))
+            Text(stringResource(R.string.words_are_money), style = Type.small, color = p.mute)
+        }
+    }
+}
+
+/* ---------- Passphrase (create and restore) ---------- */
+
+@Composable
+fun PassScreen(m: AppModel, onSubmit: suspend (String, String) -> Unit) {
+    val scope = rememberCoroutineScope()
+    var a by remember { mutableStateOf("") }
+    var b by remember { mutableStateOf("") }
+    val submit: () -> Unit = { scope.launch { onSubmit(a, b) } }
+    Page {
+        BackRow({ m.back() })
+        Mark(40.dp, pal().logo)
+        Spacer(Modifier.height(16.dp))
+        Heading(stringResource(R.string.pass_title))
+        Spacer(Modifier.height(8.dp))
+        Body(stringResource(R.string.pass_body))
+        Spacer(Modifier.height(24.dp))
+        Field(a, { a = it }, stringResource(R.string.pass_label), secret = true)
+        Spacer(Modifier.height(12.dp))
+        Field(b, { b = it }, stringResource(R.string.pass_again), secret = true, last = true, onDone = submit)
+        ErrorLine(m.error)
+        Spacer(Modifier.height(24.dp))
+        Primary(stringResource(R.string.continue_), busy = m.busy, onClick = submit)
+        if (m.busy) {
+            Text(stringResource(R.string.working), style = Type.small, color = pal().mute,
+                modifier = Modifier.fillMaxWidth().padding(top = 10.dp), textAlign = TextAlign.Center)
+        }
+    }
+}
+
+/* ---------- Backup and quiz ---------- */
+
+@Composable
+fun BackupScreen(m: AppModel) {
+    val p = pal()
+    val words = m.words ?: return
+    Page {
+        Heading(stringResource(R.string.backup_title))
+        Spacer(Modifier.height(16.dp))
+        Row(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(4.dp)).background(p.danger.copy(alpha = 0.14f))
+                .border(1.dp, p.danger.copy(alpha = 0.6f), RoundedCornerShape(4.dp)).padding(14.dp),
+        ) { Text(stringResource(R.string.backup_warning), style = Type.small, color = p.ink) }
+        Spacer(Modifier.height(20.dp))
+        Ltr {
+            Column(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(4.dp)).background(p.panel)
+                    .border(1.dp, p.rule, RoundedCornerShape(4.dp)).padding(vertical = 10.dp, horizontal = 14.dp),
+            ) {
+                for (row in 0 until 12) {
+                    Row(Modifier.fillMaxWidth().padding(vertical = 5.dp)) {
+                        for (col in 0 until 2) {
+                            val i = col * 12 + row // numbered down each column, as people write on paper
+                            Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                                Text("%2d".format(i + 1), style = Type.mono.copy(fontSize = 13.sp), color = p.mute,
+                                    modifier = Modifier.width(28.dp))
+                                Text(words[i], style = Type.mono.copy(fontSize = 17.sp), color = p.ink)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        Spacer(Modifier.height(24.dp))
+        Primary(stringResource(R.string.backup_done)) { m.wroteThemDown() }
+    }
+}
+
+@Composable
+fun QuizScreen(m: AppModel, quiz: BackupQuiz) {
+    val answers = remember(quiz) { mutableStateListOf("", "", "") }
+    Page {
+        BackRow({ m.back() })
+        Heading(stringResource(R.string.quiz_title))
+        Spacer(Modifier.height(8.dp))
+        Body(stringResource(R.string.quiz_body))
+        Spacer(Modifier.height(24.dp))
+        Ltr {
+            Column {
+                quiz.positions.forEachIndexed { k, pos ->
+                    Field(answers[k], { answers[k] = it }, stringResource(R.string.quiz_word, pos + 1), mono = true,
+                        last = k == 2, onDone = { m.checkQuiz(quiz, answers.toList()) })
+                    Spacer(Modifier.height(12.dp))
+                }
+            }
+        }
+        ErrorLine(m.error)
+        if (m.error == "quiz_wrong") {
+            TextButton(onClick = { m.go(Screen.Backup) }) { Text(stringResource(R.string.quiz_show_again), color = pal().accent) }
+        }
+        Spacer(Modifier.height(16.dp))
+        Primary(stringResource(R.string.quiz_check), enabled = answers.all { it.isNotBlank() }) { m.checkQuiz(quiz, answers.toList()) }
+    }
+}
+
+/* ---------- Restore and unlock ---------- */
+
+@Composable
+fun RestoreWordsScreen(m: AppModel) {
+    var text by remember { mutableStateOf("") }
+    val n = text.trim().split(Regex("\\s+")).count { it.isNotEmpty() }
+    Page {
+        BackRow({ m.back() })
+        Heading(stringResource(R.string.restore_title))
+        Spacer(Modifier.height(8.dp))
+        Body(stringResource(R.string.restore_body))
+        if (m.wallet.exists()) {
+            Spacer(Modifier.height(8.dp))
+            Body(stringResource(R.string.restore_replace_body), pal().ink)
+        }
+        Spacer(Modifier.height(20.dp))
+        Ltr { Field(text, { text = it }, "$n / 24", mono = true, minLines = 6) }
+        ErrorLine(m.error)
+        Spacer(Modifier.height(20.dp))
+        Primary(stringResource(R.string.continue_), enabled = n > 0) { m.restoreWords(text) }
+    }
+}
+
+@Composable
+fun UnlockScreen(m: AppModel) {
+    val scope = rememberCoroutineScope()
+    var a by remember { mutableStateOf("") }
+    val submit: () -> Unit = { scope.launch { m.unlock(a) } }
+    Page {
+        Spacer(Modifier.height(48.dp))
+        Mark(64.dp, pal().logo)
+        Spacer(Modifier.height(24.dp))
+        Heading(stringResource(R.string.unlock_title))
+        Spacer(Modifier.height(24.dp))
+        Field(a, { a = it }, stringResource(R.string.pass_label), secret = true, last = true, onDone = submit)
+        ErrorLine(m.error)
+        Spacer(Modifier.height(24.dp))
+        Primary(stringResource(R.string.unlock), busy = m.busy, onClick = submit)
+        Spacer(Modifier.height(12.dp))
+        TextButton(onClick = { m.go(Screen.RestoreWords) }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+            Text(stringResource(R.string.forgot_pass), style = Type.body, color = pal().accent, textAlign = TextAlign.Center)
+        }
+    }
+}
+
+/* ---------- Home ---------- */
+
+@Composable
+fun SyncLine(m: AppModel) {
+    val p = pal()
+    val i = m.info
+    val (text, color, progress) = when {
+        !m.nodeUp -> Triple(stringResource(R.string.sync_node_down), p.danger, null)
+        i == null -> Triple(stringResource(R.string.sync_starting), p.mute, null)
+        i.peers == 0 -> Triple(stringResource(R.string.sync_peers), p.mute, null)
+        i.height < i.headers -> {
+            val pct = (i.height * 100L / maxOf(1, i.headers)).toInt()
+            Triple(stringResource(R.string.sync_checking, i.height, i.headers, pct), p.accent, i.height / maxOf(1f, i.headers.toFloat()))
+        }
+        else -> Triple(stringResource(R.string.sync_done, i.height), p.good, 1f)
+    }
+    Column(Modifier.fillMaxWidth()) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            val t = rememberInfiniteTransition(label = "pulse")
+            val a by t.animateFloat(0.35f, 1f, infiniteRepeatable(tween(900), RepeatMode.Reverse), label = "a")
+            Canvas(Modifier.size(10.dp)) { drawCircle(color.copy(alpha = if (progress == 1f) 1f else a)) }
+            Spacer(Modifier.width(10.dp))
+            Text(text, style = Type.small, color = color)
+        }
+        if (progress != null && progress < 1f) {
+            Spacer(Modifier.height(8.dp))
+            Canvas(Modifier.fillMaxWidth().height(3.dp)) {
+                drawRect(p.rule)
+                drawRect(color, size = Size(size.width * progress, size.height))
+            }
+        }
+    }
+}
+
+@Composable
+fun HomeScreen(m: AppModel) {
+    val p = pal()
+    LaunchedEffect(Unit) {
+        while (true) {
+            m.refresh()
+            delay(4000)
+        }
+    }
+    val total = m.balance?.total
+    // The total settles like a ledger being written: it counts to the new value.
+    val shown = remember { Animatable(0f) }
+    LaunchedEffect(total) {
+        if (total != null) shown.animateTo(total.toFloat(), tween(if (shown.value == 0f) 600 else 1400, easing = FastOutSlowInEasing))
+    }
+    Box(Modifier.fillMaxSize().background(p.bg)) {
+        Page {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Mark(26.dp, p.logo)
+                Spacer(Modifier.width(10.dp))
+                Text("Rupaya", style = Type.title, color = p.ink, modifier = Modifier.weight(1f))
+                Box(
+                    Modifier.size(48.dp).clip(RoundedCornerShape(24.dp)).clickable { m.go(Screen.Settings) }
+                        .semantics { contentDescription = "settings" },
+                    contentAlignment = Alignment.Center,
+                ) { GearIcon(p.mute) }
+            }
+            Spacer(Modifier.height(20.dp))
+            SyncLine(m)
+            Spacer(Modifier.height(28.dp))
+            Text(stringResource(R.string.balance).uppercase(), style = Type.label, color = p.mute)
+            Spacer(Modifier.height(4.dp))
+            val exact = total?.let { Amount.format(it) } ?: "–"
+            val animating = total != null && kotlin.math.abs(shown.value - total) > 1f
+            val display = if (total == null) "–" else if (animating) Amount.format(shown.value.toLong() / 1_000_000 * 1_000_000) else exact
+            Ltr {
+                Row(verticalAlignment = Alignment.Bottom, modifier = Modifier.semantics { contentDescription = "$exact RUPX" }) {
+                    Text(display, style = Type.hero, color = p.ink)
+                    Spacer(Modifier.width(10.dp))
+                    Text("RUPX", style = Type.title, color = p.accent, modifier = Modifier.padding(bottom = 8.dp))
+                }
+            }
+            if (m.wallet.network.dirName != "mainnet") {
+                Text(stringResource(R.string.test_coins), style = Type.small, color = p.mute)
+            }
+            m.balance?.let { b ->
+                if (b.spendable != b.total) {
+                    Text(stringResource(R.string.spendable, Amount.format(b.spendable)), style = Type.small, color = p.mute)
+                }
+            }
+            Spacer(Modifier.height(28.dp))
+            Primary(stringResource(R.string.receive)) { m.go(Screen.Receive) }
+            Text(stringResource(R.string.send_soon), style = Type.small, color = p.mute,
+                modifier = Modifier.fillMaxWidth().padding(top = 10.dp), textAlign = TextAlign.Center)
+            Spacer(Modifier.height(28.dp))
+            Divider(p.rule, Modifier.fillMaxWidth().height(14.dp))
+            Spacer(Modifier.height(16.dp))
+            Text(stringResource(R.string.recent).uppercase(), style = Type.label, color = p.mute)
+            Spacer(Modifier.height(8.dp))
+            if (m.history.isEmpty()) {
+                Text(stringResource(R.string.no_payments), style = Type.body, color = p.mute, modifier = Modifier.padding(vertical = 12.dp))
+            }
+            m.history.take(20).forEach { PaymentRow(it) }
+        }
+        // The moment: a payment arrives.
+        AnimatedVisibility(
+            visible = m.justReceived != null, modifier = Modifier.align(Alignment.TopCenter).safeDrawingPadding(),
+            enter = slideInVertically { -it } + fadeIn(), exit = slideOutVertically { -it } + fadeOut(),
+        ) {
+            val pay = m.justReceived
+            LaunchedEffect(pay) {
+                delay(5000)
+                m.justReceived = null
+            }
+            if (pay != null) ReceivedBanner(pay)
+        }
+    }
+}
+
+@Composable
+fun ReceivedBanner(pay: Payment) {
+    val p = pal()
+    Row(
+        Modifier.padding(horizontal = 16.dp, vertical = 8.dp).fillMaxWidth().clip(RoundedCornerShape(6.dp)).background(p.panel)
+            .border(1.dp, p.good, RoundedCornerShape(6.dp)).padding(horizontal = 16.dp, vertical = 10.dp)
+            .semantics { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite },
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        FlowIcon(true, p.good)
+        Spacer(Modifier.width(14.dp))
+        Text(stringResource(R.string.just_received, Amount.format(pay.amount)), style = Type.title, color = p.ink)
+    }
+}
+
+@Composable
+fun PaymentRow(pay: Payment) {
+    val p = pal()
+    val stateColor = when (pay.state) {
+        "CONFIRMED" -> p.good
+        "FAILED" -> p.danger
+        else -> p.accent
+    }
+    Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        FlowIcon(pay.incoming, if (pay.incoming) p.good else p.mute)
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Text(stringResource(if (pay.incoming) R.string.received else R.string.sent), style = Type.body, color = p.ink)
+            val state = message(pay.state)
+            Text(if (pay.state == "CONFIRMED" && pay.confirmations < 6) "$state · ${stringResource(R.string.confirmations, pay.confirmations)}" else state,
+                style = Type.small, color = stateColor)
+        }
+        Ltr {
+            Text((if (pay.incoming) "+" else "−") + Amount.format(pay.amount), style = Type.mono.copy(fontSize = 18.sp),
+                color = if (pay.incoming) p.good else p.ink)
+        }
+    }
+    Canvas(Modifier.fillMaxWidth().height(1.dp)) { drawRect(p.rule.copy(alpha = 0.6f)) }
+}
+
+@Composable
+fun GearIcon(color: Color) {
+    Canvas(Modifier.size(22.dp)) {
+        // A small khatam doubles as the settings cog: one family of shapes across the app.
+        khatam(center, size.minDimension / 2 * 0.92f, color, 1.6.dp.toPx())
+    }
+}
+
+/* ---------- Receive ---------- */
+
+@Composable
+fun ReceiveScreen(m: AppModel) {
+    val p = pal()
+    val ctx = LocalContext.current
+    val clip = LocalClipboardManager.current
+    val addr = m.address
+    var copied by remember { mutableStateOf(false) }
+    Page {
+        BackRow({ m.back() }, stringResource(R.string.receive_title))
+        Body(stringResource(R.string.receive_body))
+        Spacer(Modifier.height(20.dp))
+        if (addr == null) { Spinner(p.accent, 40); return@Page }
+        val qr = remember(addr) { m.qr(addr) }
+        Box(
+            Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(6.dp)).background(Color.White)
+                .border(1.dp, p.accent, RoundedCornerShape(6.dp)).padding(18.dp)
+                .semantics { contentDescription = "QR code of your address" },
+            contentAlignment = Alignment.Center,
+        ) {
+            if (qr != null) {
+                Canvas(Modifier.fillMaxSize()) {
+                    val cell = size.minDimension / qr.width
+                    for (y in 0 until qr.width) for (x in 0 until qr.width) {
+                        if (qr.dark(x, y)) drawRect(Color(0xFF0F0B24), Offset(x * cell, y * cell), Size(cell + 0.5f, cell + 0.5f))
+                    }
+                    // The Rupaya icon in the middle; ECC level M absorbs the covered modules.
+                    val r = cell * 3.2f
+                    drawCircle(Color.White, r * 1.25f, center)
+                    rupayaLogo(center, r * 1.7f, Color(0xFF231861))
+                }
+            }
+        }
+        Spacer(Modifier.height(16.dp))
+        Ltr {
+            Text(
+                addr.chunked(4).joinToString(" "), style = Type.mono.copy(fontSize = 15.sp, lineHeight = 22.sp), color = p.ink,
+                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(4.dp)).background(p.panel).padding(14.dp),
+            )
+        }
+        Spacer(Modifier.height(16.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Box(Modifier.weight(1f)) {
+                OutlinedButton(
+                    onClick = { clip.setText(AnnotatedString(addr)); copied = true },
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp), shape = RoundedCornerShape(4.dp),
+                    border = BorderStroke(1.dp, p.accent), colors = ButtonDefaults.outlinedButtonColors(contentColor = p.ink),
+                ) {
+                    CopyIcon(p.ink)
+                    Spacer(Modifier.width(8.dp))
+                    Text(stringResource(if (copied) R.string.copied else R.string.copy))
+                }
+            }
+            Box(Modifier.weight(1f)) {
+                Primary(stringResource(R.string.share)) {
+                    val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, addr)
+                    ctx.startActivity(Intent.createChooser(send, null))
+                }
+            }
+        }
+    }
+}
+
+/* ---------- Settings ---------- */
+
+@Composable
+fun SettingsScreen(m: AppModel) {
+    val p = pal()
+    var peer by remember { mutableStateOf(m.prefs.peer) }
+    Page {
+        BackRow({ m.back() }, stringResource(R.string.settings))
+        Text(stringResource(R.string.look).uppercase(), style = Type.label, color = p.mute)
+        Spacer(Modifier.height(10.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            listOf("indigo" to R.string.look_indigo, "brass" to R.string.look_brass, "parchment" to R.string.look_parchment).forEach { (key, label) ->
+                val on = m.theme == key
+                val sw = paletteFor(key)
+                Column(
+                    Modifier.weight(1f).clip(RoundedCornerShape(6.dp)).background(sw.bg)
+                        .border(if (on) 2.dp else 1.dp, if (on) p.accent else p.rule, RoundedCornerShape(6.dp))
+                        .clickable { m.chooseTheme(key) }.padding(16.dp),
+                ) {
+                    Mark(28.dp, sw.logo)
+                    Spacer(Modifier.height(10.dp))
+                    Text(stringResource(label), style = Type.body, color = sw.ink)
+                }
+            }
+        }
+        Spacer(Modifier.height(28.dp))
+        Text(stringResource(R.string.peer).uppercase(), style = Type.label, color = p.mute)
+        Spacer(Modifier.height(6.dp))
+        Text(stringResource(R.string.peer_body), style = Type.small, color = p.mute)
+        Spacer(Modifier.height(10.dp))
+        Ltr { Field(peer, { peer = it }, stringResource(R.string.peer), mono = true, last = true) }
+        Spacer(Modifier.height(10.dp))
+        Secondary(stringResource(R.string.save)) { m.setPeer(peer) }
+        m.notice?.let { Text(message(it), style = Type.small, color = p.good, modifier = Modifier.padding(top = 8.dp)) }
+        Spacer(Modifier.height(28.dp))
+        Text(stringResource(R.string.about).uppercase(), style = Type.label, color = p.mute)
+        Spacer(Modifier.height(6.dp))
+        val i = m.info
+        Text(stringResource(R.string.about_node, m.wallet.network.dirName, i?.height ?: 0), style = Type.body, color = p.ink)
+        Text(androidx.compose.ui.res.pluralStringResource(R.plurals.peers, i?.peers ?: 0, i?.peers ?: 0), style = Type.body, color = p.ink)
+        Text("Rupaya 0.1.0 · no analytics, no crash reports", style = Type.small, color = p.mute)
+    }
+}
+
+/* ---------- the app ---------- */
+
+@Composable
+fun App(m: AppModel) {
+    RupayaTheme(m.theme) {
+        when (val s = m.screen) {
+            Screen.Welcome -> WelcomeScreen(m)
+            Screen.CreatePass -> PassScreen(m) { a, b -> m.create(a, b) }
+            Screen.RestoreWords -> RestoreWordsScreen(m)
+            is Screen.RestorePass -> PassScreen(m) { a, b -> m.restore(s.words, a, b) }
+            Screen.Backup -> BackupScreen(m)
+            is Screen.Quiz -> QuizScreen(m, s.quiz)
+            Screen.Unlock -> UnlockScreen(m)
+            Screen.Home -> HomeScreen(m)
+            Screen.Receive -> ReceiveScreen(m)
+            Screen.Settings -> SettingsScreen(m)
+        }
+    }
+}

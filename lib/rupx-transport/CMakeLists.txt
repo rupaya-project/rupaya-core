@@ -1,6 +1,7 @@
 # libqrencode is LGPL-2.1: built as a shared library so users can relink it (vendor/VENDOR.md).
 set(CMAKE_POLICY_VERSION_MINIMUM 3.5) # its CMakeLists predates CMake 4's minimum
 set(BUILD_SHARED_LIBS ON)
+set(CMAKE_POLICY_DEFAULT_CMP0077 NEW) # let its option(BUILD_SHARED_LIBS) take our ON on a fresh configure (Android builds)
 set(WITH_TOOLS OFF CACHE BOOL "" FORCE)
 set(WITHOUT_PNG ON CACHE BOOL "" FORCE)
 add_subdirectory(${CMAKE_SOURCE_DIR}/vendor/qrencode ${CMAKE_BINARY_DIR}/vendor/qrencode EXCLUDE_FROM_ALL)

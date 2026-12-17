@@ -116,4 +116,7 @@ int rupx_rpc_open(rupx_node *n, const char *path);
 int rupx_rpc_step(rupx_node *n);
 void rupx_rpc_close(rupx_node *n);
 
+/* main.c: the whole daemon, as rupxd runs it, until SIGINT/SIGTERM or the `stop` RPC. */
+int rupxd_main(int argc, char **argv);
+
 #endif

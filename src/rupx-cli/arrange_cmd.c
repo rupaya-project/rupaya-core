@@ -91,18 +91,18 @@ static void print_arr(rupx_net net, const rupx_wallet *w, const rupx_warr *a, ui
     rupx_tpl_parse(a->script, a->script_len, &t);
     mine_role(w, &t, role, sizeof role);
     if (script) rupx_tohex(a->script, a->script_len, script);
-    printf("{\"id\":\"%s\",\"kind\":\"%s\",\"address\":\"%s\",\"role\":\"%s\",", id, rupx_tpl_kind_name(t.kind), addr,
+    fprintf(RUPX_OUT, "{\"id\":\"%s\",\"kind\":\"%s\",\"address\":\"%s\",\"role\":\"%s\",", id, rupx_tpl_kind_name(t.kind), addr,
            role[0] ? role : "watching");
-    if (t.kind != RUPX_TPL_HTLC) printf("\"k\":%u,\"n\":%u,", t.k, t.n);
+    if (t.kind != RUPX_TPL_HTLC) fprintf(RUPX_OUT, "\"k\":%u,\"n\":%u,", t.k, t.n);
     if (t.kind == RUPX_TPL_INHERIT)
-        printf("\"period\":\"%u %s\",", t.csv & 0xffff, t.csv & (1u << 22) ? "x 512 seconds" : "blocks");
+        fprintf(RUPX_OUT, "\"period\":\"%u %s\",", t.csv & 0xffff, t.csv & (1u << 22) ? "x 512 seconds" : "blocks");
     if (t.kind == RUPX_TPL_HTLC) {
         char h[65];
         rupx_tohex(t.hash, 32, h);
-        printf("\"hash\":\"%s\",\"refund_from_height\":%u,", h, t.locktime);
+        fprintf(RUPX_OUT, "\"hash\":\"%s\",\"refund_from_height\":%u,", h, t.locktime);
         if (a->has_preimage) {
             rupx_tohex(a->preimage, 32, h);
-            printf("\"preimage\":\"%s\",", h);
+            fprintf(RUPX_OUT, "\"preimage\":\"%s\",", h);
         }
     }
     if (with_coins) {
@@ -118,11 +118,11 @@ static void print_arr(rupx_net net, const rupx_wallet *w, const rupx_warr *a, ui
             for (i = 0; i < n; i++)
                 if (it[i].arr == a && it[i].blocks_left < left) left = it[i].blocks_left;
             if (left != INT64_MAX)
-                printf("\"heirs_can_claim_in_blocks\":%lld,\"refresh_due\":%s,", (long long)(left > 0 ? left : 0),
+                fprintf(RUPX_OUT, "\"heirs_can_claim_in_blocks\":%lld,\"refresh_due\":%s,", (long long)(left > 0 ? left : 0),
                        left <= (int64_t)(t.csv & 0xffff) / 4 ? "true" : "false");
         }
     }
-    printf("\"script\":\"%s\"}\n", script ? script : "");
+    fprintf(RUPX_OUT, "\"script\":\"%s\"}\n", script ? script : "");
     free(script);
 }
 
@@ -239,28 +239,28 @@ static void show_pst(rupx_net net, const rupx_pst *p, const char *path) {
     size_t len;
     if (rupx_pst_tx(p, &tx, in, out)) return;
     for (i = 0; i < p->n_in; i++) total_in += p->in[i].amount;
-    printf("{\"inputs\":%zu,\"path\":\"%s\",\"outputs\":[", p->n_in, rupx_tpl_path_name(p->in[0].path));
+    fprintf(RUPX_OUT, "{\"inputs\":%zu,\"path\":\"%s\",\"outputs\":[", p->n_in, rupx_tpl_path_name(p->in[0].path));
     for (i = 0; i < tx.n_out; i++) {
         char addr[RUPX_ADDRESS_MAX];
         int back = out[i].type == RUPX_PAY_SCRIPT && memcmp(out[i].payload, p->in[0].payload, 32) == 0;
         if (out[i].type == RUPX_PAY_KEY) rupx_keyaddr_encode(net, out[i].payload, addr, sizeof addr);
         else if (out[i].type == RUPX_PAY_PQ) rupx_pqaddr_encode(net, out[i].payload, addr, sizeof addr);
         else rupx_scriptaddr_encode(net, out[i].payload, addr, sizeof addr);
-        printf("%s{\"address\":\"%s\",%s", i ? "," : "", addr, back ? "\"back_to_arrangement\":true," : "");
+        fprintf(RUPX_OUT, "%s{\"address\":\"%s\",%s", i ? "," : "", addr, back ? "\"back_to_arrangement\":true," : "");
         rupx_cli_print_rupx("amount", out[i].amount, "}");
         total_out += out[i].amount;
     }
-    printf("],");
+    fprintf(RUPX_OUT, "],");
     rupx_cli_print_rupx("fee", total_in - total_out, ",");
-    printf("\"locktime\":%llu,\"signatures_missing\":%zu", (unsigned long long)tx.locktime, rupx_pst_missing(p));
-    if (path) printf(",\"file\":\"%s\"", path);
+    fprintf(RUPX_OUT, "\"locktime\":%llu,\"signatures_missing\":%zu", (unsigned long long)tx.locktime, rupx_pst_missing(p));
+    if (path) fprintf(RUPX_OUT, ",\"file\":\"%s\"", path);
     if (rupx_pst_serialize(p, &ser, &len) == RUPX_OK) {
         size_t cap = len * 2 + 64;
-        if ((text = malloc(cap)) && rupx_text_encode(ser, len, text, cap) == RUPX_OK) printf(",\"text\":\"%s\"", text);
+        if ((text = malloc(cap)) && rupx_text_encode(ser, len, text, cap) == RUPX_OK) fprintf(RUPX_OUT, ",\"text\":\"%s\"", text);
         free(ser);
     }
     free(text);
-    printf("}\n");
+    fprintf(RUPX_OUT, "}\n");
 }
 
 /* Mark the arrangement coins a finalised transaction spends as pending in this wallet. */
@@ -292,14 +292,14 @@ static int finalize_and_send(rupx_wallet *w, const rupx_pst *p, int offline) {
         char *rh = malloc(2 * len + 1);
         if (rh) {
             rupx_tohex(raw, len, rh);
-            printf("{\"txid\":\"%s\",\"state\":\"SIGNED_OFFLINE\",\"raw\":\"%s\"}\n", hex, rh);
+            fprintf(RUPX_OUT, "{\"txid\":\"%s\",\"state\":\"SIGNED_OFFLINE\",\"raw\":\"%s\"}\n", hex, rh);
             free(rh);
         }
     } else if (!rupx_cli_broadcast(raw, len)) {
         free(raw);
         return 1;
     } else {
-        printf("{\"txid\":\"%s\",\"state\":\"SEEN_BY_NETWORK\",\"size\":%zu}\n", hex, len);
+        fprintf(RUPX_OUT, "{\"txid\":\"%s\",\"state\":\"SEEN_BY_NETWORK\",\"size\":%zu}\n", hex, len);
     }
     mark_pending(w, raw, len);
     free(raw);
@@ -397,7 +397,7 @@ static int cmd_arrange(rupx_net net, rupx_wallet *w, int argc, char **argv) {
             done++;
         }
         if (!done && strcmp(argv[1], "due") != 0) return fail(RUPX_ERR_MISSING_INPUT); /* nothing of ours to refresh */
-        if (!done) printf("{\"refreshed\":0}\n");
+        if (!done) fprintf(RUPX_OUT, "{\"refreshed\":0}\n");
         return rc;
     } else {
         return fail(RUPX_ERR_BAD_CONFIG);
@@ -538,9 +538,9 @@ static int cmd_swap(rupx_net net, rupx_wallet *w, int argc, char **argv) {
         to.amount = amount;
         if ((err = rupx_cli_pay(w, tip, &to, txid))) return fail(err);
         rupx_tohex(txid, 32, hex);
-        printf("{\"funding_txid\":\"%s\",", hex);
+        fprintf(RUPX_OUT, "{\"funding_txid\":\"%s\",", hex);
         rupx_cli_print_rupx("amount", amount, ",");
-        printf("\"note\":\"send the script below to the other party; they check it with arrange add before locking "
+        fprintf(RUPX_OUT, "\"note\":\"send the script below to the other party; they check it with arrange add before locking "
                "their side, which must refund later than height %u\"}\n", t.locktime);
         print_arr(net, w, a, tip, 0);
         return 0;
@@ -555,7 +555,7 @@ static int cmd_swap(rupx_net net, rupx_wallet *w, int argc, char **argv) {
         rupx_sha256(pre, 32, h);
         rupx_tohex(pre, 32, ph);
         rupx_tohex(h, 32, hh);
-        printf("{\"preimage\":\"%s\",\"hash\":\"%s\",\"note\":\"keep the preimage secret until you claim; share only "
+        fprintf(RUPX_OUT, "{\"preimage\":\"%s\",\"hash\":\"%s\",\"note\":\"keep the preimage secret until you claim; share only "
                "the hash. The other chain's HTLC must check SIZE 32 and SHA256 of the same hash\"}\n", ph, hh);
         memzero(pre, sizeof pre);
         memzero(ph, sizeof ph);
@@ -580,7 +580,7 @@ static int cmd_swap(rupx_net net, rupx_wallet *w, int argc, char **argv) {
     if (strcmp(cmd, "refund") == 0) {
         if (memcmp(t.refund, w->keys.arrange_x, 32) != 0) return fail(RUPX_ERR_INVALID_KEY);
         if (tip + 1 < t.locktime) {
-            printf("{\"error\":\"LOCKED\",\"refund_in_blocks\":%u}\n", t.locktime - tip - 1);
+            fprintf(RUPX_OUT, "{\"error\":\"LOCKED\",\"refund_in_blocks\":%u}\n", t.locktime - tip - 1);
             return 1;
         }
         return spend_alone(w, a, RUPX_PATH_REFUND, NULL, &me);
