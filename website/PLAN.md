@@ -84,7 +84,7 @@ Each has its switch, its data file and its page today. Going live means adding d
 | Audit report | `security` (on) | T133 reports | fill `audit` in `data/security.json`; put the PDF in `static/` or link it |
 | Fuzz results | `security` | each campaign run (T126) | update `fuzzing.runs`; link `docs/fuzzing.md` when written |
 | Outside rebuilds | `security` | T131 | append to `attestations` |
-| Security contact | `security` | owners choose an address | set `contact` |
+| Security contact | `security` | done: hello@rupaya.io | change `contact` in data/security.json and site.json |
 | Explorer | `explorer` (off) | public chain exists | turn on; `tools/snapshot.py --explorer`; rebuild on a timer |
 | Android wallet | `wallets` (on) | the app is built | change its `status` to `available`, add download to releases |
 | Translations | `translations` (off) | translators found | turn on to list wanted languages; translated pages are a later step (section 8) |
@@ -111,7 +111,7 @@ scripts. Recommended: two independent hosts plus one onion mirror from the first
 
 ## 8. Later, in order
 
-1. Security contact and hosting decision (owners).
+1. Hosting decision (owners). The contact is hello@rupaya.io.
 2. Testnet launch: turn on snapshots; a short "join the testnet" update.
 3. First release: releases, mirrors, signed site tarball.
 4. Translations: per-language string files and `ar/`, `ur/` pages with `dir="rtl"`

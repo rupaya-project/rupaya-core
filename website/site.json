@@ -1,6 +1,7 @@
 {
   "name": "Rupaya",
   "ticker": "RUPX",
+  "contact": "hello@rupaya.io",
   "tagline": "Money for the people, by the people.",
   "description": "Rupaya (RUPX) is a cryptocurrency with a fixed supply, no one in charge, and Islamic principles built into its rules. Follow its progress to mainnet.",
   "base_url": "https://rupaya.io/",

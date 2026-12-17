@@ -34,7 +34,6 @@ Two limits to know:
 | Testnet status and seed nodes | volunteers run seed nodes and the public testnet starts | T132 |
 | Security: audit | an independent audit is commissioned and reports | T133 |
 | Security: outside rebuilds | someone outside the team rebuilds a release | T131 |
-| Security: private contact | the owners publish a security address | before T132 |
 | Explorer (off) | there is a public chain to show | T132 |
 | Translations (off) | translators and reviewers for the eight launch languages | none yet |
 

@@ -123,6 +123,7 @@ def render(page, site, ctx):
 <p>This site is a convenience, not a dependency. The network needs no website, domain or company. If this page is gone, Rupaya is not. Anyone may mirror it; trust files by their signatures, not by where you found them.</p></div>
 {cols}
 </div>
+{f'<p class="fine">Contact: <a href="mailto:{e(site["contact"])}">{e(site["contact"])}</a></p>' if site.get("contact") else ""}
 <p class="fine">Built from commit {e(ctx['commit'])}{' plus uncommitted changes' if ctx.get('dirty') else ''} on {e(ctx['built'])}. No cookies, no trackers, no third-party requests.</p>
 </div></footer>
 <script src="{page.rel('site.js')}" defer></script>

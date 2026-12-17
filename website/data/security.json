@@ -1,7 +1,7 @@
 {
   "_doc": "Audit (T133), fuzzing (T126) and outside rebuilds (T131). contact: where to report privately (Markdown), or null.",
   "audit": {"auditor": null, "date": null, "report": null, "critical_open": null},
-  "contact": null,
+  "contact": "[hello@rupaya.io](mailto:hello@rupaya.io). Say it is a security report in the subject, and give us time to fix it before you tell anyone else",
   "fuzzing": {
     "goal": 1000000000,
     "source": "From the developers' T126 campaign record, 2026-12-12. A full write-up with the commands and corpora will be published with the code.",

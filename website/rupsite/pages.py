@@ -259,7 +259,7 @@ def testnet(ctx):
                        f'It is waiting for volunteer seed nodes. Once it runs, this box shows the latest height and peer count, as reported by volunteer nodes.</p>')
     seeds = ctx["seeds"]["testnet"]
     seed_html = ("<ul>" + "".join(f"<li><code>{e(s)}</code></li>" for s in seeds) + "</ul>") if seeds else \
-        empty("No seed nodes yet", '<p>Nobody has volunteered a seed node yet. A seed is an ordinary node at an address that does not change; it gets no special power. See "Run a seed node" in the ' + link(ctx, p, "library/testnet.html#run-a-seed-node", "testnet guide") + '.</p>')
+        empty("No seed nodes yet", '<p>Nobody has volunteered a seed node yet. A seed is an ordinary node at an address that does not change; it gets no special power. See "Run a seed node" in the ' + link(ctx, p, "library/testnet.html#run-a-seed-node", "testnet guide") + '.' + write_to(ctx, "to offer one") + '</p>')
     params = "".join(f'<tr><th scope="row">{e(k)}</th><td>{md.inline(v["testnet"])}</td><td>{md.inline(v["mainnet"])}</td></tr>'
                      for k, v in net["params"].items())
     p.body = head("Testnet", "Practice money, real rules",
@@ -414,7 +414,7 @@ def mirrors(ctx):
         rows = "".join(f'<tr><td>{e(kinds.get(x["kind"], x["kind"]))}</td><td><code>{e(x["address"])}</code></td><td>{e(x["operator"])}</td><td>{e(x["added"])}</td></tr>' for x in m)
         lst = f'<div class="table-wrap" tabindex="0" role="region" aria-label="Table, scrolls sideways on small screens"><table><thead><tr><th>Kind</th><th>Address</th><th>Run by</th><th>Added</th></tr></thead><tbody>{rows}</tbody></table></div>'
     else:
-        lst = empty("No mirrors listed yet", "<p>No public mirrors are listed yet. They come with the first release, as an onion address, an IPFS address and a torrent magnet link. Anyone can add one.</p>")
+        lst = empty("No mirrors listed yet", "<p>No public mirrors are listed yet. They come with the first release, as an onion address, an IPFS address and a torrent magnet link. Anyone can add one." + write_to(ctx, "to list yours") + "</p>")
     p.body = head("Mirrors", "No single point of failure",
                   "This site, the specification and every release can be copied and served by anyone. A takedown of one copy changes nothing.") + f"""
 <div class="wrap body">
@@ -564,6 +564,12 @@ def home_translated(ctx, lang):
 <p><a href="{p.rel('roadmap.html#launch')}">{e(s['read_more'])}</a></p>
 </div></section>"""
     return [p]
+
+
+def write_to(ctx, why):
+    """' Write to <contact> <why>.' when the site has a contact, else nothing."""
+    c = ctx["site"].get("contact")
+    return f' Write to <a href="mailto:{e(c)}">{e(c)}</a> {e(why)}.' if c else ""
 
 
 def not_found(ctx):
