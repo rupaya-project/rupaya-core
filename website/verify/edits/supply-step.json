@@ -1,0 +1,8 @@
+[
+ {
+  "file": "rupsite/facts.py",
+  "find": "    return n * SUBSIDY + (FINAL_BONUS if h >= MINT_BLOCKS else 0)",
+  "replace": "    return n * SUBSIDY + (FINAL_BONUS if h > MINT_BLOCKS else 0)",
+  "why": "bonus counted one block late in issued"
+ }
+]

@@ -1,0 +1,8 @@
+[
+ {
+  "file": "rupsite/facts.py",
+  "find": "FINAL_BONUS = 136_000 ",
+  "replace": "FINAL_BONUS = 135_000 ",
+  "why": "rounding remainder wrong, total short by 1,000 paisa"
+ }
+]

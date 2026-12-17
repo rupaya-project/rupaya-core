@@ -1,0 +1,19 @@
+# made by 100x verify mutate
+# command: python3 -I -m unittest discover -q -s tests -p test_facts.py -k test_preconditions_refuse_bad_heights
+# defect: rupsite/facts.py:16 edit: booleans accepted as heights
+# exit: 1
+# digest: cd8fe9347544f674
+FAIL  height-pre. a planted defect made the check fail at rupsite/facts.py:16: edit: booleans accepted as heights (exit 1)
+======================================================================
+FAIL: test_preconditions_refuse_bad_heights (test_facts.Supply.test_preconditions_refuse_bad_heights)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<project>/tests/test_facts.py", line 53, in test_preconditions_refuse_bad_heights
+    with self.assertRaises(ValueError, msg=repr(bad)):
+         ~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: ValueError not raised : True
+
+----------------------------------------------------------------------
+Ran 1 test in 0.017s
+
+FAILED (failures=1)

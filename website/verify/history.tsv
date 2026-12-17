@@ -1,0 +1,90 @@
+ts	id	event	commit	hash	note	result
+2026-12-16T16:27:56Z	supply-state	add	8e0a6d7	7e17389a9ec9781f	subsidy(h) and issued(h) are integers in paisa, never floats, and a height is a non-negative integer	unchecked
+2026-12-16T16:27:57Z	supply-step	add	8e0a6d7	7e17389a9ec9781f	issued(h) == issued(h-1) + subsidy(h) for every height h >= 1 tried, including both sides of 525,600	unchecked
+2026-12-16T16:27:59Z	height-pre	add	8e0a6d7	7e17389a9ec9781f	subsidy and issued raise ValueError for negative, fractional, boolean, string and None heights	unchecked
+2026-12-16T16:28:00Z	tasks-post	add	8e0a6d7	7e17389a9ec9781f	parse_tasks adds exactly one task per top-level checkbox line with a T-number, [x] and [X] both count as done, and done + open == total	unchecked
+2026-12-16T16:28:02Z	supply-cap	add	8e0a6d7	7e17389a9ec9781f	issued(h) <= 10^16 for every height, every block 1..525,599 pays exactly 19,025,875,190 paisa, and issued is exactly 10^16 from 525,600 on	unchecked
+2026-12-16T16:28:04Z	supply-end	add	8e0a6d7	7e17389a9ec9781f	the sum of subsidy over heights 0..525,609 is exactly 10^16 paisa, so issuance reaches the full supply at 525,600 and stops (assumes heights only grow)	unchecked
+2026-12-16T16:28:05Z	supply-state	run	8e0a6d7	7e17389a9ec9781f	exit 1, 0.6 s	broken
+2026-12-16T16:28:06Z	supply-step	run	8e0a6d7	7e17389a9ec9781f	exit 1, 0.8 s	broken
+2026-12-16T16:28:06Z	height-pre	run	8e0a6d7	7e17389a9ec9781f	exit 1, 0.6 s	broken
+2026-12-16T16:28:07Z	tasks-post	run	8e0a6d7	7e17389a9ec9781f	exit 1, 0.7 s	broken
+2026-12-16T16:28:08Z	supply-cap	run	8e0a6d7	7e17389a9ec9781f	exit 1, 0.8 s	broken
+2026-12-16T16:28:09Z	supply-end	run	8e0a6d7	7e17389a9ec9781f	exit 1, 0.7 s	broken
+2026-12-16T16:28:28Z	supply-state	run	8e0a6d7	7e17389a9ec9781f	exit 1, 0.8 s	broken
+2026-12-16T16:28:29Z	supply-step	run	8e0a6d7	7e17389a9ec9781f	exit 1, 0.9 s	broken
+2026-12-16T16:28:30Z	height-pre	run	8e0a6d7	7e17389a9ec9781f	exit 1, 0.7 s	broken
+2026-12-16T16:28:30Z	tasks-post	run	8e0a6d7	7e17389a9ec9781f	exit 1, 0.7 s	broken
+2026-12-16T16:28:31Z	supply-cap	run	8e0a6d7	7e17389a9ec9781f	exit 1, 0.8 s	broken
+2026-12-16T16:28:32Z	supply-end	run	8e0a6d7	7e17389a9ec9781f	exit 1, 0.7 s	broken
+2026-12-16T16:28:43Z	supply-state	amend	8e0a6d7	7e17389a9ec9781f	was {"property":"subsidy(h) and issued(h) are integers in paisa, never floats, and a height is a non-negative integer","covers":"rupsite/facts.py","command":"python3 -I -m unittest -q tests.test_facts.Supply.test_fmt_has_no_float_error tests.test_facts.Supply.test_hand_worked_total","level":"sampled"} evidence: tests/test_facts.py: python3 -I drops the cwd from sys.path, so the dotted module path failed to import; discover runs the same tests	unchecked
+2026-12-16T16:28:46Z	supply-step	amend	8e0a6d7	7e17389a9ec9781f	was {"property":"issued(h) == issued(h-1) + subsidy(h) for every height h >= 1 tried, including both sides of 525,600","covers":"rupsite/facts.py","command":"python3 -I -m unittest -q tests.test_facts.Supply.test_postcondition_issued_is_running_sum","level":"sampled"} evidence: tests/test_facts.py: python3 -I drops the cwd from sys.path, so the dotted module path failed to import; discover runs the same tests	unchecked
+2026-12-16T16:28:47Z	height-pre	amend	8e0a6d7	7e17389a9ec9781f	was {"property":"subsidy and issued raise ValueError for negative, fractional, boolean, string and None heights","covers":"rupsite/facts.py","command":"python3 -I -m unittest -q tests.test_facts.Supply.test_preconditions_refuse_bad_heights","level":"sampled"} evidence: tests/test_facts.py: python3 -I drops the cwd from sys.path, so the dotted module path failed to import; discover runs the same tests	unchecked
+2026-12-16T16:28:50Z	tasks-post	amend	8e0a6d7	7e17389a9ec9781f	was {"property":"parse_tasks adds exactly one task per top-level checkbox line with a T-number, [x] and [X] both count as done, and done + open == total","covers":"rupsite/facts.py","command":"python3 -I -m unittest -q tests.test_facts.Tasks","level":"sampled"} evidence: tests/test_facts.py: python3 -I drops the cwd from sys.path, so the dotted module path failed to import; discover runs the same tests	unchecked
+2026-12-16T16:28:51Z	supply-cap	amend	8e0a6d7	7e17389a9ec9781f	was {"property":"issued(h) <= 10^16 for every height, every block 1..525,599 pays exactly 19,025,875,190 paisa, and issued is exactly 10^16 from 525,600 on","covers":"rupsite/facts.py","command":"python3 -I -m unittest -q tests.test_facts.Supply.test_invariant_never_above_total_and_flat_after tests.test_facts.Supply.test_flat_reward","level":"exhaustive"} evidence: tests/test_facts.py: python3 -I drops the cwd from sys.path, so the dotted module path failed to import; discover runs the same tests	unchecked
+2026-12-16T16:28:53Z	supply-end	amend	8e0a6d7	7e17389a9ec9781f	was {"property":"the sum of subsidy over heights 0..525,609 is exactly 10^16 paisa, so issuance reaches the full supply at 525,600 and stops (assumes heights only grow)","covers":"rupsite/facts.py","command":"python3 -I -m unittest -q tests.test_facts.Supply.test_full_sum_exhaustive","level":"exhaustive"} evidence: tests/test_facts.py: python3 -I drops the cwd from sys.path, so the dotted module path failed to import; discover runs the same tests	unchecked
+2026-12-16T16:28:56Z	supply-state	run	8e0a6d7	7e17389a9ec9781f	exit 0, 1.2 s	holds
+2026-12-16T16:28:57Z	supply-step	run	8e0a6d7	7e17389a9ec9781f	exit 0, 1.2 s	holds
+2026-12-16T16:28:59Z	height-pre	run	8e0a6d7	7e17389a9ec9781f	exit 0, 0.8 s	holds
+2026-12-16T16:28:59Z	tasks-post	run	8e0a6d7	7e17389a9ec9781f	exit 0, 0.9 s	holds
+2026-12-16T16:29:00Z	supply-cap	run	8e0a6d7	7e17389a9ec9781f	exit 0, 2 s	holds
+2026-12-16T16:29:02Z	supply-end	run	8e0a6d7	7e17389a9ec9781f	exit 0, 2 s	holds
+2026-12-16T16:29:11Z	supply-state	run	8e0a6d7	7e17389a9ec9781f	exit 0, 0.9 s	holds
+2026-12-16T16:29:12Z	supply-step	run	8e0a6d7	7e17389a9ec9781f	exit 0, 1 s	holds
+2026-12-16T16:29:13Z	height-pre	run	8e0a6d7	7e17389a9ec9781f	exit 0, 0.8 s	holds
+2026-12-16T16:29:13Z	tasks-post	run	8e0a6d7	7e17389a9ec9781f	exit 0, 1 s	holds
+2026-12-16T16:29:14Z	supply-cap	run	8e0a6d7	7e17389a9ec9781f	exit 0, 2.4 s	holds
+2026-12-16T16:29:17Z	supply-end	run	8e0a6d7	7e17389a9ec9781f	exit 0, 2.4 s	holds
+2026-12-16T16:31:01Z	supply-state	mutate	8e0a6d7	7e17389a9ec9781f	killed 2, survived 0, invalid 0. 2 planted. Report in verify/mutation/supply-state.txt	killed 2 of 2
+2026-12-16T16:31:04Z	supply-step	mutate	8e0a6d7	7e17389a9ec9781f	killed 1, survived 0, invalid 0. 1 planted. Report in verify/mutation/supply-step.txt	killed 1 of 1
+2026-12-16T16:31:08Z	height-pre	mutate	8e0a6d7	7e17389a9ec9781f	killed 2, survived 0, invalid 0. 2 planted. Report in verify/mutation/height-pre.txt	killed 2 of 2
+2026-12-16T16:31:18Z	supply-cap	mutate	8e0a6d7	7e17389a9ec9781f	killed 2, survived 0, invalid 0. 2 planted. Report in verify/mutation/supply-cap.txt	killed 2 of 2
+2026-12-16T16:31:26Z	supply-end	mutate	8e0a6d7	7e17389a9ec9781f	killed 1, survived 0, invalid 0. 1 planted. Report in verify/mutation/supply-end.txt	killed 1 of 1
+2026-12-16T16:31:36Z	tasks-post	amend	8e0a6d7	7e17389a9ec9781f	was {"property":"parse_tasks adds exactly one task per top-level checkbox line with a T-number, [x] and [X] both count as done, and done + open == total","covers":"rupsite/facts.py","command":"python3 -I -m unittest discover -q -s tests -p test_facts.py -k Tasks","level":"sampled"} evidence: tests/test_facts.py: the mutation copy holds only website/, so the test that reads the real tasks.md cannot run there; the fixture tests check the same postcondition and test_build checks the real file	unchecked
+2026-12-16T16:31:40Z	tasks-post	run	8e0a6d7	7e17389a9ec9781f	exit 0, 1.7 s	holds
+2026-12-16T16:31:49Z	tasks-post	mutate	8e0a6d7	7e17389a9ec9781f	killed 2, survived 0, invalid 0. 2 planted. Report in verify/mutation/tasks-post.txt	killed 2 of 2
+2026-12-16T16:32:23Z	waived-rupsite-init-py	waive	8e0a6d7		empty package marker	waived
+2026-12-16T16:32:27Z	waived-rupsite-art-py	waive	8e0a6d7		SVG drawing; output is checked by eye in the screenshots and its supply numbers come from facts.issued	waived
+2026-12-16T16:32:31Z	waived-rupsite-layout-py	waive	8e0a6d7		markup and copy; the facts they show come from facts.py and are checked by tests/test_build.py (home vs tasks.md, supply numbers, empty states, links)	waived
+2026-12-16T16:32:31Z	waived-rupsite-pages-py	waive	8e0a6d7		markup and copy; the facts they show come from facts.py and are checked by tests/test_build.py (home vs tasks.md, supply numbers, empty states, links)	waived
+2026-12-16T16:32:36Z	waived-tools-package-py	waive	8e0a6d7		glue around tarfile/gzip; reproducibility is checked by building and packing twice and comparing SHA256SUMS	waived
+2026-12-16T16:32:40Z	md-escape	add	8e0a6d7	31fbf4cdcacd8803	md.render and md.inline never emit raw HTML from the source, and never emit a javascript: or data: link	unchecked
+2026-12-16T16:32:43Z	site-links	add	8e0a6d7	0a1dc40ab7bb612c	every built site, with any one feature on, all on or all off, has 0 broken internal links and 0 resources loaded from another host	unchecked
+2026-12-16T16:32:49Z	data-shape	add	8e0a6d7	0a1dc40ab7bb612c	the build refuses bad data: a release sha256 that is not 64 hex, fewer than two signers, a launch gate not in tasks.md, a translation missing a gate, or replacing a folder it did not make	unchecked
+2026-12-16T16:32:53Z	calc-parity	add	8e0a6d7	3bac68e41b417c37	the supply calculator in site.js gives the same RUPX as facts.issued for heights 0, 1, 2, 262800, 525599, 525600, 525601 and 10^9	unchecked
+2026-12-16T16:32:56Z	block-parse	add	8e0a6d7	e23492ac1d770278	snapshot.block_summary reads the timestamp and transaction count of standalone and merge-mined blocks, and read_varint rejects TRUNCATED, NONMINIMAL and OVERFLOW per SPEC 1.2	unchecked
+2026-12-16T16:33:02Z	supply-state	run	8e0a6d7	7e17389a9ec9781f	exit 0, 1.1 s	holds
+2026-12-16T16:33:03Z	supply-step	run	8e0a6d7	7e17389a9ec9781f	exit 0, 1.8 s	holds
+2026-12-16T16:33:04Z	height-pre	run	8e0a6d7	7e17389a9ec9781f	exit 0, 1.2 s	holds
+2026-12-16T16:33:06Z	tasks-post	run	8e0a6d7	7e17389a9ec9781f	exit 0, 1.1 s	holds
+2026-12-16T16:33:07Z	supply-cap	run	8e0a6d7	7e17389a9ec9781f	exit 0, 3.2 s	holds
+2026-12-16T16:33:10Z	supply-end	run	8e0a6d7	7e17389a9ec9781f	exit 0, 2.9 s	holds
+2026-12-16T16:33:13Z	md-escape	run	8e0a6d7	31fbf4cdcacd8803	exit 0, 1.1 s	holds
+2026-12-16T16:33:14Z	site-links	run	8e0a6d7	0a1dc40ab7bb612c	exit 0, 31.1 s	holds
+2026-12-16T16:33:45Z	data-shape	run	8e0a6d7	0a1dc40ab7bb612c	exit 0, 7 s	holds
+2026-12-16T16:33:52Z	calc-parity	run	8e0a6d7	3bac68e41b417c37	exit 0, 7.7 s	holds
+2026-12-16T16:34:00Z	block-parse	run	8e0a6d7	e23492ac1d770278	exit 0, 1.7 s	holds
+2026-12-16T16:34:21Z	md-escape	mutate	8e0a6d7	31fbf4cdcacd8803	killed 2, survived 0, invalid 0. 2 planted. Report in verify/mutation/md-escape.txt	killed 2 of 2
+2026-12-16T16:34:27Z	block-parse	mutate	8e0a6d7	e23492ac1d770278	killed 2, survived 0, invalid 0. 2 planted. Report in verify/mutation/block-parse.txt	killed 2 of 2
+2026-12-16T16:35:17Z	supply-state	run	8e0a6d7	7e17389a9ec9781f	exit 0, 1 s	holds
+2026-12-16T16:35:18Z	supply-step	run	8e0a6d7	7e17389a9ec9781f	exit 0, 0.8 s	holds
+2026-12-16T16:35:19Z	height-pre	run	8e0a6d7	7e17389a9ec9781f	exit 0, 0.9 s	holds
+2026-12-16T16:35:20Z	tasks-post	run	8e0a6d7	7e17389a9ec9781f	exit 0, 0.8 s	holds
+2026-12-16T16:35:21Z	supply-cap	run	8e0a6d7	7e17389a9ec9781f	exit 0, 1.9 s	holds
+2026-12-16T16:35:23Z	supply-end	run	8e0a6d7	7e17389a9ec9781f	exit 0, 2.1 s	holds
+2026-12-16T16:35:25Z	md-escape	run	8e0a6d7	31fbf4cdcacd8803	exit 0, 0.8 s	holds
+2026-12-16T16:35:25Z	site-links	run	8e0a6d7	0a1dc40ab7bb612c	exit 0, 25.4 s	holds
+2026-12-16T16:35:51Z	data-shape	run	8e0a6d7	0a1dc40ab7bb612c	exit 0, 6.5 s	holds
+2026-12-16T16:35:57Z	calc-parity	run	8e0a6d7	3bac68e41b417c37	exit 0, 6.9 s	holds
+2026-12-16T16:36:04Z	block-parse	run	8e0a6d7	e23492ac1d770278	exit 0, 1.3 s	holds
+2026-12-16T16:37:11Z	supply-state	run	8e0a6d7	7e17389a9ec9781f	exit 0, 0.8 s	holds
+2026-12-16T16:37:12Z	supply-step	run	8e0a6d7	7e17389a9ec9781f	exit 0, 0.7 s	holds
+2026-12-16T16:37:12Z	height-pre	run	8e0a6d7	7e17389a9ec9781f	exit 0, 0.7 s	holds
+2026-12-16T16:37:13Z	tasks-post	run	8e0a6d7	7e17389a9ec9781f	exit 0, 0.7 s	holds
+2026-12-16T16:37:14Z	supply-cap	run	8e0a6d7	7e17389a9ec9781f	exit 0, 5 s	holds
+2026-12-16T16:37:19Z	supply-end	run	8e0a6d7	7e17389a9ec9781f	exit 0, 4 s	holds
+2026-12-16T16:37:23Z	md-escape	run	8e0a6d7	31fbf4cdcacd8803	exit 0, 1.4 s	holds
+2026-12-16T16:37:24Z	site-links	run	8e0a6d7	0a1dc40ab7bb612c	exit 0, 34.6 s	holds
+2026-12-16T16:37:59Z	data-shape	run	8e0a6d7	0a1dc40ab7bb612c	exit 0, 7.3 s	holds
+2026-12-16T16:38:06Z	calc-parity	run	8e0a6d7	3bac68e41b417c37	exit 0, 4.3 s	holds
+2026-12-16T16:38:10Z	block-parse	run	8e0a6d7	e23492ac1d770278	exit 0, 0.6 s	holds

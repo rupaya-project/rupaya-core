@@ -1,0 +1,7 @@
+# hand-seeded defect in a throwaway copy: build.py: '        if len(r["signers"]) < 2:' -> '        if len(r["signers"]) < 1:'
+$ python3 -I -m unittest discover -q -s tests -p test_build.py -k bad_data -k refuses -k missing_a_gate
+FAIL: test_bad_data_fails_the_build (test_build.Build.test_bad_data_fails_the_build)
+AssertionError: BuildError not raised
+Ran 3 tests in 3.245s
+FAILED (failures=1)
+FAIL  data-shape: exit 1 with the defect in place

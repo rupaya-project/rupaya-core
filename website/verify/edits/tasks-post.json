@@ -1,0 +1,14 @@
+[
+ {
+  "file": "rupsite/facts.py",
+  "find": "TASK_RE = re.compile(r\"^- \\[([ xX])\\]",
+  "replace": "TASK_RE = re.compile(r\"^- \\[([ x])\\]",
+  "why": "upper-case [X] no longer counted"
+ },
+ {
+  "file": "rupsite/facts.py",
+  "find": "\"done\": m.group(1) != \" \",",
+  "replace": "\"done\": m.group(1) == \"x\",",
+  "why": "[X] parsed as open"
+ }
+]

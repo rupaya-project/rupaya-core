@@ -1,0 +1,19 @@
+# made by 100x verify mutate
+# command: python3 -I -m unittest discover -q -s tests -p test_md.py
+# defect: rupsite/md.py:39 edit: inline text no longer escaped
+# exit: 1
+# digest: ce0b9094f8bb4ece
+FAIL  md-escape. a planted defect made the check fail at rupsite/md.py:39: edit: inline text no longer escaped (exit 1)
+======================================================================
+FAIL: test_raw_html_is_escaped (test_md.Markdown.test_raw_html_is_escaped)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<project>/tests/test_md.py", line 12, in test_raw_html_is_escaped
+    self.assertNotIn("<script>", out)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+AssertionError: '<script>' unexpectedly found in '<p><script>alert(1)</script></p>\n<p><strong><b>x</b></strong></p>'
+
+----------------------------------------------------------------------
+Ran 6 tests in 0.013s
+
+FAILED (failures=1)

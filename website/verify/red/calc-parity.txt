@@ -1,0 +1,7 @@
+# hand-seeded defect in a throwaway copy: static/site.js: 'return n * S + (h >= M ? F : 0n);' -> 'return n * S + (h > M ? F : 0n);'
+$ python3 -I -m unittest discover -q -s tests -p test_build.py -k calculator
+FAIL: test_calculator_js_matches_python (test_build.Build.test_calculator_js_matches_python)
+AssertionError: Lists differ: ['0.0[84 chars]0', '99,999,999.99864000', '100,000,000.000000[23 chars]000'] != ['0.0[84 chars]0', '100,000,000.00000000', '100,000,000.00000[24 chars]000']
+Ran 1 test in 3.290s
+FAILED (failures=1)
+FAIL  calc-parity: exit 1 with the defect in place

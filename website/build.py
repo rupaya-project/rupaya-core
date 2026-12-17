@@ -190,6 +190,11 @@ def build(out, flags=None, repo=None, drafts=False, languages=None):
     validate(data, by_id)
 
     gates = [dict(g, task=by_id[g["id"]]) for g in data["launch"]["gates"]]
+    fz = data["security"]["fuzzing"]
+    met = sum(r["inputs"] >= fz["goal"] and r["crashes"] == 0 for r in fz["runs"])
+    for g in gates:
+        if g["id"] == "T126" and not g["task"]["done"]:
+            g["progress"] = f"So far: {met} of {len(fz['runs'])} parsers done, 0 crashes."
     stage = next(s for s in data["launch"]["stages"] if s["until"] is None or not by_id[s["until"]]["done"])
 
     posts = sorted((parse_post(p) for p in (HERE / "content/updates").glob("*.md")),
@@ -219,6 +224,7 @@ def build(out, flags=None, repo=None, drafts=False, languages=None):
     planned |= {f"{lang['code']}/index.html" for lang in langs}
 
     commit = git(repo, "rev-parse", "--short", "HEAD") or "unknown"
+    tree_dirty = bool(git(repo, "status", "--porcelain", "--untracked-files=no"))
     epoch = os.environ.get("SOURCE_DATE_EPOCH") or git(repo, "log", "-1", "--format=%ct") or "0"
     built = dt.datetime.fromtimestamp(int(epoch), dt.timezone.utc).strftime("%Y-%m-%d")
     tasks_ct = git(repo, "log", "-1", "--format=%cs", "--", "specs/001-rupx-protocol-v1/tasks.md") or built
@@ -226,7 +232,7 @@ def build(out, flags=None, repo=None, drafts=False, languages=None):
 
     ctx = {
         "site": site, "tracker": tracker, "gates": gates, "stage": stage, "posts": posts,
-        "data": data, "commit": commit, "built": built,
+        "data": data, "commit": commit, "built": built, "dirty": tree_dirty,
         "tasks_date": tasks_ct + (" (plus uncommitted edits)" if dirty else ""),
         "task": lambda tid: by_id[tid],
         "seeds": {n: parse_seeds((repo / f"contrib/seeds/{n}.txt").read_text(encoding="utf-8"))
@@ -278,7 +284,7 @@ def build(out, flags=None, repo=None, drafts=False, languages=None):
             (out / path).write_text(svg, encoding="utf-8")
     (out / "feed.xml").write_text(feed(site, posts, built), encoding="utf-8")
     (out / "status.json").write_text(pages.as_json({
-        "commit": commit, "built": built, "stage": stage["label"],
+        "commit": commit, "dirty": tree_dirty, "built": built, "stage": stage["label"],
         "tasks": {"done": tracker["done"], "total": tracker["total"]},
         "open": [t["id"] for t in tracker["open_tasks"]],
         "supply_paisa": facts.TOTAL_SUPPLY, "features": f,

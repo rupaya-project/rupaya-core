@@ -44,7 +44,8 @@ def ledger(ctx, page, limit=None):
     for g in ctx["gates"][:limit]:
         cls, word = gate_state(g["task"])
         rows.append(f'<li><span class="id">{task_link(page, g["id"])}</span>'
-                    f'<span class="what"><b>{e(g["title"])}</b><span>{e(g["why"])}</span></span>'
+                    f'<span class="what"><b>{e(g["title"])}</b><span>{e(g["why"])}</span>'
+                    + (f'<span class="progress">{e(g["progress"])}</span>' if g.get("progress") else "") + '</span>'
                     f'<span class="pill {cls}">{word}</span></li>')
     return f'<ol class="ledger">{"".join(rows)}</ol>'
 
@@ -65,7 +66,7 @@ def home(ctx):
     p = Page("index.html", site["name"], "", nav="home")
     gates_open = sum(not g["task"]["done"] for g in ctx["gates"])
     pillars = [
-        ("01", "No rulers", "No admin keys, no pause switch, no blacklist, no checkpoints. Nobody can freeze or reverse a payment, including us. The network keeps going if every founder disappears."),
+        ("01", "No rulers", "No admin keys, no pause switch, no blacklist, no checkpoints. Nobody can freeze or reverse a payment, including us. It is built so the network keeps going if every founder disappears."),
         ("02", "Shariah by construction", "No interest, no gambling, no hidden terms. The rules make riba, maysir and gharar impossible in the protocol, rather than merely discouraged. There is no Shariah board. The reasoning is public for anyone to judge."),
         ("03", "Fixed supply, fair mint", f"Exactly {fmt_rupx(TOTAL_SUPPLY, 0)} RUPX, mined over {MINT_BLOCKS:,} blocks (about two years) on ordinary CPUs. No pre-mine, no founder coins, no sale. Then no new coins, ever."),
     ]
@@ -90,7 +91,7 @@ def home(ctx):
 <div class="eyebrow">{e(site['ticker'])} · not live yet · no coins exist</div>
 <h1>{e(site['tagline'])}</h1>
 <p class="hero-facts"><span><b>{fmt_rupx(TOTAL_SUPPLY, 0)}</b> RUPX, fixed forever</span><span><b>{gates_open}</b> steps left to mainnet</span></p>
-<p class="lede">Rupaya is a cryptocurrency with a fixed supply and no one in charge. Islamic principles are built into its rules. It keeps working through censorship, shutdowns and war. It is not live yet, and this site shows exactly what is left.</p>
+<p class="lede">Rupaya is a cryptocurrency with a fixed supply and no one in charge. Islamic principles are built into its rules. It is built to keep working through censorship, shutdowns and war. It is not live yet, and this site shows exactly what is left.</p>
 <div class="cta"><a class="btn primary" href="{p.rel('roadmap.html#launch')}">See the launch checklist</a><a class="btn" href="{p.rel('updates/index.html')}">Read the updates</a></div>
 </div>
 <div class="hero-art">{art.hero_star()}
@@ -367,12 +368,12 @@ def security(ctx):
 <h2 id="reproducible">Reproducible builds</h2>
 <p>Releases are built with Guix so that anyone can rebuild them from the published code and get the same bytes. That is how you know a binary contains only the code you can read.</p>
 {repro}
-<h2 id="tests">What runs on every change</h2>
+<h2 id="tests">What is checked before every commit</h2>
 <ul><li>Unit tests, every published test vector, and sanitizer builds (AddressSanitizer, UndefinedBehaviorSanitizer).</li>
 <li>A second implementation of transaction validation, written from SPEC.md alone, that must agree with every vector.</li>
 <li>A supply test that fails any build able to create more than 100,000,000 RUPX.</li>
 <li>Checks that no admin key, checkpoint, oracle or value-creating opcode has crept in.</li>
-<li>The core and the script engine running every vector on ARM, RISC-V and ESP32 microcontrollers.</li></ul>
+<li>The microcontroller test harness, built for the host, running the same checks and vectors as the device images. Runs on real ARM, RISC-V and ESP32 images under an emulator are done by hand; the RP2040 and ESP32-S3 images leave out the post-quantum vectors, which do not fit in their memory.</li></ul>
 <h2 id="report">Report a problem</h2>
 {report}
 </div>"""

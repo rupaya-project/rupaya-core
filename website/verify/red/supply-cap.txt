@@ -1,0 +1,19 @@
+# made by 100x verify mutate
+# command: python3 -I -m unittest discover -q -s tests -p test_facts.py -k test_invariant_never_above_total_and_flat_after -k test_flat_reward
+# defect: rupsite/facts.py:32 edit: issuance never stops
+# exit: 1
+# digest: b754367ee246fa13
+FAIL  supply-cap. a planted defect made the check fail at rupsite/facts.py:32: edit: issuance never stops (exit 1)
+======================================================================
+FAIL: test_invariant_never_above_total_and_flat_after (test_facts.Supply.test_invariant_never_above_total_and_flat_after)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<project>/tests/test_facts.py", line 39, in test_invariant_never_above_total_and_flat_after
+    self.assertLessEqual(issued(h), TOTAL_SUPPLY)
+    ~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 10000019025875190 not less than or equal to 10000000000000000
+
+----------------------------------------------------------------------
+Ran 2 tests in 1.076s
+
+FAILED (failures=1)

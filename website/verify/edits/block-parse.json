@@ -1,0 +1,14 @@
+[
+ {
+  "file": "tools/snapshot.py",
+  "find": "    (timestamp,) = struct.unpack_from(\"<Q\", b, 68)",
+  "replace": "    (timestamp,) = struct.unpack_from(\">Q\", b, 68)",
+  "why": "timestamp read big-endian"
+ },
+ {
+  "file": "tools/snapshot.py",
+  "find": "            if n and byte == 0:\n                raise ValueError(\"NONMINIMAL\")\n",
+  "replace": "",
+  "why": "non-minimal varints accepted"
+ }
+]

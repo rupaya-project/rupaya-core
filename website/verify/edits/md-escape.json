@@ -1,0 +1,14 @@
+[
+ {
+  "file": "rupsite/md.py",
+  "find": "    text = html.escape(text, quote=False)\n",
+  "replace": "    text = text\n",
+  "why": "inline text no longer escaped"
+ },
+ {
+  "file": "rupsite/md.py",
+  "find": "    if re.match(r\"(?i)^\\s*(javascript|data|vbscript):\", url):",
+  "replace": "    if re.match(r\"^\\s*(javascript|vbscript):\", url):",
+  "why": "data: and mixed-case javascript: links allowed"
+ }
+]

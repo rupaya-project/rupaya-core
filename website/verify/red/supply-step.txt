@@ -1,0 +1,19 @@
+# made by 100x verify mutate
+# command: python3 -I -m unittest discover -q -s tests -p test_facts.py -k test_postcondition_issued_is_running_sum
+# defect: rupsite/facts.py:33 edit: bonus counted one block late in issued
+# exit: 1
+# digest: b3af6e1314fe8451
+FAIL  supply-step. a planted defect made the check fail at rupsite/facts.py:33: edit: bonus counted one block late in issued (exit 1)
+======================================================================
+FAIL: test_postcondition_issued_is_running_sum (test_facts.Supply.test_postcondition_issued_is_running_sum)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<project>/tests/test_facts.py", line 35, in test_postcondition_issued_is_running_sum
+    self.assertEqual(issued(h), issued(h - 1) + subsidy(h), h)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 9999999999864000 != 10000000000000000 : 525600
+
+----------------------------------------------------------------------
+Ran 1 test in 0.009s
+
+FAILED (failures=1)

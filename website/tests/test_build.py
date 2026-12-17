@@ -173,6 +173,13 @@ class Build(unittest.TestCase):
             build.validate(dict(data, releases=bad), ids)
         with self.assertRaises(build.BuildError):
             build.validate(data, ids - {"T133"})  # a gate that is not in tasks.md
+        one_signer = {"releases": [{"version": "1.0", "date": "2027-01-01", "signers": ["a"],
+                                    "files": [{"name": "x", "size": 1, "sha256": "0" * 64}]}]}
+        with self.assertRaisesRegex(build.BuildError, "two signers"):
+            build.validate(dict(data, releases=one_signer), ids)
+        bad_mirror = {"mirrors": [{"kind": "ftp", "address": "x", "operator": "y", "added": "2027-01-01"}]}
+        with self.assertRaises(build.BuildError):
+            build.validate(dict(data, mirrors=bad_mirror), ids)
 
     def test_translation_renders_right_to_left(self):
         out = self.tmp / "i18n"

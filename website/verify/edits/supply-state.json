@@ -1,0 +1,14 @@
+[
+ {
+  "file": "rupsite/facts.py",
+  "find": "        s += \".\" + f\"{frac:08d}\"[:decimals]",
+  "replace": "        s += \".\" + f\"{frac:8d}\"[:decimals]",
+  "why": "decimals padded with spaces"
+ },
+ {
+  "file": "rupsite/facts.py",
+  "find": "SUBSIDY = 19_025_875_190 ",
+  "replace": "SUBSIDY = 19_025_875_191 ",
+  "why": "per-block subsidy off by one paisa"
+ }
+]

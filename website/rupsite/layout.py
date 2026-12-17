@@ -92,6 +92,11 @@ def render(page, site, ctx):
 <title>{e(full_title)}</title>
 <meta name="description" content="{e(page.desc or site['description'])}">
 <meta name="referrer" content="no-referrer">
+<meta property="og:title" content="{e(full_title)}">
+<meta property="og:description" content="{e(page.desc or site['description'])}">
+<meta property="og:type" content="website">
+<meta name="theme-color" content="#F4EFE4" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#12100C" media="(prefers-color-scheme: dark)">
 <meta name="color-scheme" content="light dark">
 <link rel="icon" href="{page.rel('favicon.svg')}" type="image/svg+xml">
 <link rel="stylesheet" href="{page.rel('style.css')}">
@@ -119,7 +124,7 @@ def render(page, site, ctx):
 <p>This site is a convenience, not a dependency. The network needs no website, domain or company. If this page is gone, Rupaya is not. Anyone may mirror it; trust files by their signatures, not by where you found them.</p></div>
 {cols}
 </div>
-<p class="fine">Built from commit {e(ctx['commit'])} on {e(ctx['built'])}. No cookies, no trackers, no third-party requests.</p>
+<p class="fine">Built from commit {e(ctx['commit'])}{' plus uncommitted changes' if ctx.get('dirty') else ''} on {e(ctx['built'])}. No cookies, no trackers, no third-party requests.</p>
 </div></footer>
 <script src="{page.rel('site.js')}" defer></script>
 </body>

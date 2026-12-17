@@ -1,0 +1,9 @@
+# hand-seeded defect in a throwaway copy: build.py: '            if src_path is None and path in planned:' -> '            if src_path is None:'
+$ python3 -I -m unittest discover -q -s tests -p test_build.py -k links
+FAIL: test_each_feature_alone_has_no_broken_links (test_build.Build.test_each_feature_alone_has_no_broken_links)
+AssertionError: Tuples differ: ([(PosixPath('updates/2026-11-29-constituti[291 chars], []) != ([], [])
+FAIL: test_no_broken_links_no_external_loads (test_build.Build.test_no_broken_links_no_external_loads)
+AssertionError: Lists differ: [(PosixPath('updates/2026-11-29-constituti[286 chars]ml')] != []
+Ran 2 tests in 6.701s
+FAILED (failures=2)
+FAIL  site-links: exit 1 with the defect in place

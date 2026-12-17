@@ -1,0 +1,14 @@
+[
+ {
+  "file": "rupsite/facts.py",
+  "find": "if isinstance(h, bool) or not isinstance(h, int) or h < 0:",
+  "replace": "if not isinstance(h, int) or h < 0:",
+  "why": "booleans accepted as heights"
+ },
+ {
+  "file": "rupsite/facts.py",
+  "find": "or not isinstance(h, int) or h < 0:",
+  "replace": "or not isinstance(h, int) or h < -1:",
+  "why": "height -1 accepted"
+ }
+]

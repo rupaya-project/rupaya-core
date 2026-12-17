@@ -1,0 +1,19 @@
+# made by 100x verify mutate
+# command: python3 -I -m unittest discover -q -s tests -p test_facts.py -k test_full_sum_exhaustive
+# defect: rupsite/facts.py:10 edit: rounding remainder wrong, total short by 1,000 paisa
+# exit: 1
+# digest: 85c0eaccf3cb276e
+FAIL  supply-end. a planted defect made the check fail at rupsite/facts.py:10: edit: rounding remainder wrong, total short by 1,000 paisa (exit 1)
+======================================================================
+FAIL: test_full_sum_exhaustive (test_facts.Supply.test_full_sum_exhaustive)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<project>/tests/test_facts.py", line 45, in test_full_sum_exhaustive
+    self.assertEqual(sum(subsidy(h) for h in range(MINT_BLOCKS + 10)), TOTAL_SUPPLY)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 9999999999999000 != 10000000000000000
+
+----------------------------------------------------------------------
+Ran 1 test in 1.946s
+
+FAILED (failures=1)

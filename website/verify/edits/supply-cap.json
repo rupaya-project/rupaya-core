@@ -1,0 +1,14 @@
+[
+ {
+  "file": "rupsite/facts.py",
+  "find": "    n = min(h, MINT_BLOCKS)",
+  "replace": "    n = h",
+  "why": "issuance never stops"
+ },
+ {
+  "file": "rupsite/facts.py",
+  "find": "    if h == 0 or h > MINT_BLOCKS:",
+  "replace": "    if h == 0 or h > MINT_BLOCKS + 1:",
+  "why": "one extra block pays a subsidy"
+ }
+]
