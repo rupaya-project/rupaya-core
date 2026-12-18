@@ -179,6 +179,46 @@ RUPX_TEST(test_words_restore_same_wallet_and_receive) {
         r = call(dir_d, "pass d", "wallet", "balance", NULL);
         RUPX_CHECK(r && strstr(r, "\"balance\":\"1.50000000\""));
         free(r);
+
+        /* A node that restarts forgets waiting payments; the wallet offers its own again on sync. */
+        {
+            char *txid;
+            const char *node_args[3];
+            char nd[320];
+            int up = 0, code = -1;
+            r = send(dir_a, "pass one", to, "2", NULL);
+            txid = field(r, "txid");
+            free(r);
+            RUPX_CHECK(txid != NULL);
+            r = call(node_dir, NULL, "stop", NULL, NULL);
+            free(r);
+            for (i = 0; i < 100 && rupx_node_running(&code); i++) nap();
+            snprintf(nd, sizeof nd, "-datadir=%s", node_dir);
+            node_args[0] = "-regtest";
+            node_args[1] = nd;
+            node_args[2] = "-nolisten";
+            RUPX_CHECK_EQ_INT(rupx_node_start(3, node_args), 0);
+            for (i = 0; i < 200 && !up; i++) {
+                r = call(node_dir, NULL, "getinfo", NULL, NULL);
+                up = r && strstr(r, "\"height\"") != NULL;
+                free(r);
+                if (!up) nap();
+            }
+            r = call(node_dir, NULL, "getrawmempool", NULL, NULL);
+            RUPX_CHECK(r && txid && !strstr(r, txid)); /* forgotten */
+            free(r);
+            r = call(dir_a, "pass one", "wallet", "sync", NULL);
+            free(r);
+            r = call(node_dir, NULL, "getrawmempool", NULL, NULL);
+            RUPX_CHECK(r && txid && strstr(r, txid)); /* offered again */
+            free(r);
+            r = call(node_dir, NULL, "generate", "1", key);
+            free(r);
+            r = call(dir_d, "pass d", "wallet", "balance", NULL);
+            RUPX_CHECK(r && strstr(r, "\"balance\":\"3.50000000\""));
+            free(r);
+            free(txid);
+        }
         free(to);
     }
 

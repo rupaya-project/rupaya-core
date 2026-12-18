@@ -17,6 +17,8 @@
 
 /* Add an address to the known list (deduplicated). Returns 1 if new. */
 int rupx_discovery_add(rupx_node *n, const char *addr);
+/* Remember a -connect address: redialed every 10 s while it is not a peer. Returns 1 if new. */
+int rupx_discovery_add_connect(rupx_node *n, const char *addr);
 /* Load the seeds compiled in for n->net. */
 void rupx_discovery_load_seeds(rupx_node *n);
 /* Load a peer-list file: one address per line, '#' comments. Returns the count added or -1. */

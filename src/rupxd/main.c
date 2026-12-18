@@ -134,6 +134,7 @@ int rupxd_main(int argc, char **argv) {
     fflush(stdout);
     for (i = 0; i < n_connect; i++) {
         int t = rupx_discovery_transport_for(&node, connects[i]);
+        rupx_discovery_add_connect(&node, connects[i]); /* dialed again if the link drops */
         if (t < 0 || rupx_node_connect_via(&node, (size_t)t, connects[i]) != RUPX_OK)
             fprintf(stderr, "warning: cannot reach %s%s\n", connects[i], t < 0 ? " (no transport for that address)" : "");
     }

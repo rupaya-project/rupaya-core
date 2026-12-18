@@ -17,6 +17,15 @@ int rupx_discovery_add(rupx_node *n, const char *addr) {
     return 1;
 }
 
+int rupx_discovery_add_connect(rupx_node *n, const char *addr) {
+    size_t i, len = strlen(addr);
+    if (len == 0 || len >= RUPX_ADDR_MAX || n->n_connects == sizeof n->connects / sizeof n->connects[0]) return 0;
+    for (i = 0; i < n->n_connects; i++)
+        if (strcmp(n->connects[i], addr) == 0) return 0;
+    memcpy(n->connects[n->n_connects++], addr, len + 1);
+    return 1;
+}
+
 void rupx_discovery_load_seeds(rupx_node *n) {
     const char *const *list = n->net == RUPX_NET_MAINNET ? rupx_seeds_mainnet
                               : n->net == RUPX_NET_TESTNET ? rupx_seeds_testnet : NULL;
@@ -116,8 +125,13 @@ void rupx_discovery_step(rupx_node *n) {
     for (i = 0; i < n->n_transports; i++) /* LAN beacons: dial whoever the transport heard */
         if (strcmp(n->transports[i]->ops->caps(n->transports[i]).name, "lan") == 0)
             while (rupx_lan_next_peer(n->transports[i], addr, sizeof addr)) dial(n, i, addr);
-    if (now < n->last_discovery + 10 || n->n_addrs == 0) return;
+    if (now < n->last_discovery + 10 || (n->n_addrs == 0 && n->n_connects == 0)) return;
     n->last_discovery = now;
+    for (i = 0; i < n->n_connects; i++) { /* the peers the user named come back first */
+        int t = rupx_discovery_transport_for(n, n->connects[i]);
+        if (t >= 0) dial(n, (size_t)t, n->connects[i]); /* no-op while it is still a peer */
+    }
+    if (n->n_addrs == 0) return;
     for (i = 0; i < n->n_peers; i++) live += n->peers[i].ready && rupx_node_is_live(n, &n->peers[i]);
     /* Two new dials per 10 s round, cycling through known addresses. */
     for (tries = 0; live < RUPX_OUTBOUND_TARGET && tries < n->n_addrs && tries < 2; tries++) {

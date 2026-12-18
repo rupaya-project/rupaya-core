@@ -291,6 +291,17 @@ int rupx_wallet_sync(rupx_wallet *w, rupx_rpc_fn rpc, uint32_t *tip_out) {
             char hex[65];
             rupx_tohex(w->hist[i].txid, 32, hex);
             if (w->hist[i].state == RUPX_PAY_SIGNED_OFFLINE && strstr(reply, hex)) rupx_pay_seen(&w->hist[i]);
+            /* Sent, unconfirmed and gone from the node (it restarted, or dropped it): offer it again.
+             * If its coins were spent elsewhere the node refuses it, and the block scan marks it FAILED. */
+            else if (w->hist[i].state == RUPX_PAY_SEEN && w->hist[i].outgoing && w->hist[i].raw &&
+                     !strstr(reply, hex)) {
+                char *raw = malloc(2 * w->hist[i].raw_len + 1);
+                if (raw) {
+                    rupx_tohex(w->hist[i].raw, w->hist[i].raw_len, raw);
+                    free(call1(rpc, "sendrawtransaction", raw));
+                    free(raw);
+                }
+            }
         }
         free(reply);
     }

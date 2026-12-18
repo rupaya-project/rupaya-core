@@ -66,6 +66,8 @@ typedef struct rupx_node {
     char addrs[RUPX_MAX_ADDRS][RUPX_ADDR_MAX]; /* addresses learned from PEERS messages */
     size_t n_addrs;
     size_t addr_next;     /* discovery.c: next address to dial */
+    char connects[16][RUPX_ADDR_MAX]; /* -connect: dialed again whenever dropped, never shared in PEERS */
+    size_t n_connects;
     uint64_t last_discovery;
     uint64_t nonce;
     int light;            /* -light: headers only, payments proved by FULL peers (light.c) */
