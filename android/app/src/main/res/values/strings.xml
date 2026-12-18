@@ -122,6 +122,12 @@
     <string name="advanced_hide">Hide advanced</string>
     <string name="peer_body">The computer this phone first connects to. Any Rupaya node works; none is special.</string>
     <string name="save">Save</string>
+    <string name="network">Network</string>
+    <string name="network_mainnet">Mainnet (real RUPX)</string>
+    <string name="network_not_yet">Opens on launch day, after the testnet.</string>
+    <string name="network_testnet">Testnet (public test coins)</string>
+    <string name="network_regtest">Regtest (a test chain on your computer)</string>
+    <string name="network_restart">Saved. The app switches network the next time it starts.</string>
     <string name="peer_restart">Saved. It is used the next time the app starts.</string>
     <string name="about">This phone</string>
     <!-- %1$s is the network name (regtest, testnet), %2$d height, %3$d peer count. -->
@@ -133,7 +139,11 @@
     <string name="mining_rate">%1$s hashes a second</string>
     <string name="mining_start">Start mining</string>
     <string name="mining_stop">Stop mining</string>
-    <string name="mining_note">Uses the phone\'s processor and battery while it runs, also with the app in the background. Mined coins show up below after a block.</string>
+    <string name="mining_note">Mines only while the phone is charging, has at least 30% battery and stays cool, also with the app in the background. Mined coins show up below after a block.</string>
+    <string name="mining_starting">Starting…</string>
+    <string name="pause_unplugged">Paused: plug in the charger to mine</string>
+    <string name="pause_battery">Paused: charging up to 30% first</string>
+    <string name="pause_hot">Paused: letting the phone cool down</string>
     <string name="mining_no_node">Waiting for the node inside the app.</string>
     <string name="mining_syncing">Waiting for the node to finish syncing.</string>
     <string name="mining_no_memory">Not enough memory to mine on this phone.</string>

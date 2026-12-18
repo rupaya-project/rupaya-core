@@ -5,7 +5,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 sealed interface Screen {
@@ -26,25 +30,52 @@ interface Prefs {
     var backedUp: Boolean
     var peer: String
     var theme: String
+    /** "testnet" or "regtest"; read once at start, so a change applies on the next start. */
+    var network: String
+}
+
+/** The phone's power, read from the system's battery broadcast. */
+data class PowerState(val plugged: Boolean, val level: Int, val tempC: Double)
+
+/**
+ * Why mining must wait, or null. Mining runs only on the charger, from 30 % battery (it keeps going
+ * down to 25 %), and below 37 °C (it keeps going up to 40 °C): a phone left mining stays cool and charged.
+ * The gaps keep it from starting and stopping every few seconds at a limit.
+ */
+fun miningPause(p: PowerState?, mining: Boolean): String? = when {
+    p == null -> null // no reading (tests): no limit
+    !p.plugged -> "pause_unplugged"
+    p.level < (if (mining) 25 else 30) -> "pause_battery"
+    p.tempC >= (if (mining) 40.0 else 37.0) -> "pause_hot"
+    else -> null
 }
 
 /**
  * The emulator reaches its computer at 10.0.2.2. A real phone on USB reaches it at 127.0.0.1 once the
  * computer runs `adb reverse tcp:27865 tcp:27865`; any other node is set in Settings.
  */
-fun defaultPeer(): String {
+fun defaultPeer(net: Network): String {
+    if (net != Network.REGTEST) return net.defaultPeer // testnet: the seed peers compiled into the node
     val emulator = android.os.Build.FINGERPRINT.contains("generic") || android.os.Build.HARDWARE.contains("ranchu")
     return if (emulator) Network.REGTEST.defaultPeer else "127.0.0.1:27865"
 }
 
 class AndroidPrefs(context: Context) : Prefs {
     private val p = context.getSharedPreferences("rupaya", Context.MODE_PRIVATE)
+    override var network: String
+        // New installs join the testnet; one that already holds a regtest wallet (from before there
+        // was a choice) stays there until switched in Settings.
+        get() = p.getString("network", null) ?: if (p.getBoolean("backed_up", false)) "regtest" else "testnet"
+        set(v) { p.edit().putString("network", v).commit() }
+    private val net = Network.named(network) // fixed for this run, like the node
+    /** Each network has its own wallet, so its own backup flag and peer. Regtest keeps the keys it had before. */
+    private fun key(name: String) = if (net == Network.REGTEST) name else "$name.${net.dirName}"
     override var backedUp: Boolean
-        get() = p.getBoolean("backed_up", false)
-        set(v) { p.edit().putBoolean("backed_up", v).commit() } // written before we go on: start() trusts it
+        get() = p.getBoolean(key("backed_up"), false)
+        set(v) { p.edit().putBoolean(key("backed_up"), v).commit() } // written before we go on: start() trusts it
     override var peer: String
-        get() = p.getString("peer", null) ?: defaultPeer()
-        set(v) = p.edit().putString("peer", v).apply()
+        get() = p.getString(key("peer"), null) ?: defaultPeer(net)
+        set(v) = p.edit().putString(key("peer"), v).apply()
     override var theme: String
         get() = p.getString("theme", "indigo") ?: "indigo"
         set(v) = p.edit().putString("theme", v).apply()
@@ -57,6 +88,9 @@ class AndroidPrefs(context: Context) : Prefs {
 class AppModel(
     val wallet: Wallet, val prefs: Prefs, private val io: CoroutineDispatcher = Dispatchers.IO,
     val mnemonic: Mnemonic? = null, // null in tests that use made-up words; the core checks again on restore
+    private val power: () -> PowerState? = { null },
+    /** Lives as long as the process: the mining guard keeps checking with the app in the background. */
+    private val background: CoroutineScope? = null,
 ) {
     var screen by mutableStateOf<Screen>(Screen.Welcome)
         private set
@@ -90,6 +124,12 @@ class AppModel(
     var mineThreads by mutableStateOf(2)
         private set
     private var lastSample: Pair<Long, Long>? = null // (time ms, hashes)
+    /** The user asked to mine; the guard runs the miner only while miningPause allows. */
+    var mineWanted by mutableStateOf(false)
+        private set
+    var minePause by mutableStateOf<String?>(null)
+        private set
+    private var guard: Job? = null
 
     /** Words exist only between create and a passed quiz. */
     var words: List<String>? = null
@@ -248,15 +288,51 @@ class AppModel(
     }
 
     suspend fun startMining() {
-        val p = pass ?: return
-        work { if (!wallet.startMining(p, mineThreads)) throw WalletError("mine_busy") } ?: return
-        lastSample = null
-        pollMining()
+        if (pass == null) return
+        mineWanted = true
+        guardTick()
+        background?.let { scope ->
+            guard?.cancel()
+            guard = scope.launch {
+                while (mineWanted) {
+                    delay(5000)
+                    guardTick()
+                }
+            }
+        }
     }
 
     suspend fun stopMining() {
+        mineWanted = false
+        guard?.cancel()
+        guard = null
+        minePause = null
         withContext(io) { wallet.stopMining() }
         pollMining()
+    }
+
+    /** Run or pause the miner to match what the user asked and what the phone's power allows. */
+    suspend fun guardTick() {
+        val p = pass ?: return
+        val on = withContext(io) { wallet.mining().on }
+        val why = if (mineWanted) miningPause(power(), on) else null
+        minePause = why
+        try {
+            if (mineWanted && why == null && !on) {
+                withContext(io) { if (!wallet.startMining(p, mineThreads)) throw WalletError("mine_busy") }
+                lastSample = null
+            } else if (on && (!mineWanted || why != null)) {
+                withContext(io) { wallet.stopMining() }
+            }
+        } catch (e: WalletError) {
+            error = e.code
+        }
+        pollMining()
+    }
+
+    fun setNetwork(name: String) {
+        prefs.network = name
+        notice = "network_restart"
     }
 
     fun changeMineThreads(by: Int, cores: Int) {

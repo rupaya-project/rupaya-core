@@ -89,6 +89,7 @@ import kotlinx.coroutines.launch
 import org.rupaya.wallet.Amount
 import org.rupaya.wallet.AppModel
 import org.rupaya.wallet.BackupQuiz
+import org.rupaya.wallet.Network
 import org.rupaya.wallet.Payment
 import org.rupaya.wallet.R
 import org.rupaya.wallet.Screen
@@ -552,19 +553,28 @@ fun MiningCard(m: AppModel) {
     Spacer(Modifier.height(8.dp))
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f).semantics { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite }) {
+            val pause = m.minePause
             Ltr {
-                Text(if (on) stringResource(R.string.mining_rate, "%.0f".format(m.hashRate)) else stringResource(R.string.mining_off),
-                    style = Type.title.copy(fontFeatureSettings = "tnum"), color = if (on) p.good else p.ink)
+                Text(
+                    when {
+                        on -> stringResource(R.string.mining_rate, "%.0f".format(m.hashRate))
+                        m.mineWanted && pause != null -> message(pause)
+                        m.mineWanted -> stringResource(R.string.mining_starting)
+                        else -> stringResource(R.string.mining_off)
+                    },
+                    style = Type.title.copy(fontFeatureSettings = "tnum"),
+                    color = if (on) p.good else if (m.mineWanted) p.accent else p.ink,
+                )
             }
             if (s != null && (on || s.blocks > 0)) {
                 Text(androidx.compose.ui.res.pluralStringResource(R.plurals.mining_blocks, s.blocks.toInt(), s.blocks.toInt()), style = Type.small, color = p.mute)
             }
         }
         // Threads: fewer keeps the phone cool; the miner restarts to change it.
-        TextButton(onClick = { m.changeMineThreads(-1, cores) }, enabled = !on && m.mineThreads > 1,
+        TextButton(onClick = { m.changeMineThreads(-1, cores) }, enabled = !m.mineWanted && m.mineThreads > 1,
             modifier = Modifier.semantics { contentDescription = "fewer threads" }) { Text("−", style = Type.title, color = p.accent) }
         Text(androidx.compose.ui.res.pluralStringResource(R.plurals.mining_threads, m.mineThreads, m.mineThreads), style = Type.small, color = p.ink)
-        TextButton(onClick = { m.changeMineThreads(1, cores) }, enabled = !on && m.mineThreads < cores,
+        TextButton(onClick = { m.changeMineThreads(1, cores) }, enabled = !m.mineWanted && m.mineThreads < cores,
             modifier = Modifier.semantics { contentDescription = "more threads" }) { Text("+", style = Type.title, color = p.accent) }
     }
     if (on && s != null && s.problem != 0) {
@@ -573,8 +583,8 @@ fun MiningCard(m: AppModel) {
     }
     if (s != null && !on && s.problem == 3) Text(stringResource(R.string.mining_no_memory), style = Type.small, color = p.danger)
     Spacer(Modifier.height(10.dp))
-    Secondary(stringResource(if (on) R.string.mining_stop else R.string.mining_start), enabled = !m.busy) {
-        scope.launch { if (on) m.stopMining() else m.startMining() }
+    Secondary(stringResource(if (m.mineWanted) R.string.mining_stop else R.string.mining_start), enabled = !m.busy) {
+        scope.launch { if (m.mineWanted) m.stopMining() else m.startMining() }
     }
     Text(stringResource(R.string.mining_note), style = Type.small, color = p.mute, modifier = Modifier.padding(top = 8.dp))
 }
@@ -727,6 +737,26 @@ fun SettingsScreen(m: AppModel) {
         var advanced by remember { mutableStateOf(false) }
         TextButton(onClick = { advanced = !advanced }, contentPadding = PaddingValues(0.dp)) {
             Text(stringResource(if (advanced) R.string.advanced_hide else R.string.advanced).uppercase() + if (advanced) "  ▴" else "  ▾", style = Type.label, color = p.accent)
+        }
+        if (advanced) {
+            Text(stringResource(R.string.network).uppercase(), style = Type.label, color = p.mute)
+            Spacer(Modifier.height(6.dp))
+            val labels = mapOf("mainnet" to R.string.network_mainnet, "testnet" to R.string.network_testnet, "regtest" to R.string.network_regtest)
+            Network.ALL.forEach { net ->
+                val chosen = m.prefs.network == net.dirName
+                Row(
+                    Modifier.fillMaxWidth().selectable(selected = chosen, enabled = net.ready, role = Role.RadioButton) { m.setNetwork(net.dirName) }
+                        .padding(vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(stringResource(labels.getValue(net.dirName)), style = Type.body, color = if (net.ready) p.ink else p.mute)
+                        if (!net.ready) Text(stringResource(R.string.network_not_yet), style = Type.small, color = p.mute)
+                    }
+                    if (chosen) Text("✓", style = Type.body, color = p.accent)
+                }
+            }
+            Spacer(Modifier.height(16.dp))
         }
         if (advanced) {
             Text(stringResource(R.string.peer).uppercase(), style = Type.label, color = p.mute)

@@ -11,11 +11,16 @@ data class Mining(val on: Boolean, val hashes: Long, val threads: Int, val block
 data class Payment(val txid: String, val incoming: Boolean, val amount: Long, val state: String, val confirmations: Int)
 
 /** Where the node and its peers live. The app runs a node of its own; there is no server. */
-data class Network(val flag: String, val dirName: String, val defaultPeer: String) {
+data class Network(val flag: String, val dirName: String, val defaultPeer: String, val ready: Boolean = true) {
     companion object {
+        /** Not ready until its genesis block is mined on launch day (T134): the node refuses it before. */
+        val MAINNET = Network("-mainnet", "mainnet", "", ready = false)
         // The emulator reaches the computer it runs on at 10.0.2.2; regtest's port is 27865.
         val REGTEST = Network("-regtest", "regtest", "10.0.2.2:27865")
         val TESTNET = Network("-testnet", "testnet", "")
+        val ALL = listOf(MAINNET, TESTNET, REGTEST)
+        /** An unknown name, or a network that is not ready yet, falls back to the testnet. */
+        fun named(name: String) = ALL.firstOrNull { it.dirName == name && it.ready } ?: TESTNET
     }
 }
 
@@ -26,7 +31,7 @@ data class Network(val flag: String, val dirName: String, val defaultPeer: Strin
 class Wallet(private val bridge: Bridge, filesDir: File, val network: Network = Network.REGTEST) {
     val dir = File(filesDir, network.dirName)
     val file = File(dir, "wallet.dat")
-    private val base get() = listOf(network.flag, "-datadir=${dir.path}")
+    private val base get() = listOfNotNull(network.flag.takeIf { network != Network.MAINNET }, "-datadir=${dir.path}")
 
     fun exists() = file.exists()
 

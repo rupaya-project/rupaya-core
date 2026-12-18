@@ -69,6 +69,7 @@ class AppModelTest {
         override var backedUp = false
         override var peer = ""
         override var theme = "brass"
+        override var network = "regtest"
     }
 
     private fun setup(): Triple<AppModel, FakeBridge, MemPrefs> {
@@ -127,6 +128,56 @@ class AppModelTest {
         m.stopMining()
         assertFalse(m.mining!!.on)
         assertEquals(0.0, m.hashRate, 0.0)
+    }
+
+    @Test fun miningWaitsForPowerAndCoolness() {
+        val ok = PowerState(plugged = true, level = 80, tempC = 30.0)
+        assertNull(miningPause(ok, mining = false))
+        assertEquals("pause_unplugged", miningPause(ok.copy(plugged = false), mining = true))
+        assertEquals("pause_battery", miningPause(ok.copy(level = 27), mining = false)) // starts only from 30 %
+        assertNull(miningPause(ok.copy(level = 27), mining = true)) // keeps going down to 25 %
+        assertEquals("pause_battery", miningPause(ok.copy(level = 24), mining = true))
+        assertEquals("pause_hot", miningPause(ok.copy(tempC = 40.0), mining = true))
+        assertEquals("pause_hot", miningPause(ok.copy(tempC = 38.0), mining = false)) // resumes under 37 °C
+        assertNull(miningPause(ok.copy(tempC = 38.0), mining = true))
+    }
+
+    @Test fun miningPausesWhenUnpluggedAndResumesWhenPluggedIn() = runBlocking {
+        val dir = Files.createTempDirectory("rupx").toFile()
+        val b = FakeBridge(dir)
+        var power = PowerState(plugged = true, level = 80, tempC = 30.0)
+        val m = AppModel(Wallet(b, dir), MemPrefs(), Dispatchers.Unconfined, power = { power })
+        m.start()
+        m.restoreWords(words.joinToString(" "))
+        m.restore(words, "long enough", "long enough")
+        m.startMining()
+        assertNotNull(b.mine)
+        power = power.copy(plugged = false)
+        m.guardTick()
+        assertNull(b.mine) // stopped
+        assertTrue(m.mineWanted) // but still wanted
+        assertEquals("pause_unplugged", m.minePause)
+        power = power.copy(plugged = true)
+        m.guardTick()
+        assertNotNull(b.mine)
+        assertNull(m.minePause)
+        m.stopMining()
+        assertNull(b.mine)
+        assertFalse(m.mineWanted)
+        m.guardTick()
+        assertNull(b.mine) // stays off
+    }
+
+    @Test fun switchingNetworkTakesEffectOnRestart() = runBlocking {
+        val (m, _, prefs) = setup()
+        m.start()
+        m.setNetwork("testnet")
+        assertEquals("testnet", prefs.network)
+        assertEquals("network_restart", m.notice)
+        assertEquals(Network.TESTNET, Network.named("testnet"))
+        assertEquals(Network.REGTEST, Network.named("regtest"))
+        assertEquals(Network.TESTNET, Network.named("mainnet")) // no mainnet before its genesis block exists
+        assertEquals(listOf("mainnet", "testnet", "regtest"), Network.ALL.map { it.dirName })
     }
 
     @Test fun anUnfinishedBackupIsDiscardedOnRestart() = runBlocking {

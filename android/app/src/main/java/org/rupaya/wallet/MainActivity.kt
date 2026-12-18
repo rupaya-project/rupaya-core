@@ -51,9 +51,28 @@ class MainActivity : ComponentActivity() {
         private var shared: AppModel? = null
 
         /** One model per process: the node, the unlocked wallet and the screen survive the activity. */
-        fun model(a: ComponentActivity): AppModel = shared ?: AppModel(
-            Wallet(NativeBridge, a.applicationContext.filesDir), AndroidPrefs(a.applicationContext),
-            mnemonic = Mnemonic(a.assets.open("bip39_english.txt").bufferedReader().readLines()),
-        ).also { shared = it }
+        fun model(a: ComponentActivity): AppModel = shared ?: run {
+            val ctx = a.applicationContext
+            val prefs = AndroidPrefs(ctx)
+            val net = Network.named(prefs.network)
+            AppModel(
+                Wallet(NativeBridge, ctx.filesDir, net), prefs,
+                mnemonic = Mnemonic(a.assets.open("bip39_english.txt").bufferedReader().readLines()),
+                power = { power(ctx) },
+                background = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Main),
+            )
+        }.also { shared = it }
+
+        /** The sticky battery broadcast: plugged in, level, temperature (tenths of °C). */
+        private fun power(ctx: android.content.Context): PowerState? {
+            val i = ctx.registerReceiver(null, android.content.IntentFilter(android.content.Intent.ACTION_BATTERY_CHANGED)) ?: return null
+            val level = i.getIntExtra(android.os.BatteryManager.EXTRA_LEVEL, -1)
+            val scale = i.getIntExtra(android.os.BatteryManager.EXTRA_SCALE, 100)
+            return PowerState(
+                plugged = i.getIntExtra(android.os.BatteryManager.EXTRA_PLUGGED, 0) != 0,
+                level = if (level < 0 || scale <= 0) 0 else level * 100 / scale,
+                tempC = i.getIntExtra(android.os.BatteryManager.EXTRA_TEMPERATURE, 0) / 10.0,
+            )
+        }
     }
 }
