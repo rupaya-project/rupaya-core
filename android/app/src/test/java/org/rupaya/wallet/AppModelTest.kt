@@ -20,6 +20,7 @@ class AppModelTest {
         val payments = mutableListOf<String>()
         val sent = mutableListOf<Pair<String, String>>()
         val calls = mutableListOf<List<String>>()
+        var peers = 1
         var blockDuringEachRead = false // mining on regtest: blocks land between two wallet reads
         override fun call(args: List<String>, passphrase: String?): String {
             calls += args
@@ -32,7 +33,7 @@ class AppModelTest {
         private fun answer(cmd: List<String>, passphrase: String?): String {
             val file = File(dir, "regtest/wallet.dat")
             return when {
-                cmd == listOf("getinfo") -> """{"result":{"height":${5 + payments.size},"headers":${5 + payments.size},"peers":1}}""" // each payment came in its own block
+                cmd == listOf("getinfo") -> """{"result":{"height":${5 + payments.size},"headers":${5 + payments.size},"peers":$peers}}""" // each payment came in its own block
                 cmd.take(2) == listOf("wallet", "create") -> {
                     file.parentFile.mkdirs(); file.writeText("x"); pass = passphrase
                     """{"words":"${words.joinToString(" ")}","birth_height":1}"""
@@ -201,14 +202,18 @@ class AppModelTest {
 
     @Test fun miningWaitsForPowerAndCoolness() {
         val ok = PowerState(plugged = true, level = 80, tempC = 30.0)
-        assertNull(miningPause(ok, mining = false))
-        assertEquals("pause_unplugged", miningPause(ok.copy(plugged = false), mining = true))
-        assertEquals("pause_battery", miningPause(ok.copy(level = 27), mining = false)) // starts only from 30 %
-        assertNull(miningPause(ok.copy(level = 27), mining = true)) // keeps going down to 25 %
-        assertEquals("pause_battery", miningPause(ok.copy(level = 24), mining = true))
-        assertEquals("pause_hot", miningPause(ok.copy(tempC = 40.0), mining = true))
-        assertEquals("pause_hot", miningPause(ok.copy(tempC = 38.0), mining = false)) // resumes under 37 °C
-        assertNull(miningPause(ok.copy(tempC = 38.0), mining = true))
+        assertNull(miningPause(ok, mining = false, peers = 1))
+        assertEquals("pause_unplugged", miningPause(ok.copy(plugged = false), mining = true, peers = 1))
+        assertEquals("pause_battery", miningPause(ok.copy(level = 27), mining = false, peers = 1)) // starts only from 30 %
+        assertNull(miningPause(ok.copy(level = 27), mining = true, peers = 1)) // keeps going down to 25 %
+        assertEquals("pause_battery", miningPause(ok.copy(level = 24), mining = true, peers = 1))
+        assertEquals("pause_hot", miningPause(ok.copy(tempC = 40.0), mining = true, peers = 1))
+        assertEquals("pause_hot", miningPause(ok.copy(tempC = 38.0), mining = false, peers = 1)) // resumes under 37 °C
+        assertNull(miningPause(ok.copy(tempC = 38.0), mining = true, peers = 1))
+        // Alone, a phone would mine a chain of its own that the network later throws away.
+        assertEquals("pause_no_peers", miningPause(ok, mining = true, peers = 0))
+        assertEquals("pause_no_peers", miningPause(ok, mining = false, peers = null)) // node not answering
+        assertEquals("pause_unplugged", miningPause(ok.copy(plugged = false), mining = false, peers = 0)) // the fix the user can make comes first
     }
 
     @Test fun miningPausesWhenUnpluggedAndResumesWhenPluggedIn() = runBlocking {
@@ -230,6 +235,13 @@ class AppModelTest {
         m.guardTick()
         assertNotNull(b.mine)
         assertNull(m.minePause)
+        b.peers = 0
+        m.guardTick()
+        assertNull(b.mine)
+        assertEquals("pause_no_peers", m.minePause)
+        b.peers = 2
+        m.guardTick()
+        assertNotNull(b.mine)
         m.stopMining()
         assertNull(b.mine)
         assertFalse(m.mineWanted)

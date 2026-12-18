@@ -159,6 +159,7 @@
     <string name="mining_starting">Starting…</string>
     <string name="pause_unplugged">Paused: plug in the charger to mine</string>
     <string name="pause_battery">Paused: charging up to 30% first</string>
+    <string name="pause_no_peers">Paused: waiting to connect to other nodes</string>
     <string name="pause_hot">Paused: letting the phone cool down</string>
     <string name="mining_no_node">Waiting for the node inside the app.</string>
     <string name="mining_syncing">Waiting for the node to finish syncing.</string>

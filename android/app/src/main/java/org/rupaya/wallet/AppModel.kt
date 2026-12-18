@@ -43,13 +43,14 @@ data class PowerState(val plugged: Boolean, val level: Int, val tempC: Double)
 /**
  * Why mining must wait, or null. Mining runs only on the charger, from 30 % battery (it keeps going
  * down to 25 %), and below 37 °C (it keeps going up to 40 °C): a phone left mining stays cool and charged.
- * The gaps keep it from starting and stopping every few seconds at a limit.
+ * The gaps keep it from starting and stopping every few seconds at a limit. It also needs at least
+ * one peer (null: the node did not answer): alone, it would mine a chain the network later discards.
  */
-fun miningPause(p: PowerState?, mining: Boolean): String? = when {
-    p == null -> null // no reading (tests): no limit
-    !p.plugged -> "pause_unplugged"
-    p.level < (if (mining) 25 else 30) -> "pause_battery"
-    p.tempC >= (if (mining) 40.0 else 37.0) -> "pause_hot"
+fun miningPause(p: PowerState?, mining: Boolean, peers: Int?): String? = when {
+    p != null && !p.plugged -> "pause_unplugged" // p null: no reading (tests), no power limit
+    p != null && p.level < (if (mining) 25 else 30) -> "pause_battery"
+    p != null && p.tempC >= (if (mining) 40.0 else 37.0) -> "pause_hot"
+    peers == null || peers == 0 -> "pause_no_peers"
     else -> null
 }
 
@@ -319,7 +320,8 @@ class AppModel(
     suspend fun guardTick() {
         val p = pass ?: return
         val on = withContext(io) { wallet.mining().on }
-        val why = if (mineWanted) miningPause(power(), on) else null
+        val peers = runCatching { withContext(io) { wallet.info() } }.getOrNull()?.peers
+        val why = if (mineWanted) miningPause(power(), on, peers) else null
         minePause = why
         try {
             if (mineWanted && why == null && !on) {
