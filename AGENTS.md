@@ -43,9 +43,10 @@ and where things stand. Read it before touching anything.
 | `tests/` | `unit/`, `vectors/` (hex vectors plus the Python reference in `vectors/gen/`), `integration/` (shell, regtest), `fuzz/`, `mcu/` (QEMU device runs), `sim/`, `docs/` (document checks) |
 | `docs/superpowers/` | design specs and implementation plans from AI-assisted work |
 
-There is **no graphical wallet yet**. The Android app is designed and approved
-(`docs/superpowers/specs/2026-12-01-android-wallet-design.md`), but it has no implementation
-plan or code. `contrib/android/build.sh` only cross-compiles the node and CLI for phones.
+There is **no graphical wallet on `main` yet**. The Android app (Kotlin and Compose over
+`src/rupx-mobile`, design `docs/superpowers/specs/2026-12-01-android-wallet-design.md`) is built
+on branch `100x/android-wallet`, not merged. `contrib/android/build.sh` only cross-compiles the
+node and CLI for phones.
 
 ## Build and test
 
@@ -92,19 +93,17 @@ cmake --preset default && cmake --build --preset default && ctest --preset defau
 - The owner writes in short messages and wants plain answers: what is done, what is left, and
   what risk remains.
 
-## Where things stand (2026-12-12)
+## Where things stand (2026-12-18)
 
 **Done:** phases 1–9 of the protocol, and phase 11, post-quantum savings (T135–T138):
 - SLH-DSA-SHA2-128s (SPEC §1.5);
 - the `PAY_PQ` output type 0x03 and version 3 addresses (§2, §7.4);
 - savings keys from the same 24 words (§9.5);
 - the wallet's savings pocket: `wallet savings`, `savingsaddress`, `tosavings`, `send … --from savings`;
-- release signing with `contrib/release/rupx-sign` instead of OpenSSH.
-
-**Finishing now:** the last docs commit for phase 11, one small fix to the release-signing
-test, and a final review of the whole post-quantum change. The working ledger for that plan is
-`.superpowers/sdd/2026-12-05-post-quantum-savings/progress.md`. It is git-ignored scratch and is
-deleted when the plan finishes.
+- release signing with `contrib/release/rupx-sign` instead of OpenSSH;
+- after the final review (166ba5e): a wallet never hands out more than 20 savings addresses
+  past its highest paid one (SPEC §9.5, `test_savings_gap`), and `verify-sigs.sh` matches file
+  names exactly.
 
 **Open, needing people or time** (tasks.md phase 10):
 - **T126 fuzz campaign:** `fuzz_script`, `fuzz_tx`, `fuzz_block` and `fuzz_envelope` each ran
@@ -116,8 +115,15 @@ deleted when the plan finishes.
 - **T133:** independent security audit, including `slhdsa.c`.
 - **T134:** publish the code 30 days or more before mainnet; mine genesis on launch day.
 
-**Next piece of product work:** an implementation plan for the Android wallet, from its
-approved design. The design's milestone 3 includes the savings pocket.
+**Android wallet** (branch `100x/android-wallet`, not merged, not pushed): milestones 1 and 2
+of the design are done: the `rupx_call` bridge, create with a backup quiz, restore, unlock, home
+and receive, with a full node inside the app on regtest. It is receive only and regtest only.
+`android/demo-regtest.sh` runs a test chain on this computer for it. Build with
+`cd android && gradle :app:installDebug` (system Gradle, no wrapper).
+
+**Next piece of product work:** a testnet the app can join (seed peers in
+`contrib/seeds/testnet.txt`, still empty), then Send (design milestone 3, which also holds the
+savings pocket).
 
 **Known small debts** (logged, not urgent):
 - The RPC socket write loop has no overall deadline. On Linux, accepted sockets are blocking.
@@ -125,3 +131,5 @@ approved design. The design's milestone 3 includes the savings pocket.
 - The scanner can miss a savings payment to a high key index that comes earlier in the same
   block than a lower one, until a rescan.
 - `rupx_dest_output_type` maps unknown destinations to `PAY_SCRIPT`.
+- After a chain switch the wallet can skip a payment in a block height it already scanned,
+  until a rescan (seen on regtest with the Android app).
