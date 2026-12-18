@@ -18,4 +18,19 @@ int rupx_node_start(int argc, const char *const *argv);
 /* 1 while the node thread runs, 0 once it has returned (its exit code in *code if not NULL). */
 int rupx_node_running(int *code);
 
+#include <stdint.h>
+
+/* Mining for the app (test networks): getblocktemplate -> RandomX on `threads` threads ->
+ * submitblock, paying `payout_hex` (the wallet's mining key), on its own thread until stopped.
+ * Talks to the node at `rpc_path`. Returns 0 when started, -1 if already running or bad input. */
+int rupx_mine_start(const char *rpc_path, const char *payout_hex, unsigned threads);
+
+/* Ask the miner to stop and wait until it has. */
+void rupx_mine_stop(void);
+
+/* out[0] 1 while mining, out[1] hashes since start, out[2] threads, out[3] blocks the node
+ * accepted, out[4] why it is stuck or ended: 0 fine, 1 no node, 2 no block template (syncing),
+ * 3 RandomX could not start (memory). */
+void rupx_mine_status(uint64_t out[5]);
+
 #endif

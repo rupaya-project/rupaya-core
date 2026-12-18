@@ -8,8 +8,15 @@ if(ANDROID)
   add_library(rupx SHARED rupx_jni.c)
   target_include_directories(rupx PRIVATE ${CMAKE_SOURCE_DIR}/vendor/qrencode ${CMAKE_SOURCE_DIR}/vendor/randomx/src)
   target_link_libraries(rupx PRIVATE rupx-mobile qrencode log rupx_warnings)
-  # The RandomX arm64 JIT jumps outside its code buffer inside the app process (Pixel 6,
-  # Android 17), so the app uses the interpreter: same hashes, slower. See rupx_jni.c.
-  target_link_options(rupx PRIVATE -Wl,--wrap=randomx_get_flags)
+  # Keep the static libraries' symbols inside librupx.so. Exported, the RandomX arm64 JIT
+  # template's branch to randomx_program_aarch64_main_loop goes through the PLT, and the copied
+  # code then jumps out of its buffer (the in-app crash of 2026-12-16). The check enforces it.
+  target_link_options(rupx PRIVATE -Wl,--exclude-libs,ALL)
+  if(ANDROID_ABI STREQUAL "arm64-v8a")
+  add_custom_command(TARGET rupx POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -DOBJDUMP=${CMAKE_OBJDUMP} -DNM=${CMAKE_NM} -DLIB=$<TARGET_FILE:rupx>
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/check_jit_template.cmake
+    VERBATIM)
+  endif()
   set_target_properties(rupx PROPERTIES LINKER_LANGUAGE CXX)
 endif()

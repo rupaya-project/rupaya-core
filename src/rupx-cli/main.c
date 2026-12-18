@@ -24,8 +24,8 @@ static char rpc_path[600];
 FILE *rupx_out;
 const char *rupx_cli_passphrase;
 
-/* Send ["arg0","arg1",...] and return the reply (malloc'd) or NULL. */
-char *rupx_cli_call(int argc, const char *const *argv) {
+/* Send ["arg0","arg1",...] to the node at rpc_path and return the reply (malloc'd) or NULL. */
+char *rupx_rpc_call(const char *rpc_path, int argc, const char *const *argv) {
     struct sockaddr_un a;
     int fd, i;
     size_t cap = 1 << 16, len = 0;
@@ -74,6 +74,8 @@ char *rupx_cli_call(int argc, const char *const *argv) {
     close(fd);
     return reply;
 }
+
+char *rupx_cli_call(int argc, const char *const *argv) { return rupx_rpc_call(rpc_path, argc, argv); }
 
 int rupx_cli_main(int argc, char **argv) {
     const char *net = "regtest";

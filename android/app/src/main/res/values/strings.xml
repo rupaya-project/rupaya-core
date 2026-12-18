@@ -127,6 +127,25 @@
     <!-- %1$s is the network name (regtest, testnet), %2$d height, %3$d peer count. -->
     <string name="about_node">Full node on %1$s · block %2$d</string>
     <!-- Settings, after the node line; %d is a count of connected peers. -->
+    <!-- Home, test networks: mining. -->
+    <string name="mining">Mining (test coins)</string>
+    <string name="mining_off">Not mining</string>
+    <string name="mining_rate">%1$s hashes a second</string>
+    <string name="mining_start">Start mining</string>
+    <string name="mining_stop">Stop mining</string>
+    <string name="mining_note">Uses the phone\'s processor and battery while it runs, also with the app in the background. Mined coins show up below after a block.</string>
+    <string name="mining_no_node">Waiting for the node inside the app.</string>
+    <string name="mining_syncing">Waiting for the node to finish syncing.</string>
+    <string name="mining_no_memory">Not enough memory to mine on this phone.</string>
+    <string name="mine_busy">Mining is already running.</string>
+    <plurals name="mining_blocks">
+        <item quantity="one">%d block found</item>
+        <item quantity="other">%d blocks found</item>
+    </plurals>
+    <plurals name="mining_threads">
+        <item quantity="one">%d thread</item>
+        <item quantity="other">%d threads</item>
+    </plurals>
     <plurals name="peers">
         <item quantity="one">%d peer connected</item>
         <item quantity="other">%d peers connected</item>

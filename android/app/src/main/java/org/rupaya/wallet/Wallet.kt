@@ -7,6 +7,7 @@ class WalletError(val code: String) : Exception(code)
 
 data class NodeInfo(val height: Int, val headers: Int, val peers: Int)
 data class Balance(val total: Long, val spendable: Long, val height: Int)
+data class Mining(val on: Boolean, val hashes: Long, val threads: Int, val blocks: Long, val problem: Int)
 data class Payment(val txid: String, val incoming: Boolean, val amount: Long, val state: String, val confirmations: Int)
 
 /** Where the node and its peers live. The app runs a node of its own; there is no server. */
@@ -90,6 +91,16 @@ class Wallet(private val bridge: Bridge, filesDir: File, val network: Network = 
     }.asReversed()
 
     /** Bech32m allows upper case, which QR codes store in their compact alphanumeric mode. */
+    /** Mining pays the wallet's mining key; its blocks show up as incoming payments. */
+    fun startMining(pass: String, threads: Int): Boolean {
+        val key = one(listOf("wallet", "mineaddress"), pass).getString("mining_key")
+        return bridge.mineStart(File(dir, "rpc.sock").path, key, threads)
+    }
+
+    fun stopMining() = bridge.mineStop()
+
+    fun mining(): Mining = bridge.mineStatus().let { Mining(it[0] != 0L, it[1], it[2].toInt(), it[3], it[4].toInt()) }
+
     fun qr(text: String): QrMatrix? = bridge.qr(text.uppercase())
 
     /**

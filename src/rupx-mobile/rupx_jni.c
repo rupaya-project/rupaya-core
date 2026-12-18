@@ -1,4 +1,4 @@
-/* JNI for the Android app: org.rupaya.wallet.Rupx.call / startNode / nodeRunning / qr. */
+/* JNI for the Android app: org.rupaya.wallet.Rupx.call / startNode / nodeRunning / mine* / qr. */
 #include <jni.h>
 #include <stdlib.h>
 #include <string.h>
@@ -6,13 +6,6 @@
 #include "qrencode.h"
 #include "randomx.h"
 #include "rupx_mobile.h"
-
-/* Linked with --wrap=randomx_get_flags: never the JIT in the app (see CMakeLists.txt).
- * shortcut: interpreter is several times slower, drop this once the JIT crash is found. */
-randomx_flags __real_randomx_get_flags(void);
-randomx_flags __wrap_randomx_get_flags(void) {
-    return (randomx_flags)(__real_randomx_get_flags() & ~RANDOMX_FLAG_JIT);
-}
 
 /* Java String[] -> UTF-8 strings (released by release_args). */
 static const char **get_args(JNIEnv *env, jobjectArray arr, jsize *n) {
@@ -62,6 +55,34 @@ JNIEXPORT jboolean JNICALL Java_org_rupaya_wallet_Rupx_nodeRunning(JNIEnv *env, 
     (void)env;
     (void)cls;
     return rupx_node_running(NULL) ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jint JNICALL Java_org_rupaya_wallet_Rupx_mineStart(JNIEnv *env, jclass cls, jstring rpc, jstring key, jint threads) {
+    const char *r = (*env)->GetStringUTFChars(env, rpc, NULL), *k = (*env)->GetStringUTFChars(env, key, NULL);
+    int res = r && k && threads > 0 ? rupx_mine_start(r, k, (unsigned)threads) : -1;
+    (void)cls;
+    if (r) (*env)->ReleaseStringUTFChars(env, rpc, r);
+    if (k) (*env)->ReleaseStringUTFChars(env, key, k);
+    return res;
+}
+
+JNIEXPORT void JNICALL Java_org_rupaya_wallet_Rupx_mineStop(JNIEnv *env, jclass cls) {
+    (void)env;
+    (void)cls;
+    rupx_mine_stop();
+}
+
+/* {mining 0/1, hashes, threads, blocks accepted, problem} as rupx_mine_status gives them. */
+JNIEXPORT jlongArray JNICALL Java_org_rupaya_wallet_Rupx_mineStatus(JNIEnv *env, jclass cls) {
+    uint64_t s[5];
+    jlong v[5];
+    int i;
+    jlongArray r = (*env)->NewLongArray(env, 5);
+    (void)cls;
+    rupx_mine_status(s);
+    for (i = 0; i < 5; i++) v[i] = (jlong)s[i];
+    if (r) (*env)->SetLongArrayRegion(env, r, 0, 5, v);
+    return r;
 }
 
 /* QR modules for `text` (the vendored encoder the offline QR transport uses, ECC level M):

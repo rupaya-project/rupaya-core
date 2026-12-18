@@ -110,6 +110,34 @@ RUPX_TEST(test_words_restore_same_wallet_and_receive) {
         free(r);
     }
 
+    /* The app's miner: finds blocks for the wallet's mining key, counts hashes, stops on request. */
+    if (key) {
+        uint64_t s[5] = {0};
+        RUPX_CHECK_EQ_INT(rupx_mine_start(rpc, key, 2), 0);
+        RUPX_CHECK_EQ_INT(rupx_mine_start(rpc, key, 2), -1); /* one miner at a time */
+        for (i = 0; i < 600 && s[3] < 2; i++) {
+            rupx_mine_status(s);
+            nap();
+        }
+        RUPX_CHECK_EQ_INT((int)s[0], 1);
+        RUPX_CHECK_EQ_INT((int)s[2], 2);
+        RUPX_CHECK(s[3] >= 2 && s[1] >= s[3]);
+        rupx_mine_stop();
+        rupx_mine_status(s);
+        RUPX_CHECK_EQ_INT((int)s[0], 0);
+        RUPX_CHECK_EQ_INT((int)s[4], 0);
+        r = call(node_dir, NULL, "getinfo", NULL, NULL);
+        RUPX_CHECK(r && !strstr(r, "\"height\":2,")); /* the chain grew past the 2 generated blocks */
+        free(r);
+        RUPX_CHECK_EQ_INT(rupx_mine_start("/nonexistent/rpc.sock", key, 1), 0);
+        for (i = 0; i < 50 && s[4] == 0; i++) {
+            rupx_mine_status(s);
+            nap();
+        }
+        RUPX_CHECK_EQ_INT((int)s[4], 1); /* no node: says so and keeps trying */
+        rupx_mine_stop();
+    }
+
     /* A command that only fails on stderr still answers JSON. */
     {
         const char *v[3] = {"-regtest", "-rpc=/nonexistent/rpc.sock", "getinfo"};

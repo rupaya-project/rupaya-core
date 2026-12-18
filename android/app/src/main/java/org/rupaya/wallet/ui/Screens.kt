@@ -489,7 +489,7 @@ fun HomeScreen(m: AppModel) {
                 }
             }
             // Say how much of the balance is still under 6 blocks, so the big number never overclaims.
-            val arriving = m.history.filter { it.incoming && it.state != "FAILED" && it.confirmations < 6 }.sumOf { it.amount }
+            val arriving = m.arriving
             if (arriving > 0) {
                 Text(stringResource(R.string.arriving_total, Amount.format(arriving)), style = Type.small, color = p.accent)
             }
@@ -505,6 +505,7 @@ fun HomeScreen(m: AppModel) {
             Primary(stringResource(R.string.receive)) { m.go(Screen.Receive) }
             Text(stringResource(R.string.send_soon), style = Type.small, color = p.mute,
                 modifier = Modifier.fillMaxWidth().padding(top = 10.dp), textAlign = TextAlign.Center)
+            if (m.wallet.network.dirName != "mainnet") MiningCard(m)
             Spacer(Modifier.height(28.dp))
             Canvas(Modifier.fillMaxWidth().height(1.dp)) { drawRect(p.rule) }
             Spacer(Modifier.height(16.dp))
@@ -528,6 +529,54 @@ fun HomeScreen(m: AppModel) {
             if (pay != null) ReceivedBanner(pay)
         }
     }
+}
+
+/** Test mining: start and stop, threads, hash rate, blocks found. Mined coins arrive as payments. */
+@Composable
+fun MiningCard(m: AppModel) {
+    val p = pal()
+    val scope = rememberCoroutineScope()
+    val cores = remember { Runtime.getRuntime().availableProcessors() }
+    LaunchedEffect(Unit) {
+        while (true) {
+            m.pollMining()
+            delay(2000)
+        }
+    }
+    val s = m.mining
+    val on = s?.on == true
+    Spacer(Modifier.height(28.dp))
+    Canvas(Modifier.fillMaxWidth().height(1.dp)) { drawRect(p.rule) }
+    Spacer(Modifier.height(16.dp))
+    Text(stringResource(R.string.mining).uppercase(), style = Type.label, color = p.mute)
+    Spacer(Modifier.height(8.dp))
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f).semantics { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite }) {
+            Ltr {
+                Text(if (on) stringResource(R.string.mining_rate, "%.0f".format(m.hashRate)) else stringResource(R.string.mining_off),
+                    style = Type.title.copy(fontFeatureSettings = "tnum"), color = if (on) p.good else p.ink)
+            }
+            if (s != null && (on || s.blocks > 0)) {
+                Text(androidx.compose.ui.res.pluralStringResource(R.plurals.mining_blocks, s.blocks.toInt(), s.blocks.toInt()), style = Type.small, color = p.mute)
+            }
+        }
+        // Threads: fewer keeps the phone cool; the miner restarts to change it.
+        TextButton(onClick = { m.changeMineThreads(-1, cores) }, enabled = !on && m.mineThreads > 1,
+            modifier = Modifier.semantics { contentDescription = "fewer threads" }) { Text("−", style = Type.title, color = p.accent) }
+        Text(androidx.compose.ui.res.pluralStringResource(R.plurals.mining_threads, m.mineThreads, m.mineThreads), style = Type.small, color = p.ink)
+        TextButton(onClick = { m.changeMineThreads(1, cores) }, enabled = !on && m.mineThreads < cores,
+            modifier = Modifier.semantics { contentDescription = "more threads" }) { Text("+", style = Type.title, color = p.accent) }
+    }
+    if (on && s != null && s.problem != 0) {
+        Text(stringResource(when (s.problem) { 1 -> R.string.mining_no_node; 2 -> R.string.mining_syncing; else -> R.string.mining_no_memory }),
+            style = Type.small, color = p.danger)
+    }
+    if (s != null && !on && s.problem == 3) Text(stringResource(R.string.mining_no_memory), style = Type.small, color = p.danger)
+    Spacer(Modifier.height(10.dp))
+    Secondary(stringResource(if (on) R.string.mining_stop else R.string.mining_start), enabled = !m.busy) {
+        scope.launch { if (on) m.stopMining() else m.startMining() }
+    }
+    Text(stringResource(R.string.mining_note), style = Type.small, color = p.mute, modifier = Modifier.padding(top = 8.dp))
 }
 
 @Composable

@@ -5,6 +5,9 @@ interface Bridge {
     fun call(args: List<String>, passphrase: String? = null): String
     fun startNode(args: List<String>): Boolean
     fun qr(text: String): QrMatrix?
+    fun mineStart(rpc: String, key: String, threads: Int): Boolean
+    fun mineStop()
+    fun mineStatus(): LongArray
 }
 
 class QrMatrix(val width: Int, private val modules: ByteArray) {
@@ -14,6 +17,9 @@ class QrMatrix(val width: Int, private val modules: ByteArray) {
 object NativeBridge : Bridge {
     override fun call(args: List<String>, passphrase: String?): String = Rupx.call(args.toTypedArray(), passphrase)
     override fun startNode(args: List<String>): Boolean = Rupx.startNode(args.toTypedArray()) == 0
+    override fun mineStart(rpc: String, key: String, threads: Int) = Rupx.mineStart(rpc, key, threads) == 0
+    override fun mineStop() = Rupx.mineStop()
+    override fun mineStatus(): LongArray = Rupx.mineStatus()
     override fun qr(text: String): QrMatrix? = Rupx.qr(text)?.let { b ->
         val w = b[0].toInt() and 0xff
         QrMatrix(w, b.copyOfRange(1, 1 + w * w))

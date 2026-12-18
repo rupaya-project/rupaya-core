@@ -77,8 +77,19 @@ class AppModel(
         private set
     var address by mutableStateOf<String?>(null)
         private set
+    /** Incoming coins still under 6 blocks: part of the balance, said apart so it never overclaims. */
+    val arriving: Long get() = history.filter { it.incoming && it.state != "FAILED" && it.confirmations < 6 }.sumOf { it.amount }
     /** The newest incoming payment seen since the home screen opened: the moment worth celebrating. */
     var justReceived by mutableStateOf<Payment?>(null)
+
+    /** Test mining: the miner's state, its hash rate over the last poll, and how many threads to use. */
+    var mining by mutableStateOf<Mining?>(null)
+        private set
+    var hashRate by mutableStateOf(0.0)
+        private set
+    var mineThreads by mutableStateOf(2)
+        private set
+    private var lastSample: Pair<Long, Long>? = null // (time ms, hashes)
 
     /** Words exist only between create and a passed quiz. */
     var words: List<String>? = null
@@ -215,8 +226,10 @@ class AppModel(
         quietPolls = 0
         try {
             val (i, b, h, a) = withContext(io) {
-                val b = wallet.balance(p)
+                // History first: blocks can land between the two reads (mining), and a balance read
+                // later counts every coin that history shows as arriving, so arriving <= total.
                 val h = wallet.history(p)
+                val b = wallet.balance(p)
                 val a = address ?: wallet.address(p)
                 Quad(runCatching { wallet.info() }.getOrNull(), b, h, a) // after the sync, so both agree
             }
@@ -232,6 +245,35 @@ class AppModel(
             if (e !is WalletError && e !is org.json.JSONException) throw e
             info = runCatching { withContext(io) { wallet.info() } }.getOrNull()
         }
+    }
+
+    suspend fun startMining() {
+        val p = pass ?: return
+        work { if (!wallet.startMining(p, mineThreads)) throw WalletError("mine_busy") } ?: return
+        lastSample = null
+        pollMining()
+    }
+
+    suspend fun stopMining() {
+        withContext(io) { wallet.stopMining() }
+        pollMining()
+    }
+
+    fun changeMineThreads(by: Int, cores: Int) {
+        mineThreads = (mineThreads + by).coerceIn(1, maxOf(1, cores))
+    }
+
+    /** Called every couple of seconds while the home screen shows; the rate is hashes over that time. */
+    fun pollMining(nowMs: Long = System.currentTimeMillis()) {
+        val s = wallet.mining()
+        val last = lastSample
+        hashRate = when {
+            !s.on -> 0.0
+            last != null && nowMs > last.first && s.hashes >= last.second -> (s.hashes - last.second) * 1000.0 / (nowMs - last.first)
+            else -> hashRate
+        }
+        lastSample = if (s.on) nowMs to s.hashes else null
+        mining = s
     }
 
     fun setPeer(peer: String) {

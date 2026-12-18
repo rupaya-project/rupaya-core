@@ -12,6 +12,8 @@ extern const char *rupx_cli_passphrase;
 int rupx_cli_main(int argc, char **argv);
 
 char *rupx_cli_call(int argc, const char *const *argv);
+/* The same, to a given RPC socket: safe to use from another thread than rupx_cli_main. */
+char *rupx_rpc_call(const char *rpc_path, int argc, const char *const *argv);
 /* Mine n blocks via getblocktemplate / submitblock. Returns 0 on success. */
 int rupx_cli_generate(int n, const char *payout_hex);
 /* threads 0 = all cores; fast = RandomX fast mode (2 GiB dataset) when memory allows. */

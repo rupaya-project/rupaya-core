@@ -19,9 +19,16 @@ class AppModelTest {
         var pass: String? = null
         val payments = mutableListOf<String>()
         val calls = mutableListOf<List<String>>()
+        var blockDuringEachRead = false // mining on regtest: blocks land between two wallet reads
         override fun call(args: List<String>, passphrase: String?): String {
             calls += args
             val cmd = args.drop(2)
+            val out = answer(cmd, passphrase)
+            if (blockDuringEachRead && cmd.take(2) in listOf(listOf("wallet", "balance"), listOf("wallet", "history")))
+                payments += "p${payments.size}"
+            return out
+        }
+        private fun answer(cmd: List<String>, passphrase: String?): String {
             val file = File(dir, "regtest/wallet.dat")
             return when {
                 cmd == listOf("getinfo") -> """{"result":{"height":${5 + payments.size},"headers":${5 + payments.size},"peers":1}}""" // each payment came in its own block
@@ -35,6 +42,7 @@ class AppModelTest {
                     else { file.parentFile.mkdirs(); file.writeText("x"); pass = passphrase; """{"restored":true,"birth_height":0}""" }
                 }
                 passphrase != pass -> """{"error":"BAD_PASSPHRASE"}"""
+                cmd == listOf("wallet", "mineaddress") -> """{"mining_key":"${"ab".repeat(32)}"}"""
                 cmd == listOf("wallet", "address") -> """{"address":"rupr1qexample"}"""
                 cmd == listOf("wallet", "balance") ->
                     """{"height":${5 + payments.size},"balance":"${payments.size * 12}.00000000","spendable":"0.00000000","pending_out":"0.00000000"}"""
@@ -46,6 +54,15 @@ class AppModelTest {
         }
         override fun startNode(args: List<String>) = true
         override fun qr(text: String): QrMatrix? = null
+        var mine: Triple<String, String, Int>? = null
+        var hashes = 0L
+        override fun mineStart(rpc: String, key: String, threads: Int): Boolean {
+            if (mine != null) return false
+            mine = Triple(rpc, key, threads)
+            return true
+        }
+        override fun mineStop() { mine = null }
+        override fun mineStatus() = longArrayOf(if (mine != null) 1 else 0, hashes, (mine?.third ?: 0).toLong(), hashes / 1000, 0)
     }
 
     class MemPrefs : Prefs {
@@ -87,6 +104,29 @@ class AppModelTest {
         assertNull(m.words) // the words are gone from memory once checked
         m.go(Screen.Receive)
         assertEquals(Screen.Receive, m.screen)
+    }
+
+    @Test fun miningPaysTheWalletsMiningKeyAndReportsItsRate() = runBlocking {
+        val (m, b, _) = setup()
+        m.start()
+        m.restoreWords(words.joinToString(" "))
+        m.restore((m.screen as Screen.RestorePass).words, "long enough", "long enough")
+        m.changeMineThreads(-5, 8)
+        assertEquals(1, m.mineThreads)
+        m.changeMineThreads(+2, 8)
+        m.startMining()
+        val (rpc, key, threads) = b.mine!!
+        assertTrue(rpc.endsWith("/regtest/rpc.sock"))
+        assertEquals("ab".repeat(32), key)
+        assertEquals(3, threads)
+        m.pollMining(1_000)
+        b.hashes = 2_000
+        m.pollMining(5_000)
+        assertEquals(500.0, m.hashRate, 0.01) // 2000 hashes in 4 s
+        assertEquals(2L, m.mining!!.blocks)
+        m.stopMining()
+        assertFalse(m.mining!!.on)
+        assertEquals(0.0, m.hashRate, 0.0)
     }
 
     @Test fun anUnfinishedBackupIsDiscardedOnRestart() = runBlocking {
@@ -139,6 +179,19 @@ class AppModelTest {
         b.payments += "cc" // a new block
         m.refresh()
         assertEquals(first + 1, reads())
+    }
+
+    @Test fun stillArrivingNeverExceedsTheBalanceWhileBlocksPourIn() = runBlocking {
+        val (m, b, _) = setup()
+        m.start()
+        m.restoreWords(words.joinToString(" "))
+        m.restore(words, "long enough", "long enough")
+        b.blockDuringEachRead = true
+        repeat(3) {
+            b.payments += "x$it"
+            m.refresh()
+            assertTrue("arriving ${m.arriving} > total ${m.balance?.total}", m.arriving <= m.balance!!.total)
+        }
     }
 
     @Test fun aNewPaymentIsCelebratedButNotTheOldOnes() = runBlocking {
