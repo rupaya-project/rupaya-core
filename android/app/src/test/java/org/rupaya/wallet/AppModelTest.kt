@@ -58,7 +58,7 @@ class AppModelTest {
                 cmd == listOf("wallet", "balance") ->
                     """{"height":${5 + payments.size},"balance":"${payments.size * 12}.00000000","spendable":"0.00000000","pending_out":"0.00000000"}"""
                 cmd == listOf("wallet", "history") -> payments.joinToString("\n") {
-                    """{"txid":"$it","state":"CONFIRMED","confirmations":1,"direction":"in","amount":"12.00000000"}"""
+                    """{"txid":"$it","state":"CONFIRMED","confirmations":1,"direction":"in","height":${6 + payments.indexOf(it)},"amount":"12.00000000"}"""
                 }
                 else -> """{"error":"BAD_CONFIG"}"""
             }
@@ -324,6 +324,25 @@ class AppModelTest {
             m.refresh()
             assertTrue("arriving ${m.arriving} > total ${m.balance?.total}", m.arriving <= m.balance!!.total)
         }
+    }
+
+    @Test fun aPaymentOpensWithItsBlockAndTxid() = runBlocking {
+        val (m, b, _) = setup()
+        m.start()
+        b.payments += "aa"
+        b.payments += "bb"
+        m.go(Screen.PaymentDetail("aa")) // locked: refused
+        assertEquals(Screen.Welcome, m.screen)
+        m.restoreWords(words.joinToString(" "))
+        m.restore(words, "long enough", "long enough")
+        m.refresh()
+        val aa = m.history.first { it.txid == "aa" }
+        assertEquals(6, aa.height)
+        assertNull(aa.fee) // received: the sender paid the fee
+        m.go(Screen.PaymentDetail("aa"))
+        assertEquals(Screen.PaymentDetail("aa"), m.screen)
+        m.back()
+        assertEquals(Screen.Home, m.screen)
     }
 
     @Test fun aNewPaymentIsCelebratedButNotTheOldOnes() = runBlocking {

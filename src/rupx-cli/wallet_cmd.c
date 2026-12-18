@@ -277,6 +277,8 @@ int rupx_cli_wallet(rupx_net net, const char *path, int argc, char **argv) {
             rupx_tohex(h->txid, 32, hex);
             fprintf(RUPX_OUT, "{\"txid\":\"%s\",\"state\":\"%s\",\"confirmations\":%u,\"direction\":\"%s\",", hex,
                    rupx_pay_state_name(h->state), rupx_pay_confirmations(h, tip), h->outgoing ? "out" : "in");
+            if (h->outgoing) print_rupx("fee", h->fee, ",");
+            if (h->state == RUPX_PAY_CONFIRMED) fprintf(RUPX_OUT, "\"height\":%u,", h->height);
             print_rupx("amount", mag, "}\n");
         }
     } else if (strcmp(cmd, "coins") == 0) {

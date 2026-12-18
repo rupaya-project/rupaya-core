@@ -74,6 +74,14 @@
     <string name="send">Send</string>
     <!-- Home, under the balance, on test networks. -->
     <string name="arriving_total">%1$s still arriving, safe after 6 blocks</string>
+    <string name="payment_title">Payment</string>
+    <string name="payment_state">Status</string>
+    <string name="payment_block">Block</string>
+    <string name="payment_no_block">Not in a block yet</string>
+    <string name="payment_confirmations">Confirmations</string>
+    <string name="payment_txid">Transaction ID</string>
+    <string name="payment_copy_txid">Copy transaction ID</string>
+    <string name="payment_gone">This payment is no longer in the wallet\'s list. A block it was in may have been replaced.</string>
     <string name="send_title">Send RUPX</string>
     <string name="send_to">To</string>
     <string name="paste">Paste</string>

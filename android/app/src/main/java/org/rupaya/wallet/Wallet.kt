@@ -9,7 +9,9 @@ data class NodeInfo(val height: Int, val headers: Int, val peers: Int)
 data class Balance(val total: Long, val spendable: Long, val height: Int)
 data class SendPreview(val amount: Long, val fee: Long, val total: Long)
 data class Mining(val on: Boolean, val hashes: Long, val threads: Int, val blocks: Long, val problem: Int)
-data class Payment(val txid: String, val incoming: Boolean, val amount: Long, val state: String, val confirmations: Int)
+/** height: the block it is in (confirmed only); fee: what we paid (sent only). */
+data class Payment(val txid: String, val incoming: Boolean, val amount: Long, val state: String, val confirmations: Int,
+                   val height: Int? = null, val fee: Long? = null)
 
 /** Where the node and its peers live. The app runs a node of its own; there is no server. */
 data class Network(val flag: String, val dirName: String, val defaultPeer: String, val ready: Boolean = true) {
@@ -93,6 +95,7 @@ class Wallet(private val bridge: Bridge, filesDir: File, val network: Network = 
         Payment(
             it.getString("txid"), it.getString("direction") == "in", Amount.parse(it.getString("amount")) ?: 0,
             it.getString("state"), it.getInt("confirmations"),
+            if (it.has("height")) it.getInt("height") else null, if (it.has("fee")) Amount.parse(it.getString("fee")) else null,
         )
     }.asReversed()
 

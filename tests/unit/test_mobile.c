@@ -179,6 +179,13 @@ RUPX_TEST(test_words_restore_same_wallet_and_receive) {
         r = call(dir_d, "pass d", "wallet", "balance", NULL);
         RUPX_CHECK(r && strstr(r, "\"balance\":\"1.50000000\""));
         free(r);
+        /* History says which block a payment is in, and what a sent one paid in fee. */
+        r = call(dir_d, "pass d", "wallet", "history", NULL);
+        RUPX_CHECK(r && strstr(r, "\"state\":\"CONFIRMED\"") && strstr(r, "\"height\":") && !strstr(r, "\"fee\""));
+        free(r);
+        r = call(dir_a, "pass one", "wallet", "history", NULL);
+        RUPX_CHECK(r && strstr(r, "\"direction\":\"out\",\"fee\":\"0.0"));
+        free(r);
 
         /* A node that restarts forgets waiting payments; the wallet offers its own again on sync. */
         {

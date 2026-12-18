@@ -23,6 +23,7 @@ sealed interface Screen {
     data object Home : Screen
     data object Receive : Screen
     data object Send : Screen
+    data class PaymentDetail(val txid: String) : Screen
     /** The last look before money moves: amount, fee, total and the address. */
     data class ConfirmSend(val to: String, val amount: Long, val fee: Long, val total: Long) : Screen
     data object Settings : Screen
@@ -157,7 +158,7 @@ class AppModel(
     }
 
     fun go(s: Screen) {
-        val gated = s == Screen.Receive || s == Screen.Home || s == Screen.Send || s is Screen.ConfirmSend
+        val gated = s == Screen.Receive || s == Screen.Home || s == Screen.Send || s is Screen.ConfirmSend || s is Screen.PaymentDetail
         if (gated && (!prefs.backedUp || pass == null)) return // never show an address before the backup
         error = null
         screen = s
@@ -165,7 +166,7 @@ class AppModel(
 
     fun back() {
         when (screen) {
-            Screen.Receive, Screen.Settings, Screen.Send -> go(Screen.Home)
+            Screen.Receive, Screen.Settings, Screen.Send, is Screen.PaymentDetail -> go(Screen.Home)
             is Screen.ConfirmSend -> go(Screen.Send)
             Screen.CreatePass -> go(Screen.Welcome)
             Screen.RestoreWords -> go(if (wallet.exists()) Screen.Unlock else Screen.Welcome)

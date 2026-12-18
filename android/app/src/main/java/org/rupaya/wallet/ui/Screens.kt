@@ -522,7 +522,7 @@ fun HomeScreen(m: AppModel) {
             if (m.history.isEmpty()) {
                 Text(stringResource(R.string.no_payments), style = Type.body, color = p.mute, modifier = Modifier.padding(vertical = 12.dp))
             }
-            m.history.take(20).forEach { PaymentRow(it) }
+            m.history.take(20).forEach { pay -> PaymentRow(pay) { m.go(Screen.PaymentDetail(pay.txid)) } }
         }
         // The moment: a payment arrives.
         AnimatedVisibility(
@@ -612,14 +612,15 @@ fun ReceivedBanner(pay: Payment) {
 }
 
 @Composable
-fun PaymentRow(pay: Payment) {
+fun PaymentRow(pay: Payment, onClick: () -> Unit) {
     val p = pal()
     val stateColor = when (pay.state) {
         "CONFIRMED" -> p.good
         "FAILED" -> p.danger
         else -> p.accent
     }
-    Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(onClick = onClick).padding(vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically) {
         FlowIcon(pay.incoming, if (pay.incoming) p.good else p.mute)
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
@@ -706,6 +707,57 @@ fun ReceiveScreen(m: AppModel) {
                     ctx.startActivity(Intent.createChooser(send, null))
                 }
             }
+        }
+    }
+}
+
+/* ---------- One payment ---------- */
+
+@Composable
+fun PaymentDetailScreen(m: AppModel, txid: String) {
+    val p = pal()
+    val clip = LocalClipboardManager.current
+    var copied by remember { mutableStateOf(false) }
+    val pay = m.history.firstOrNull { it.txid == txid }
+    Page {
+        BackRow({ m.back() }, stringResource(R.string.payment_title))
+        if (pay == null) { // a reorg can take a payment back out of the list
+            Body(stringResource(R.string.payment_gone))
+            return@Page
+        }
+        Text(stringResource(if (pay.incoming) R.string.received else R.string.sent).uppercase(), style = Type.label, color = p.mute)
+        Ltr {
+            Row(verticalAlignment = Alignment.Bottom) {
+                Text((if (pay.incoming) "+" else "−") + Amount.format(pay.amount), style = Type.hero.copy(fontSize = 44.sp, lineHeight = 48.sp),
+                    color = if (pay.incoming) p.good else p.ink, maxLines = 1)
+                Spacer(Modifier.width(8.dp))
+                Text("RUPX", style = Type.title, color = p.accent, modifier = Modifier.padding(bottom = 6.dp))
+            }
+        }
+        Spacer(Modifier.height(16.dp))
+        @Composable fun line(label: Int, value: String) {
+            Row(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+                Text(stringResource(label), style = Type.body, color = p.mute, modifier = Modifier.weight(1f))
+                Ltr { Text(value, style = Type.body.copy(fontFeatureSettings = "tnum"), color = p.ink) }
+            }
+            Canvas(Modifier.fillMaxWidth().height(1.dp)) { drawRect(p.rule.copy(alpha = 0.6f)) }
+        }
+        line(R.string.payment_state, message(pay.state))
+        line(R.string.payment_block, pay.height?.let { "%,d".format(it) } ?: stringResource(R.string.payment_no_block))
+        line(R.string.payment_confirmations, "%,d".format(pay.confirmations))
+        pay.fee?.let { line(R.string.send_fee, Amount.format(it) + " RUPX") }
+        Spacer(Modifier.height(20.dp))
+        Text(stringResource(R.string.payment_txid).uppercase(), style = Type.label, color = p.mute)
+        Spacer(Modifier.height(6.dp))
+        Ltr {
+            Text(pay.txid.chunked(4).joinToString(" "), style = Type.mono.copy(fontSize = 14.sp, lineHeight = 21.sp), color = p.ink,
+                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(4.dp)).background(p.panel).padding(12.dp)
+                    .semantics { contentDescription = "transaction ID ${pay.txid}" })
+        }
+        Spacer(Modifier.height(12.dp))
+        Secondary(stringResource(if (copied) R.string.copied else R.string.payment_copy_txid)) {
+            clip.setText(AnnotatedString(pay.txid))
+            copied = true
         }
     }
 }
@@ -876,6 +928,7 @@ fun App(m: AppModel) {
             Screen.Home -> HomeScreen(m)
             Screen.Receive -> ReceiveScreen(m)
             Screen.Send -> SendScreen(m)
+            is Screen.PaymentDetail -> PaymentDetailScreen(m, s.txid)
             is Screen.ConfirmSend -> ConfirmSendScreen(m, s)
             Screen.Settings -> SettingsScreen(m)
         }
