@@ -22,6 +22,9 @@ sealed interface Screen {
     data object Unlock : Screen
     data object Home : Screen
     data object Receive : Screen
+    data object Send : Screen
+    /** The last look before money moves: amount, fee, total and the address. */
+    data class ConfirmSend(val to: String, val amount: Long, val fee: Long, val total: Long) : Screen
     data object Settings : Screen
 }
 
@@ -153,7 +156,7 @@ class AppModel(
     }
 
     fun go(s: Screen) {
-        val gated = s == Screen.Receive || s == Screen.Home
+        val gated = s == Screen.Receive || s == Screen.Home || s == Screen.Send || s is Screen.ConfirmSend
         if (gated && (!prefs.backedUp || pass == null)) return // never show an address before the backup
         error = null
         screen = s
@@ -161,7 +164,8 @@ class AppModel(
 
     fun back() {
         when (screen) {
-            Screen.Receive, Screen.Settings -> go(Screen.Home)
+            Screen.Receive, Screen.Settings, Screen.Send -> go(Screen.Home)
+            is Screen.ConfirmSend -> go(Screen.Send)
             Screen.CreatePass -> go(Screen.Welcome)
             Screen.RestoreWords -> go(if (wallet.exists()) Screen.Unlock else Screen.Welcome)
             is Screen.RestorePass -> go(Screen.RestoreWords)
@@ -328,6 +332,32 @@ class AppModel(
             error = e.code
         }
         pollMining()
+    }
+
+    /** The send form, kept while the user goes to the confirm screen and back. */
+    var sendTo by mutableStateOf("")
+    var sendAmount by mutableStateOf("")
+
+    suspend fun reviewSend() {
+        val p = pass ?: return
+        val paisa = Amount.parseInput(sendAmount)
+        if (paisa == null || paisa <= 0) {
+            error = "AMOUNT_RANGE"
+            return
+        }
+        val to = sendTo.trim()
+        val pv = work { wallet.previewSend(to, paisa, p) } ?: return
+        go(Screen.ConfirmSend(to, pv.amount, pv.fee, pv.total))
+    }
+
+    suspend fun confirmSend(c: Screen.ConfirmSend) {
+        val p = pass ?: return
+        work { wallet.send(c.to, c.amount, p) } ?: return
+        sendTo = ""
+        sendAmount = ""
+        notice = "sent"
+        walletHeight = -1 // read balance and history again at the next refresh
+        go(Screen.Home)
     }
 
     fun setNetwork(name: String) {

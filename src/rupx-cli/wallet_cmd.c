@@ -426,7 +426,9 @@ int rupx_cli_exportchain(rupx_net net, int argc, char **argv) {
     return 0;
 }
 
-/* send <address> <amount RUPX> [fee_rate paisa/byte] [--from savings] [--offline [--export=file[:path]|qr|sms]] */
+/* send <address> <amount RUPX> [fee_rate paisa/byte] [--from savings] [--offline [--export=file[:path]|qr|sms]] [--preview]
+ * --preview builds and signs the payment to report amount, fee and total, then forgets it: nothing
+ * is broadcast or saved, so no coins are set aside (the app's confirm screen). */
 int rupx_cli_send(rupx_net net, const char *path, int argc, char **argv) {
     rupx_wallet w;
     rupx_recipient to;
@@ -436,10 +438,11 @@ int rupx_cli_send(rupx_net net, const char *path, int argc, char **argv) {
     uint8_t txid[32];
     uint64_t fee, rate = RUPX_DEFAULT_FEERATE;
     uint32_t tip;
-    int err, offline = 0, k, pocket = RUPX_POCKET_SPENDING;
+    int err, offline = 0, preview = 0, k, pocket = RUPX_POCKET_SPENDING;
     const char *export_how = NULL;
     for (k = 2; k < argc; k++) {
         if (strcmp(argv[k], "--offline") == 0) offline = 1;
+        else if (strcmp(argv[k], "--preview") == 0) preview = 1;
         else if (strncmp(argv[k], "--export=", 9) == 0) export_how = argv[k] + 9, offline = 1;
         else if (strcmp(argv[k], "--from") == 0) {
             if (k + 1 >= argc || strcmp(argv[k + 1], "savings") != 0)
@@ -459,6 +462,15 @@ int rupx_cli_send(rupx_net net, const char *path, int argc, char **argv) {
         if (err == RUPX_ERR_BAD_ADDRESS && pocket == RUPX_POCKET_SAVINGS)
             return fail_msg(err, "savings cannot pay a silent-payment address; ask for a key (rupx1q...) or savings address");
         return fail(err);
+    }
+    if (preview) {
+        memzero(pass, sizeof pass);
+        rupx_wallet_free(&w); /* not saved: the selected coins stay free */
+        fputc('{', RUPX_OUT);
+        print_rupx("amount", to.amount, ",");
+        print_rupx("fee", fee, ",");
+        print_rupx("total", to.amount + fee, "}\n");
+        return 0;
     }
     rupx_tohex(txid, 32, txhex);
     if (!offline) {

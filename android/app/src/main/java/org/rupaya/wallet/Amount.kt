@@ -15,6 +15,16 @@ object Amount {
         return whole * PAISA_PER_RUPX + frac
     }
 
+    /** What a person types: "1.5" or "1,5" (one decimal mark, either kind), no grouping. Null if not that. */
+    fun parseInput(s: String): Long? {
+        val t = s.trim()
+        if (t.count { it == '.' || it == ',' } > 1) return null // "1,000.5": grouping is ambiguous, refuse it
+        return parse(t.replace(',', '.'))
+    }
+
+    /** paisa -> "1.50000000", the form rupx-cli reads. */
+    fun cli(paisa: Long): String = "${paisa / PAISA_PER_RUPX}.${(paisa % PAISA_PER_RUPX).toString().padStart(8, '0')}"
+
     /**
      * Only the digits needed ("10.5", "12", "0.00000001"), grouped and with the digits, decimal
      * mark and grouping of the chosen language. full = all 8 decimals.

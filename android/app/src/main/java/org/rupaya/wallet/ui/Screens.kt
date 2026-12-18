@@ -199,20 +199,21 @@ fun BackRow(onBack: () -> Unit, title: String? = null) {
 
 @Composable
 fun Field(value: String, onChange: (String) -> Unit, label: String, secret: Boolean = false, mono: Boolean = false,
-          minLines: Int = 1, last: Boolean = false, isError: Boolean = false, onDone: () -> Unit = {}) {
+          minLines: Int = 1, last: Boolean = false, isError: Boolean = false, onDone: () -> Unit = {},
+          keyboard: KeyboardType? = null, trailing: (@Composable () -> Unit)? = null) {
     val p = pal()
     var shown by remember { mutableStateOf(false) }
     OutlinedTextField(
         value = value, onValueChange = onChange, label = { Text(label) }, isError = isError,
         trailingIcon = if (secret) {
             { TextButton(onClick = { shown = !shown }) { Text(stringResource(if (shown) R.string.hide else R.string.show), color = p.accent) } }
-        } else null,
+        } else trailing,
         modifier = Modifier.fillMaxWidth(), minLines = minLines, singleLine = minLines == 1,
         textStyle = if (mono) Type.mono.copy(color = p.ink) else Type.body.copy(color = p.ink),
         visualTransformation = if (secret && !shown) PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None,
         keyboardOptions = KeyboardOptions(
             // Secrets and the 24 words use the password keyboard, and "nm" asks it not to learn them.
-            keyboardType = if (secret || mono) KeyboardType.Password else KeyboardType.Ascii,
+            keyboardType = keyboard ?: if (secret || mono) KeyboardType.Password else KeyboardType.Ascii,
             capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false,
             platformImeOptions = if (secret || mono) androidx.compose.ui.text.input.PlatformImeOptions("nm") else null,
             imeAction = if (last) ImeAction.Done else ImeAction.Next,
@@ -503,9 +504,15 @@ fun HomeScreen(m: AppModel) {
                 }
             }
             Spacer(Modifier.height(28.dp))
-            Primary(stringResource(R.string.receive)) { m.go(Screen.Receive) }
-            Text(stringResource(R.string.send_soon), style = Type.small, color = p.mute,
-                modifier = Modifier.fillMaxWidth().padding(top = 10.dp), textAlign = TextAlign.Center)
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Box(Modifier.weight(1f)) { Primary(stringResource(R.string.receive)) { m.go(Screen.Receive) } }
+                Box(Modifier.weight(1f)) { Primary(stringResource(R.string.send)) { m.go(Screen.Send) } }
+            }
+            if (m.notice == "sent") {
+                LaunchedEffect(Unit) { delay(6000); if (m.notice == "sent") m.notice = null }
+                Text(stringResource(R.string.sent_notice), style = Type.small, color = p.good,
+                    modifier = Modifier.fillMaxWidth().padding(top = 10.dp), textAlign = TextAlign.Center)
+            }
             if (m.wallet.network.dirName != "mainnet") MiningCard(m)
             Spacer(Modifier.height(28.dp))
             Canvas(Modifier.fillMaxWidth().height(1.dp)) { drawRect(p.rule) }
@@ -703,6 +710,81 @@ fun ReceiveScreen(m: AppModel) {
     }
 }
 
+/* ---------- Send ---------- */
+
+@Composable
+fun SendScreen(m: AppModel) {
+    val p = pal()
+    val scope = rememberCoroutineScope()
+    val clip = LocalClipboardManager.current
+    val submit: () -> Unit = { scope.launch { m.reviewSend() } }
+    Page {
+        BackRow({ m.back() }, stringResource(R.string.send_title))
+        Ltr {
+            Field(m.sendTo, { m.sendTo = it }, stringResource(R.string.send_to), mono = true, minLines = 2,
+                isError = m.error == "BAD_ADDRESS",
+                trailing = {
+                    TextButton(onClick = { clip.getText()?.text?.let { m.sendTo = it.trim() } }) {
+                        Text(stringResource(R.string.paste), color = p.accent)
+                    }
+                })
+        }
+        Spacer(Modifier.height(12.dp))
+        Ltr {
+            Field(m.sendAmount, { m.sendAmount = it }, stringResource(R.string.send_amount), last = true, onDone = submit,
+                keyboard = KeyboardType.Decimal, isError = m.error == "AMOUNT_RANGE" || m.error == "INSUFFICIENT_FUNDS")
+        }
+        m.balance?.let {
+            Text(stringResource(R.string.send_available, Amount.format(it.spendable)), style = Type.small, color = p.mute,
+                modifier = Modifier.padding(top = 6.dp))
+        }
+        ErrorLine(m.error, reserve = true)
+        Spacer(Modifier.height(20.dp))
+        Primary(stringResource(R.string.send_review), enabled = m.sendTo.isNotBlank() && m.sendAmount.isNotBlank(), busy = m.busy, onClick = submit)
+    }
+}
+
+@Composable
+fun ConfirmSendScreen(m: AppModel, c: Screen.ConfirmSend) {
+    val p = pal()
+    val scope = rememberCoroutineScope()
+    Page {
+        BackRow({ m.back() }, stringResource(R.string.send_confirm_title))
+        Text(stringResource(R.string.send_amount).uppercase(), style = Type.label, color = p.mute)
+        Ltr {
+            Row(verticalAlignment = Alignment.Bottom) {
+                Text(Amount.format(c.amount), style = Type.hero.copy(fontSize = 44.sp, lineHeight = 48.sp), color = p.ink, maxLines = 1)
+                Spacer(Modifier.width(8.dp))
+                Text("RUPX", style = Type.title, color = p.accent, modifier = Modifier.padding(bottom = 6.dp))
+            }
+        }
+        Spacer(Modifier.height(16.dp))
+        @Composable fun line(label: Int, value: Long, strong: Boolean = false) = Row(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+            Text(stringResource(label), style = Type.body, color = if (strong) p.ink else p.mute, modifier = Modifier.weight(1f))
+            Ltr { Text(Amount.format(value) + " RUPX", style = Type.body.copy(fontFeatureSettings = "tnum"), color = p.ink) }
+        }
+        line(R.string.send_fee, c.fee)
+        Canvas(Modifier.fillMaxWidth().height(1.dp)) { drawRect(p.rule) }
+        line(R.string.send_total, c.total, strong = true)
+        Spacer(Modifier.height(20.dp))
+        Text(stringResource(R.string.send_to).uppercase(), style = Type.label, color = p.mute)
+        Spacer(Modifier.height(6.dp))
+        // The ends are what people compare against the address they were given (design section 2).
+        Ltr {
+            Text(c.to.take(8) + " … " + c.to.takeLast(8), style = Type.mono.copy(fontSize = 20.sp), color = p.ink)
+        }
+        Ltr {
+            Text(c.to.chunked(4).joinToString(" "), style = Type.mono.copy(fontSize = 13.sp, lineHeight = 19.sp), color = p.mute,
+                modifier = Modifier.fillMaxWidth().padding(top = 8.dp).clip(RoundedCornerShape(4.dp)).background(p.panel).padding(12.dp))
+        }
+        Spacer(Modifier.height(12.dp))
+        Text(stringResource(R.string.send_final), style = Type.small, color = p.mute)
+        ErrorLine(m.error, reserve = true)
+        Spacer(Modifier.height(16.dp))
+        Primary(stringResource(R.string.send_now), busy = m.busy) { scope.launch { m.confirmSend(c) } }
+    }
+}
+
 /* ---------- Settings ---------- */
 
 @Composable
@@ -793,6 +875,8 @@ fun App(m: AppModel) {
             Screen.Unlock -> UnlockScreen(m)
             Screen.Home -> HomeScreen(m)
             Screen.Receive -> ReceiveScreen(m)
+            Screen.Send -> SendScreen(m)
+            is Screen.ConfirmSend -> ConfirmSendScreen(m, s)
             Screen.Settings -> SettingsScreen(m)
         }
     }

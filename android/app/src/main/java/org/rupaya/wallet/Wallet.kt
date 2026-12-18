@@ -7,6 +7,7 @@ class WalletError(val code: String) : Exception(code)
 
 data class NodeInfo(val height: Int, val headers: Int, val peers: Int)
 data class Balance(val total: Long, val spendable: Long, val height: Int)
+data class SendPreview(val amount: Long, val fee: Long, val total: Long)
 data class Mining(val on: Boolean, val hashes: Long, val threads: Int, val blocks: Long, val problem: Int)
 data class Payment(val txid: String, val incoming: Boolean, val amount: Long, val state: String, val confirmations: Int)
 
@@ -95,7 +96,6 @@ class Wallet(private val bridge: Bridge, filesDir: File, val network: Network = 
         )
     }.asReversed()
 
-    /** Bech32m allows upper case, which QR codes store in their compact alphanumeric mode. */
     /** Mining pays the wallet's mining key; its blocks show up as incoming payments. */
     fun startMining(pass: String, threads: Int): Boolean {
         val key = one(listOf("wallet", "mineaddress"), pass).getString("mining_key")
@@ -106,6 +106,16 @@ class Wallet(private val bridge: Bridge, filesDir: File, val network: Network = 
 
     fun mining(): Mining = bridge.mineStatus().let { Mining(it[0] != 0L, it[1], it[2].toInt(), it[3], it[4].toInt()) }
 
+    /** Amount, fee and total of a payment, without sending it or setting coins aside. */
+    fun previewSend(to: String, paisa: Long, pass: String): SendPreview {
+        val o = one(listOf("send", to, Amount.cli(paisa), "--preview"), pass)
+        return SendPreview(Amount.parse(o.getString("amount"))!!, Amount.parse(o.getString("fee"))!!, Amount.parse(o.getString("total"))!!)
+    }
+
+    /** Sign and broadcast; returns the txid. The node must accept it, or nothing is recorded. */
+    fun send(to: String, paisa: Long, pass: String): String = one(listOf("send", to, Amount.cli(paisa)), pass).getString("txid")
+
+    /** Bech32m allows upper case, which QR codes store in their compact alphanumeric mode. */
     fun qr(text: String): QrMatrix? = bridge.qr(text.uppercase())
 
     /**

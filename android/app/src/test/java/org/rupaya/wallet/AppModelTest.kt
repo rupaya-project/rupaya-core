@@ -18,6 +18,7 @@ class AppModelTest {
     inner class FakeBridge(private val dir: File) : Bridge {
         var pass: String? = null
         val payments = mutableListOf<String>()
+        val sent = mutableListOf<Pair<String, String>>()
         val calls = mutableListOf<List<String>>()
         var blockDuringEachRead = false // mining on regtest: blocks land between two wallet reads
         override fun call(args: List<String>, passphrase: String?): String {
@@ -42,6 +43,15 @@ class AppModelTest {
                     else { file.parentFile.mkdirs(); file.writeText("x"); pass = passphrase; """{"restored":true,"birth_height":0}""" }
                 }
                 passphrase != pass -> """{"error":"BAD_PASSPHRASE"}"""
+                cmd.firstOrNull() == "send" -> {
+                    val preview = "--preview" in cmd
+                    when {
+                        !cmd[1].startsWith("rupr1") -> """{"error":"BAD_ADDRESS"}"""
+                        Amount.parse(cmd[2])!! > payments.size * 1_200_000_000L -> """{"error":"INSUFFICIENT_FUNDS"}"""
+                        preview -> """{"amount":"${cmd[2]}","fee":"0.00002000","total":"${Amount.format(Amount.parse(cmd[2])!! + 2000, java.util.Locale.ROOT, full = true).replace(",", "")}"}"""
+                        else -> { sent += cmd[1] to cmd[2]; """{"txid":"${"cd".repeat(32)}","state":"SEEN_BY_NETWORK","size":200,"fee":"0.00002000"}""" }
+                    }
+                }
                 cmd == listOf("wallet", "mineaddress") -> """{"mining_key":"${"ab".repeat(32)}"}"""
                 cmd == listOf("wallet", "address") -> """{"address":"rupr1qexample"}"""
                 cmd == listOf("wallet", "balance") ->
@@ -128,6 +138,65 @@ class AppModelTest {
         m.stopMining()
         assertFalse(m.mining!!.on)
         assertEquals(0.0, m.hashRate, 0.0)
+    }
+
+    @Test fun sendShowsTheFeeFirstAndSendsOnlyOnConfirm() = runBlocking {
+        val (m, b, _) = setup()
+        m.start()
+        b.payments += "aa" // 12 RUPX
+        m.go(Screen.Send) // locked: refused
+        assertEquals(Screen.Welcome, m.screen)
+        m.restoreWords(words.joinToString(" "))
+        m.restore(words, "long enough", "long enough")
+        m.go(Screen.Send)
+        assertEquals(Screen.Send, m.screen)
+
+        m.sendTo = "rupr1qfriend"
+        m.sendAmount = "abc"
+        m.reviewSend()
+        assertEquals("AMOUNT_RANGE", m.error)
+        m.sendAmount = "0"
+        m.reviewSend()
+        assertEquals("AMOUNT_RANGE", m.error)
+        m.sendAmount = "1,5" // a comma decimal mark is read as one
+        m.reviewSend()
+        val c = m.screen as Screen.ConfirmSend
+        assertEquals(150_000_000L, c.amount)
+        assertEquals(2_000L, c.fee)
+        assertEquals(150_002_000L, c.total)
+        assertTrue(b.sent.isEmpty()) // nothing sent yet
+
+        m.back()
+        assertEquals(Screen.Send, m.screen)
+        assertEquals("1,5", m.sendAmount) // the form is kept
+        m.reviewSend()
+        m.confirmSend(m.screen as Screen.ConfirmSend)
+        assertEquals(listOf("rupr1qfriend" to "1.50000000"), b.sent)
+        assertEquals(Screen.Home, m.screen)
+        assertEquals("sent", m.notice)
+        assertEquals("", m.sendAmount)
+    }
+
+    @Test fun sendRefusesBadAddressesAndTooMuch() = runBlocking {
+        val (m, b, _) = setup()
+        m.start()
+        b.payments += "aa"
+        m.restoreWords(words.joinToString(" "))
+        m.restore(words, "long enough", "long enough")
+        m.go(Screen.Send)
+        m.sendTo = "bc1qsomethingelse"
+        m.sendAmount = "1"
+        m.reviewSend()
+        assertEquals("BAD_ADDRESS", m.error)
+        assertEquals(Screen.Send, m.screen)
+        m.sendTo = "rupr1qfriend"
+        m.sendAmount = "13"
+        m.reviewSend()
+        assertEquals("INSUFFICIENT_FUNDS", m.error)
+        m.sendAmount = "1.123456789" // more than 8 decimals
+        m.reviewSend()
+        assertEquals("AMOUNT_RANGE", m.error)
+        assertTrue(b.sent.isEmpty())
     }
 
     @Test fun miningWaitsForPowerAndCoolness() {

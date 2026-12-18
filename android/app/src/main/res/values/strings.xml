@@ -72,10 +72,26 @@
     <string name="spendable">%1$s RUPX ready to spend</string>
     <string name="receive">Receive</string>
     <string name="send">Send</string>
-    <!-- Home: under the Receive button. -->
-    <string name="send_soon">This version receives only, while it is open. Sending comes next.</string>
     <!-- Home, under the balance, on test networks. -->
     <string name="arriving_total">%1$s still arriving, safe after 6 blocks</string>
+    <string name="send_title">Send RUPX</string>
+    <string name="send_to">To</string>
+    <string name="paste">Paste</string>
+    <string name="send_amount">Amount</string>
+    <string name="send_available">%1$s RUPX ready to spend</string>
+    <string name="send_review">Review</string>
+    <string name="send_confirm_title">Check before sending</string>
+    <string name="send_fee">Network fee</string>
+    <string name="send_total">Total</string>
+    <string name="send_final">Check the first and last characters against the address you were given. A payment cannot be taken back.</string>
+    <string name="send_now">Send now</string>
+    <string name="sent_notice">Payment sent. It shows below once the network has it.</string>
+    <string name="BAD_ADDRESS">That is not a Rupaya address for this network. Check it, or ask for it again.</string>
+    <string name="AMOUNT_RANGE">Enter an amount, like 1.5, with at most 8 decimals.</string>
+    <string name="INSUFFICIENT_FUNDS">Not enough RUPX ready to spend for this amount and its fee.</string>
+    <string name="FEE_TOO_LOW">The network asked for a higher fee. Try again in a moment.</string>
+    <string name="MEMPOOL_CONFLICT">These coins are already in another payment that is waiting. Wait for a block, then try again.</string>
+    <string name="IO">The node inside the app did not answer. Try again in a moment.</string>
     <string name="test_coins">Test coins. They have no market value.</string>
     <string name="recent">Recent payments</string>
     <string name="no_payments">No payments yet. Tap Receive to show your address.</string>

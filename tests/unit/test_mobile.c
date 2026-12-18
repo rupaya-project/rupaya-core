@@ -33,6 +33,15 @@ static char *call(const char *dir, const char *pass, const char *a0, const char 
     return rupx_call(n, v, pass);
 }
 
+/* send <to> <amount> [flag] from wallet `dir` (four arguments: more than call() takes). */
+static char *send(const char *dir, const char *pass, const char *to, const char *amount, const char *flag) {
+    char d[320], r[340];
+    const char *v[7] = {"-regtest", d, r, "send", to, amount, flag};
+    snprintf(d, sizeof d, "-datadir=%s", dir);
+    snprintf(r, sizeof r, "-rpc=%s", rpc);
+    return rupx_call(flag ? 7 : 6, v, pass);
+}
+
 static char *field(const char *json, const char *key) { return json ? rupx_json_str(json, key, NULL) : NULL; }
 
 RUPX_TEST(test_words_restore_same_wallet_and_receive) {
@@ -136,6 +145,41 @@ RUPX_TEST(test_words_restore_same_wallet_and_receive) {
         }
         RUPX_CHECK_EQ_INT((int)s[4], 1); /* no node: says so and keeps trying */
         rupx_mine_stop();
+    }
+
+    /* Send: a preview shows the fee and changes nothing; the payment then reaches the other wallet. */
+    if (key) {
+        char *before, *after, *to, dir_d[320];
+        snprintf(dir_d, sizeof dir_d, "%s/d", work); /* someone else (b holds a's own words) */
+        r = call(dir_d, "pass d", "wallet", "create", NULL);
+        free(r);
+        r = call(dir_d, "pass d", "wallet", "address", NULL);
+        to = field(r, "address");
+        free(r);
+        RUPX_CHECK(to != NULL);
+        r = call(node_dir, NULL, "generate", "181", key); /* the first rewards mature (180 blocks) */
+        free(r);
+        before = call(dir_a, "pass one", "wallet", "history", NULL);
+        r = send(dir_a, "pass one", to, "1.5", "--preview");
+        RUPX_CHECK(r && strstr(r, "\"amount\":\"1.50000000\"") && strstr(r, "\"fee\":\"") && strstr(r, "\"total\":\"") &&
+                   !strstr(r, "\"txid\"") && !strstr(r, "\"error\""));
+        free(r);
+        after = call(dir_a, "pass one", "wallet", "history", NULL);
+        RUPX_CHECK(before && after && strcmp(before, after) == 0); /* nothing recorded, nothing set aside */
+        free(before);
+        free(after);
+        r = send(dir_a, "pass one", "not-an-address", "1", "--preview");
+        RUPX_CHECK(r && strstr(r, "\"error\":\"BAD_ADDRESS\""));
+        free(r);
+        r = send(dir_a, "pass one", to, "1.5", NULL);
+        RUPX_CHECK(r && strstr(r, "\"txid\"") && strstr(r, "\"state\":\"SEEN_BY_NETWORK\""));
+        free(r);
+        r = call(node_dir, NULL, "generate", "1", key);
+        free(r);
+        r = call(dir_d, "pass d", "wallet", "balance", NULL);
+        RUPX_CHECK(r && strstr(r, "\"balance\":\"1.50000000\""));
+        free(r);
+        free(to);
     }
 
     /* A command that only fails on stderr still answers JSON. */
