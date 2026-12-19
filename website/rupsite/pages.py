@@ -466,18 +466,71 @@ def mirrors(ctx):
 
 # ---- explorer -------------------------------------------------------------
 
+def rupx(paisa):
+    """Paisa as RUPX with all 8 decimals (1 RUPX = 10^8 paisa, SPEC.md §5.1)."""
+    return f"{paisa // COIN:,}.{paisa % COIN:08d}"
+
+
+def _data_text(hexdata):
+    """A NULL_DATA payload as text when it is plain printable ASCII, else as hex."""
+    raw = bytes.fromhex(hexdata)
+    return raw.decode("ascii") if raw and all(32 <= c < 127 for c in raw) else hexdata
+
+
+def _tx_html(t, known, fee_note):
+    out_rows = ""
+    for o in t["outputs"]:
+        who = (f'<code class="addr">{e(o["address"])}</code>' if "address" in o
+               else f'<span class="datum">{e(_data_text(o["data"]))}</span>')
+        amt = f'<span class="amt num">{rupx(o["amount"])}</span>' if o["type"] != "data" else ""
+        out_rows += f'<li>{amt}<span class="kind">{e(o["type"])}</span>{who}</li>'
+    if t["coinbase"]:
+        ins = '<li class="mint">New coins from mining. No inputs.</li>'
+    else:
+        ins = "".join(
+            f'<li><code class="addr">' + (f'<a href="#tx-{e(i["txid"])}">{e(i["txid"])}</a>' if i["txid"] in known else e(i["txid"])) + f'</code><span class="kind">output {i["index"]}</span></li>'
+            for i in t["inputs"])
+    if t["coinbase"]:
+        fee = ""
+    elif t.get("fee") is not None:
+        fee = f'<span>fee <b class="num">{rupx(t["fee"])}</b></span>'
+    else:
+        fee = f'<span title="{e(fee_note)}">fee <b>not shown</b></span>'
+    tag = '<span class="tag">coinbase</span>' if t["coinbase"] else ""
+    return (f'<article class="tx" id="tx-{e(t["txid"])}"><header><h4>Transaction {tag}</h4><code class="addr">{e(t["txid"])}</code>'
+            f'<p class="meta"><span>{t["size"]:,} bytes</span>{fee}</p></header>'
+            f'<div class="io"><div><h5>Spends</h5><ul>{ins}</ul></div><div><h5>Pays</h5><ul>{out_rows}</ul></div></div></article>')
+
+
 def explorer(ctx):
     x = ctx["data"]["explorer"]
-    p = Page("explorer.html", "Explorer", "", nav="explorer", desc="Recent Rupaya blocks, from a node snapshot.")
+    p = Page("explorer.html", "Explorer", "", nav="explorer", desc="Recent Rupaya testnet blocks and their transactions, from one node's snapshot.")
     snap = x.get("snapshot")
     if snap:
-        rows = "".join(f'<tr><td class="num">{b["height"]:,}</td><td><code>{e(b["hash"][:20])}…</code></td><td>{e(b["time"])}</td><td class="num">{b["txs"]}</td></tr>' for b in snap["blocks"])
-        body = (f'<p>Network: <b>{e(snap["network"])}</b>. As of {e(snap["time"])}, reported by {e(snap["source"])}.</p>'
-                f'<div class="table-wrap" tabindex="0" role="region" aria-label="Table, scrolls sideways on small screens"><table><thead><tr><th>Height</th><th>Block</th><th>Time</th><th>Transactions</th></tr></thead><tbody>{rows}</tbody></table></div>'
-                '<p class="source">A static snapshot from one node. Your own node is the authority: <code>rupx-cli getinfo</code>.</p>')
+        known = {t["txid"] for b in snap["blocks"] for t in b["transactions"]}
+        by_hash = {b["hash"] for b in snap["blocks"]}
+        note = "The spent output is in a block older than this snapshot, so the fee cannot be worked out here."
+        items = ""
+        for n, b in enumerate(snap["blocks"]):
+            prev = (f'<a href="#block-{b["prev"]}">{e(b["prev"])}</a>' if b["prev"] in by_hash else e(b["prev"]))
+            txs = "".join(_tx_html(t, known, note) for t in b["transactions"])
+            more = len(b["transactions"]) < b["txs"]
+            items += (f'<details class="blk" id="block-{e(b["hash"])}"{" open" if n == 0 else ""}><summary>'
+                      f'<span class="h num">{b["height"]:,}</span><span class="t"><b>Block {b["height"]:,}</b><span>{e(b["time"])}</span></span>'
+                      f'<span class="c num">{b["txs"]} {"transaction" if b["txs"] == 1 else "transactions"}</span></summary>'
+                      f'<dl class="bmeta"><div><dt>Hash</dt><dd><code class="addr">{e(b["hash"])}</code></dd></div>'
+                      f'<div><dt>Previous</dt><dd><code class="addr">{prev}</code></dd></div>'
+                      f'<div><dt>Size</dt><dd class="num">{b["size"]:,} bytes</dd></div></dl>{txs}'
+                      + (f'<p class="source">Showing {len(b["transactions"])} of {b["txs"]} transactions.</p>' if more else "") + '</details>')
+        top = snap["blocks"][0]
+        body = (f'<p class="snapnote"><b>A snapshot from one node, not live.</b> Network <b>{e(snap["network"])}</b>, tip at height '
+                f'<span class="num">{top["height"]:,}</span>, taken {e(snap["time"])} from {e(snap["source"])}. '
+                'Test coins have no value. Your own node is the authority: <code>rupx-cli getinfo</code>.</p>'
+                f'<div class="blocks">{items}</div>'
+                '<p class="source">Amounts are in RUPX (1 RUPX = 100,000,000 paisa). Every transaction id and block hash was recomputed from the raw bytes when the snapshot was taken (SPEC.md §2.3, §4.1).</p>')
     else:
         body = empty("No chain to show yet", "<p>There is no public chain yet. When the testnet runs, this page shows recent blocks from a node snapshot taken at build time. It never needs a server, and it never replaces your own node.</p>")
-    p.body = head("Explorer", "Recent blocks", "A read-only view of the chain, rebuilt with the site.") + f'<div class="wrap body">{body}</div>'
+    p.body = head("Explorer", "Testnet blocks and transactions", "A read-only view of recent blocks, rebuilt with the site.") + f'<div class="wrap body">{body}</div>'
     return [p]
 
 

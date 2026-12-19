@@ -146,7 +146,7 @@ class Build(unittest.TestCase):
     def test_empty_states_are_honest(self):
         out = self.outs["all"]
         for page, words in (("download.html", "No release yet"), ("mirrors.html", "No mirrors listed yet"),
-                            ("explorer.html", "No chain to show yet"), ("security.html", "Not started")):
+                            ("security.html", "Not started")):
             self.assertIn(words, (out / page).read_text(), page)
 
     def test_tracker_on_home_matches_tasks_md(self):

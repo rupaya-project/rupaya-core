@@ -75,3 +75,14 @@
     run();
   }
 })();
+
+/* Explorer: a link to a block or transaction inside a closed block opens it first. */
+(function () {
+  var open = function () {
+    var t = location.hash.length > 1 && document.getElementById(decodeURIComponent(location.hash.slice(1)));
+    for (var d = t && t.closest ? t.closest("details") : null; d; d = d.parentElement && d.parentElement.closest("details")) d.open = true;
+    if (t) t.scrollIntoView();
+  };
+  window.addEventListener("hashchange", open);
+  open();
+})();

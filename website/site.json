@@ -15,7 +15,7 @@
     "wallets": true,
     "mirrors": true,
     "library": true,
-    "explorer": false,
+    "explorer": true,
     "translations": false,
     "faq": true,
     "brand": true

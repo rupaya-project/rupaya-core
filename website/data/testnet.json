@@ -1,1 +1,10 @@
-{"_doc": "Fill snapshot from a volunteer node with tools/snapshot.py. Fields: height, peers, tip, time, source.", "snapshot": null}
+{
+  "_doc": "Fill snapshot from a volunteer node with tools/snapshot.py. Fields: height, peers, tip, time, source.",
+  "snapshot": {
+    "height": 2,
+    "peers": 0,
+    "tip": "865a84311d75573774171c4e695177193c95996f7a3d00f1a8681afee97843a2",
+    "time": "2026-12-19 16:11 UTC",
+    "source": "the seed node, 158.220.94.41"
+  }
+}
