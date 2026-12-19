@@ -117,7 +117,11 @@ def render(page, site, ctx):
 <meta property="og:description" content="{e(desc)}">
 <meta property="og:type" content="{e(page.og_type)}">
 <meta property="og:site_name" content="{e(site['name'])}">
-<meta name="twitter:card" content="summary">
+<meta property="og:image" content="{e(url(site, 'share.png'))}">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Rupaya (RUPX): a fixed-supply cryptocurrency built on Islamic principles">
+<meta name="twitter:card" content="summary_large_image">
 <meta name="theme-color" content="#0F0B24">
 <meta name="color-scheme" content="dark light">
 <link rel="icon" href="{page.rel('favicon.svg')}" type="image/svg+xml">

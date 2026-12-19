@@ -281,7 +281,7 @@ def build(out, flags=None, repo=None, drafts=False, languages=None):
         dest = out / pg.path
         dest.parent.mkdir(parents=True, exist_ok=True)
         dest.write_text(layout.render(pg, site, ctx), encoding="utf-8")
-    for name in ("style.css", "site.js"):
+    for name in ("style.css", "site.js", "share.png"):
         shutil.copyfile(HERE / "static" / name, out / name)
     shutil.copytree(HERE / "static" / "fonts", out / "fonts")
     (out / "tile.svg").write_text(art.tile_svg(), encoding="utf-8")

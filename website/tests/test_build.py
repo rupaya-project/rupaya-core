@@ -120,6 +120,8 @@ class Build(unittest.TestCase):
             for blob in re.findall(r'<script type="application/ld\+json">(.*?)</script>', html, re.S):
                 self.assertEqual(json.loads(blob)["@context"], "https://schema.org", p)
         self.assertIn('content="noindex"', (out / "404.html").read_text())
+        self.assertEqual((out / "share.png").read_bytes()[16:24], (1200).to_bytes(4, "big") + (630).to_bytes(4, "big"))
+        self.assertIn(f'<meta property="og:image" content="{base}share.png">', (out / "index.html").read_text())
         faq = json.loads(re.search(r'ld\+json">(.*?)</script>', (out / "faq.html").read_text()).group(1))
         qs = faq["mainEntity"]
         self.assertEqual(len(qs), (SITE / "content/faq.md").read_text().count("\n## ") + 1)
