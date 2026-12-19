@@ -1,0 +1,88 @@
+# The desktop wallet ("strong box")
+
+A wallet for Mac, Linux and Windows that runs a full node and watches your post-quantum savings.
+It never holds your 24 words, so it cannot spend. The phone (or any `rupx-cli` wallet with the
+words) approves every payment out of savings.
+
+Status: prototype on regtest. It is not packaged yet and has not been run on Linux or Windows.
+
+## How it is built
+
+- `android/desktop/` is a Compose Multiplatform (desktop JVM) app. It reuses the phone app's
+  `Wallet.kt`, `Amount.kt`, `Bridge.kt`, `Rupx.kt` and `ui/Art.kt` straight from `android/app`.
+- It calls the same C core through the same JNI entry points (`src/rupx-mobile/rupx_jni.c`). For
+  the desktop, `-DRUPX_DESKTOP_JNI=ON` builds them as `librupx.dylib` / `.so` / `.dll`.
+- The node runs in the app's own process as a full node, not `-light`.
+
+## Security model
+
+- **Watch-only file.** `rupx-cli wallet watch '<pairing code>'` makes a wallet file with its own
+  magic, `RPXWAT01`, so an older `rupx-cli` refuses it. Its seed field is all zero, and the loader
+  rejects a watch file whose seed field is not zero. After loading, the keys are wiped from memory.
+- **Refuses to sign.** A watch-only wallet runs only `sync`, `balance`, `savings`,
+  `savingsaddress`, `history` and `coins`. Every other command, including `send` and `arrange`,
+  fails with `{"error":"WATCH_ONLY",...}` (`RUPX_CLI_WATCH_ONLY`, -1000).
+- **Fixed key list.** The pairing code carries a fixed number of savings public keys (1 to 1024).
+  Once every key has been handed out, the desktop asks you to pair again. It cannot derive more.
+- **Passphrase.** The passphrase encrypts the wallet file (PBKDF2-HMAC-SHA512 and
+  ChaCha20-Poly1305, as for every wallet). It protects your privacy, not your money.
+- **Honest status.** The app says "Verified by this computer" only when its node has checked
+  every block it has headers for and it has at least one peer.
+
+## Formats
+
+- Pairing code: `rupxwatch1:<network>:<birth height>:<next index>:<public keys in hex>`.
+  Make one on the device that holds the words:
+  `rupx-cli wallet savingskeys [n]`. By default `n` is the number of keys used plus 40, and at
+  least the next index. The maximum is 1024.
+- Spend request (QR code or text): `rupx:<address>?amount=<RUPX, 8 decimals>&from=savings`. The
+  phone pays it with the existing `send <address> <amount> --from savings`.
+
+## Try it on this computer
+
+You need a JDK 17 (`JAVA_HOME`) and the Android SDK (`ANDROID_HOME`), because the Gradle build
+shares the Android project. Gradle 8.14 must be on the path.
+
+```bash
+android/desktop-demo.sh
+```
+
+This builds the node, starts a regtest chain on 127.0.0.1:27875, puts 30 RUPX into the savings of a
+stand-in "phone" wallet, prints its pairing code and opens the desktop app. Paste the code and
+choose a passphrase. Then:
+
+```bash
+android/desktop-demo.sh approve 'rupx:...&from=savings'
+```
+
+This approves a spend request on the "phone" and mines a block. The desktop then shows the payment
+out of savings.
+
+```bash
+android/desktop-demo.sh pay <savings address> 5
+```
+
+Someone pays into your savings.
+
+```bash
+android/desktop-demo.sh stop
+```
+
+Screenshots of every page, made without a window:
+`cd android && gradle :desktop:shots --args="--datadir=... --connect=127.0.0.1:27875 --pairing=<file> --out=<folder> [--look=brass|parchment]"`.
+
+## Tests
+
+- `tests/integration/test_watch.sh` (ctest `test_watch`) checks pairing, the same savings to the
+  paisa as the phone, a payment seen, signing refused and the key limit.
+- `tests/unit/test_walletdb.c` (`test_watch_holds_no_secret`) checks the watch file.
+- `gradle :desktop:test` checks the trust states and the spend request format.
+
+## Not done yet
+
+- Installers (`.dmg`, `.deb`, `.msi`). Compose's packaging refuses Homebrew's JDK, and `librupx`
+  still has to be bundled into the app.
+- A "Pair a computer" and "Approve request" screen with QR scanning in the phone app.
+- LAN pairing and animated QR codes for long requests.
+- Linux and Windows runs on real machines, and a Guix check that the JVM bundle builds the same
+  every time.
