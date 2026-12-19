@@ -124,6 +124,7 @@ def render(page, site, ctx):
 {cols}
 </div>
 {f'<p class="fine">Contact: <a href="mailto:{e(site["contact"])}">{e(site["contact"])}</a></p>' if site.get("contact") else ""}
+{f'<p class="fine">Source code: <a href="{e(site["source"])}">{e(site["source"].split("://", 1)[-1])}</a></p>' if site.get("source") else ""}
 <p class="fine">Built from commit {e(ctx['commit'])}{' plus uncommitted changes' if ctx.get('dirty') else ''} on {e(ctx['built'])}. No cookies, no trackers, no third-party requests.</p>
 </div></footer>
 <script src="{page.rel('site.js')}" defer></script>

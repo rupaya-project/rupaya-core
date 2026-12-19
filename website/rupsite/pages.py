@@ -277,7 +277,7 @@ rupx-cli -testnet getinfo              # height, tip, peers
 rupx-cli -testnet wallet create        # write the 24 words down
 rupx-cli -testnet wallet mineaddress   # the key mining rewards pay to
 rupx-cli -testnet generate 10 &lt;mining key&gt; 0 --fast</code></pre>
-<p>The source code is not public yet. It is published at least 30 days before mainnet (T134), and these steps work from then on. Then build from source as in the {link(ctx, p, 'download.html#build', 'download page')} until signed releases exist.</p>
+<p>Until signed releases exist, build from the {link(ctx, p, 'download.html#build', 'source code')} first.</p>
 <h2>Seed nodes</h2>
 {seed_html}
 <h2>What to report</h2>
@@ -308,9 +308,9 @@ def download(ctx):
     else:
         task = ctx["task"]("T134")
         main = empty(f"No release yet · {task['id']}",
-                     "<p>There are no binaries to download yet. Reproducible, signed binaries will be published here and on the mirrors at least 30 days before mainnet, together with the genesis time. Until then, build from source once it is public: the source code is not public yet. It is published at least 30 days before mainnet (T134), and these steps work from then on.</p>")
+                     f"<p>There are no binaries to download yet. Reproducible, signed binaries will be published here and on the mirrors at least 30 days before mainnet, together with the genesis time. Until then, {link(ctx, p, 'download.html#build', 'build from the source code')}.</p>")
     p.body = head("Download", "Get Rupaya, and check it",
-                  "There is nothing to install yet. Releases will be built so anyone can rebuild them and get the same bytes, and signed by several developers. Until the first one, follow the updates or the Atom feed.") + f"""
+                  "There is nothing to install yet. Releases will be built so anyone can rebuild them and get the same bytes, and signed by several developers. Until the first one, build it from the public source code.") + f"""
 <div class="wrap body">
 {main}
 <h2 id="verify">Verify before you run</h2>
@@ -319,7 +319,10 @@ def download(ctx):
 <li>Run nothing that fails. A file is trusted because of its signatures, not because of the site you found it on.</li></ol>
 <p>Release signatures use SLH-DSA, a hash-based signature designed to resist attacks by quantum computers. The code is written in-house and has not been audited yet (T133).</p>
 <h2 id="build">Build from source</h2>
-<pre tabindex="0" role="region" aria-label="Code, scrolls sideways on small screens"><code>cmake --preset default
+<p>The source code is public at <a href="{e(ctx['site']['source'])}">{e(ctx['site']['source'].split('://', 1)[-1])}</a>, under the MIT license.</p>
+<pre tabindex="0" role="region" aria-label="Code, scrolls sideways on small screens"><code>git clone {e(ctx['site']['source'])}.git
+cd rupaya-core
+cmake --preset default
 cmake --build --preset default
 ctest --preset default</code></pre>
 <p>This builds <code>rupxd</code> (the node) and <code>rupx-cli</code> (the command-line wallet). The core builds as plain C99 with no heap, no I/O and no clock, so it also runs on microcontrollers.</p>
@@ -393,14 +396,14 @@ def wallets(ctx):
     p = Page("wallets.html", "Wallets", "", nav="wallets", desc="Wallets for Rupaya, today and planned.")
     cards = []
     for x in w:
-        cls = {"available": "done", "designed": "prep"}.get(x["status"], "open")
+        cls = {"available": "done", "designed": "prep", "in testing": "prep"}.get(x["status"], "open")
         feats = "".join(f"<li>{e(f)}</li>" for f in x.get("features", []))
         cards.append(f'<div class="card"><span class="pill {cls}">{e(x["status"])}</span><h3>{e(x["name"])}</h3>'
                      f'<p>{md.inline(x["summary"])}</p>{f"<ul>{feats}</ul>" if feats else ""}</div>')
     p.body = head("Wallets", "Where your keys live",
                   "A wallet needs no account, no email and no identity check. Your 24 words are the wallet; write them down and keep them safe.") + \
         f'<div class="wrap body"><div class="grid2">{"".join(cards)}</div>' \
-        '<h2>Two pockets</h2><p>Every wallet has a <b>spending</b> pocket for everyday payments, with private silent-payment addresses, and a <b>savings</b> pocket protected by post-quantum keys made from the same 24 words. Savings cost more in fees and cannot be paid offline; they are meant for money you are keeping, not spending.</p></div>'
+        '<h2>Two pockets</h2><p>The command-line wallet has a <b>spending</b> pocket for everyday payments, with private silent-payment addresses, and a <b>savings</b> pocket protected by post-quantum keys made from the same 24 words. Savings cost more in fees and cannot be paid offline; they are meant for money you are keeping, not spending. The Android wallet has the spending pocket today; savings come next.</p></div>'
     return [p]
 
 
