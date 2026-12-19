@@ -341,7 +341,7 @@ def download(ctx):
         main = empty(f"No release yet · {task['id']}",
                      f"<p>There are no binaries to download yet. Reproducible, signed binaries will be published here and on the mirrors at least 30 days before mainnet, together with the genesis time. Until then, {link(ctx, p, 'download.html#build', 'build from the source code')}.</p>")
     p.body = head("Download", "Get Rupaya, and check it",
-                  "There is nothing to install yet. Releases will be built so anyone can rebuild them and get the same bytes, and signed by several developers. Until the first one, build it from the public source code.") + f"""
+                  "There is no node release yet. Releases will be built so anyone can rebuild them and get the same bytes, and signed by several developers. Until the first one, build it from the public source code. The Android test wallet is on the Wallets page.") + f"""
 <div class="wrap body">
 {main}
 <h2 id="verify">Verify before you run</h2>
