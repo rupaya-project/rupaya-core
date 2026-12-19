@@ -71,6 +71,7 @@ fun App(m: DesktopModel) {
             if (m.page !is Page.Pair && m.page !is Page.Unlock) Rail(m)
             Box(Modifier.fillMaxSize().padding(horizontal = if (compact) 36.dp else 56.dp, vertical = if (compact) 32.dp else 44.dp), contentAlignment = Alignment.TopCenter) {
               Box(Modifier.fillMaxHeight().widthIn(max = 1200.dp).fillMaxWidth()) {
+                m.notice?.let { Text(it, style = Type.small, color = p.mute, modifier = Modifier.align(Alignment.BottomCenter).clickable { m.notice = null }) }
                 when (val pg = m.page) {
                     Page.Pair -> PairPage(m)
                     Page.Unlock -> UnlockPage(m)

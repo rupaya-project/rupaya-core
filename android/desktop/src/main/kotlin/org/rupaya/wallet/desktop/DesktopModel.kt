@@ -123,6 +123,7 @@ class DesktopModel(
 
     fun go(p: Page) {
         error = null
+        notice = null
         page = p
         if (p == Page.Receive && receive == null) newAddress()
     }
@@ -158,6 +159,26 @@ class DesktopModel(
     }
 
     fun qr(text: String) = vault.qr(text)
+
+    /** Calm line over every page; set when a page failed and the window recovered. */
+    var notice: String? by mutableStateOf(null)
+    private var lastCrash = 0L
+
+    /** A page threw while drawing: land somewhere safe instead of closing the app. Twice in 5 s locks it. */
+    fun recover(e: Throwable) {
+        System.err.println("rupaya: page ${page::class.simpleName} failed, recovered: $e")
+        val now = System.currentTimeMillis()
+        val again = now - lastCrash < 5_000
+        lastCrash = now
+        error = null
+        page = when {
+            again && pass != null -> { lock(); Page.Unlock }
+            pass != null -> Page.Vault
+            vault.paired() -> Page.Unlock
+            else -> Page.Pair
+        }
+        notice = "That page hit a problem and was closed. Your savings are safe; nothing was sent."
+    }
 
     fun lock() { pass = null; savings = null; history = emptyList(); receive = null; canMine = null; page = Page.Unlock }
 
