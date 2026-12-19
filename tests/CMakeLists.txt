@@ -53,6 +53,8 @@ rupx_add_test(test_mnemonic unit/test_mnemonic.c LIBS rupx-wallet)
 rupx_add_test(test_templates unit/test_templates.c LIBS rupx-wallet)
 rupx_add_test(test_walletdb unit/test_walletdb.c LIBS rupx-wallet)
 rupx_add_test(test_mobile unit/test_mobile.c LIBS rupx-mobile rupx-pow)
+# ~118 s on a GitHub macOS VM and over 120 s there under UBSan (it mines and syncs through the mobile bridge).
+set_tests_properties(test_mobile PROPERTIES TIMEOUT 600)
 foreach(it test_payment test_savings test_savings_cap test_savings_gap test_doublespend test_offline test_transports test_arrangements test_light test_release_sigs test_distribution)
   add_test(NAME ${it} COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/integration/${it}.sh ${CMAKE_BINARY_DIR})
   set_tests_properties(${it} PROPERTIES TIMEOUT 300 SKIP_RETURN_CODE 77)
