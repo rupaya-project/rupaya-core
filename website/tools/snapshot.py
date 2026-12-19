@@ -206,6 +206,7 @@ def main(argv=None):
     ap.add_argument("--explorer", action="store_true", help="also write recent blocks to data/explorer.json")
     ap.add_argument("--blocks", type=int, default=10)
     ap.add_argument("--dry-run", action="store_true")
+    ap.add_argument("--out", help="write the JSON files into this folder instead of data/ (the live feed)")
     a = ap.parse_args(argv)
 
     info = rpc(a.cli, a.net, "getinfo", datadir=a.datadir)
@@ -228,14 +229,18 @@ def main(argv=None):
         out["explorer.json"] = {"snapshot": {"network": a.net, "time": now, "source": a.source, "blocks": blocks}}
 
     for name, data in out.items():
-        path = SITE / "data" / name
-        old = json.loads(path.read_text(encoding="utf-8"))
-        data = {"_doc": old.get("_doc", ""), **data}
+        if a.out:  # live feed: no _doc, and replaced in one step so a reader never sees half a file
+            path = Path(a.out) / name
+        else:
+            path = SITE / "data" / name
+            data = {"_doc": json.loads(path.read_text(encoding="utf-8")).get("_doc", ""), **data}
         text = json.dumps(data, indent=2, ensure_ascii=False) + "\n"
         if a.dry_run:
             print(f"--- {path}\n{text}")
         else:
-            path.write_text(text, encoding="utf-8")
+            tmp = path.with_suffix(".tmp")
+            tmp.write_text(text, encoding="utf-8")
+            tmp.replace(path)
             print(f"wrote {path}")
     return 0
 

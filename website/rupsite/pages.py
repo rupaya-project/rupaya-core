@@ -523,14 +523,16 @@ def explorer(ctx):
                       f'<div><dt>Size</dt><dd class="num">{b["size"]:,} bytes</dd></div></dl>{txs}'
                       + (f'<p class="source">Showing {len(b["transactions"])} of {b["txs"]} transactions.</p>' if more else "") + '</details>')
         top = snap["blocks"][0]
-        body = (f'<p class="snapnote"><b>A snapshot from one node, not live.</b> Network <b>{e(snap["network"])}</b>, tip at height '
+        feed = ctx.get("site", {}).get("explorer_feed")
+        feed_attr = f' data-feed="{e(feed)}"' if feed else ""  # site.js polls it; without JS the snapshot stays
+        body = (f'<p class="snapnote" id="snapnote"><b>A snapshot from one node, not live.</b> Network <b>{e(snap["network"])}</b>, tip at height '
                 f'<span class="num">{top["height"]:,}</span>, taken {e(snap["time"])} from {e(snap["source"])}. '
                 'Test coins have no value. Your own node is the authority: <code>rupx-cli getinfo</code>.</p>'
-                f'<div class="blocks">{items}</div>'
+                f'<div class="blocks"{feed_attr}>{items}</div>'
                 '<p class="source">Amounts are in RUPX (1 RUPX = 100,000,000 paisa). Every transaction id and block hash was recomputed from the raw bytes when the snapshot was taken (SPEC.md §2.3, §4.1).</p>')
     else:
         body = empty("No chain to show yet", "<p>There is no public chain yet. When the testnet runs, this page shows recent blocks from a node snapshot taken at build time. It never needs a server, and it never replaces your own node.</p>")
-    p.body = head("Explorer", "Testnet blocks and transactions", "A read-only view of recent blocks, rebuilt with the site.") + f'<div class="wrap body">{body}</div>'
+    p.body = head("Explorer", "Testnet blocks and transactions", "A read-only view of recent blocks, live from the seed node, or from the snapshot taken when the site was built.") + f'<div class="wrap body">{body}</div>'
     return [p]
 
 

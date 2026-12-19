@@ -87,6 +87,38 @@ class Page(unittest.TestCase):
                      "0.00003920", "coinbase", "hello", "post-quantum", "trupx1qaddr", 'href="#tx-' + "c" * 64):
             self.assertIn(want.lower(), html.lower(), want)
 
+    def test_feed_url_only_when_configured(self):
+        blk = {"height": 1, "hash": "a" * 64, "prev": "9" * 64, "time": "t", "size": 1, "txs": 0, "transactions": []}
+        snap = {"network": "testnet", "time": "t", "source": "s", "blocks": [blk]}
+        self.assertNotIn("data-feed", self.render(snap))
+        ctx = {"site": {"explorer_feed": "https://testnet.rupaya.io/explorer.json"}, "data": {"explorer": {"snapshot": snap}}}
+        self.assertIn('data-feed="https://testnet.rupaya.io/explorer.json"', pages.explorer(ctx)[0].body)
+
+
+class FeedServer(unittest.TestCase):
+    def test_serves_only_the_feed_files(self):
+        import tempfile, threading, urllib.error, urllib.request
+        from http.server import ThreadingHTTPServer
+        sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
+        import feed_server
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / "explorer.json").write_text('{"snapshot": {}}')
+            (Path(d) / "secret.txt").write_text("no")
+            srv = ThreadingHTTPServer(("127.0.0.1", 0), feed_server.handler(Path(d)))
+            threading.Thread(target=srv.serve_forever, daemon=True).start()
+            base = f"http://127.0.0.1:{srv.server_address[1]}/"
+            try:
+                r = urllib.request.urlopen(base + "explorer.json?x=1")
+                self.assertEqual(r.headers["Access-Control-Allow-Origin"], "*")
+                self.assertEqual(r.read(), b'{"snapshot": {}}')
+                for bad in ("secret.txt", "../explorer.json", "", "testnet.json"):
+                    with self.assertRaises(urllib.error.HTTPError, msg=bad) as e:
+                        urllib.request.urlopen(base + bad)
+                    self.assertEqual(e.exception.code, 404)
+            finally:
+                srv.shutdown()
+                srv.server_close()
+
 
 if __name__ == "__main__":
     unittest.main()

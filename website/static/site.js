@@ -86,3 +86,99 @@
   window.addEventListener("hashchange", open);
   open();
 })();
+
+/* Explorer live feed: the seed node publishes the same JSON as the build-time snapshot every minute.
+   Built with textContent only, so nothing in the feed can become markup. On any error the page keeps
+   what it shows (the snapshot from the build), so mirrors and offline copies still work. */
+(function () {
+  var box = document.querySelector(".blocks[data-feed]");
+  if (!box || !window.fetch || typeof BigInt !== "function") return;
+  var note = document.getElementById("snapnote"), url = box.getAttribute("data-feed"), last = "";
+  var HEX = /^[0-9a-f]{64}$/;
+  function el(tag, cls, text) {
+    var n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (text != null) n.textContent = String(text);
+    for (var i = 3; i < arguments.length; i++) if (arguments[i]) n.appendChild(arguments[i]);
+    return n;
+  }
+  function num(n) { return Number(n).toLocaleString("en-US"); }
+  function rupx(p) { p = BigInt(p); return num((p / 100000000n).toString()) + "." + (p % 100000000n).toString().padStart(8, "0"); }
+  function datum(h) {
+    var s = "";
+    for (var i = 0; i + 1 < h.length; i += 2) { var c = parseInt(h.substr(i, 2), 16); if (c < 32 || c > 126) return h; s += String.fromCharCode(c); }
+    return s || h;
+  }
+  function txid(id, known) {
+    var c = el("code", "addr");
+    if (known[id]) { var a = el("a", null, id); a.href = "#tx-" + id; c.appendChild(a); } else c.textContent = id;
+    return c;
+  }
+  function tx(t, known) {
+    var ins = el("ul"), outs = el("ul"), meta = el("p", "meta", null, el("span", null, num(t.size) + " bytes"));
+    if (t.coinbase) ins.appendChild(el("li", "mint", "New coins from mining. No inputs."));
+    else t.inputs.forEach(function (i) { ins.appendChild(el("li", null, null, txid(i.txid, known), el("span", "kind", "output " + i.index))); });
+    t.outputs.forEach(function (o) {
+      outs.appendChild(el("li", null, null, o.type !== "data" ? el("span", "amt num", rupx(o.amount)) : null, el("span", "kind", o.type),
+        o.address ? el("code", "addr", o.address) : el("span", "datum", datum(o.data || ""))));
+    });
+    if (!t.coinbase) {
+      var f = el("span", null, "fee ");
+      if (t.fee != null) f.appendChild(el("b", "num", rupx(t.fee)));
+      else { f.appendChild(el("b", null, "not shown")); f.title = "The spent output is in a block older than this view, so the fee cannot be worked out here."; }
+      meta.appendChild(f);
+    }
+    var h4 = el("h4", null, "Transaction ");
+    if (t.coinbase) h4.appendChild(el("span", "tag", "coinbase"));
+    var a = el("article", "tx", null, el("header", null, null, h4, el("code", "addr", t.txid), meta),
+      el("div", "io", null, el("div", null, null, el("h5", null, "Spends"), ins), el("div", null, null, el("h5", null, "Pays"), outs)));
+    a.id = "tx-" + t.txid;
+    return a;
+  }
+  function render(s) {
+    var open = {}, known = {}, hashes = {};
+    box.querySelectorAll("details.blk").forEach(function (d) { open[d.id] = d.open; });
+    s.blocks.forEach(function (b) { hashes[b.hash] = 1; b.transactions.forEach(function (t) { known[t.txid] = 1; }); });
+    var frag = document.createDocumentFragment();
+    s.blocks.forEach(function (b, n) {
+      var d = el("details", "blk"), prev = el("code", "addr");
+      d.id = "block-" + b.hash;
+      d.open = d.id in open ? open[d.id] : n === 0;
+      if (hashes[b.prev]) { var a = el("a", null, b.prev); a.href = "#block-" + b.prev; prev.appendChild(a); } else prev.textContent = b.prev;
+      d.appendChild(el("summary", null, null, el("span", "h num", num(b.height)),
+        el("span", "t", null, el("b", null, "Block " + num(b.height)), el("span", null, b.time)),
+        el("span", "c num", b.txs + (b.txs === 1 ? " transaction" : " transactions"))));
+      d.appendChild(el("dl", "bmeta", null,
+        el("div", null, null, el("dt", null, "Hash"), el("dd", null, null, el("code", "addr", b.hash))),
+        el("div", null, null, el("dt", null, "Previous"), el("dd", null, null, prev)),
+        el("div", null, null, el("dt", null, "Size"), el("dd", "num", num(b.size) + " bytes"))));
+      b.transactions.forEach(function (t) { d.appendChild(tx(t, known)); });
+      if (b.transactions.length < b.txs) d.appendChild(el("p", "source", "Showing " + b.transactions.length + " of " + b.txs + " transactions."));
+      frag.appendChild(d);
+    });
+    box.replaceChildren(frag);
+    if (note) {
+      note.replaceChildren(el("b", null, "Live from one node."), document.createTextNode(" Network "), el("b", null, s.network),
+        document.createTextNode(", tip at height "), el("span", "num", num(s.blocks[0].height)),
+        document.createTextNode(", read " + s.time + " from " + s.source + ". It refreshes every 30 seconds. Test coins have no value. Your own node is the authority: "),
+        el("code", null, "rupx-cli getinfo"), document.createTextNode("."));
+    }
+  }
+  function ok(s) {
+    return s && s.network === "testnet" && Array.isArray(s.blocks) && s.blocks.length > 0 &&
+      s.blocks.every(function (b) { return HEX.test(b.hash) && HEX.test(b.prev) && Array.isArray(b.transactions) &&
+        b.transactions.every(function (t) { return HEX.test(t.txid); }); });
+  }
+  function poll() {
+    if (document.hidden) return;
+    fetch(url, { cache: "no-store" }).then(function (r) { return r.ok ? r.json() : null; }).then(function (j) {
+      var s = j && j.snapshot;
+      if (!ok(s) || s.blocks[0].hash + s.time === last) return;
+      last = s.blocks[0].hash + s.time;
+      render(s);
+    }).catch(function () {});
+  }
+  poll();
+  setInterval(poll, 30000);
+  document.addEventListener("visibilitychange", poll);
+})();
