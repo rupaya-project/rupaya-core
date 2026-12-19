@@ -18,6 +18,7 @@ import androidx.compose.ui.window.rememberWindowState
 import org.rupaya.wallet.NativeBridge
 import org.rupaya.wallet.Network
 import java.io.File
+import kotlin.system.exitProcess
 
 /**
  * The desktop wallet: a full node on this computer and a watch-only savings vault. Arguments:
@@ -27,9 +28,25 @@ import java.io.File
 fun main(args: Array<String>) {
     val opt = args.mapNotNull { a -> a.removePrefix("--").split("=", limit = 2).takeIf { it.size == 2 }?.let { it[0] to it[1] } }.toMap()
     val home = File(opt["datadir"] ?: File(System.getProperty("user.home"), ".rupaya-desktop").path)
-    val network = Network.named(opt["network"] ?: "regtest")
+    val chosen = File(home, "network")
+    val network = Network.named(opt["network"] ?: chosen.takeIf { it.exists() }?.readText()?.trim() ?: "regtest")
+    // A peer given once is kept per network, so switching away and back finds it again.
+    val peerFile = File(home, "peer.${network.dirName}")
+    opt["connect"]?.let { home.mkdirs(); peerFile.writeText(it) }
+    val peer = opt["connect"] ?: peerFile.takeIf { it.exists() }?.readText()?.trim() ?: network.defaultPeer.replace("10.0.2.2", "127.0.0.1")
     val vault = Vault(NativeBridge, home, network)
-    val model = DesktopModel(vault, opt["connect"] ?: network.defaultPeer.replace("10.0.2.2", "127.0.0.1"))
+    val model = DesktopModel(vault, peer)
+    model.switchTo = { net ->
+        home.mkdirs(); chosen.writeText(net.dirName)
+        val me = ProcessHandle.current().info()
+        val cmd = me.command().orElse(null)
+        if (cmd != null) {
+            val keep = me.arguments().orElse(emptyArray()).filterNot { it.startsWith("--network=") || it.startsWith("--connect=") }
+            model.close()
+            ProcessBuilder(listOf(cmd) + keep).inheritIO().start()
+            exitProcess(0)
+        } else model.notice = "Saved. Open the app again to use ${net.dirName}."
+    }
     model.start()
     Runtime.getRuntime().addShutdownHook(Thread { runCatching { vault.node.stopMining(); vault.stopNode() } }) // Ctrl-C, kill: stop the node first
     application {

@@ -180,6 +180,9 @@ class DesktopModel(
         notice = "That page hit a problem and was closed. Your savings are safe; nothing was sent."
     }
 
+    /** Set by main: saves the choice and reopens the app on that network (the node runs once per process, as on the phone). */
+    var switchTo: (org.rupaya.wallet.Network) -> Unit = {}
+
     fun lock() { pass = null; savings = null; history = emptyList(); receive = null; canMine = null; page = Page.Unlock }
 
     fun close() {

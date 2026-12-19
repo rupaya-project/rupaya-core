@@ -107,7 +107,7 @@ private fun Rail(m: DesktopModel) {
         NavItem("Receive", m.page == Page.Receive) { m.go(Page.Receive) }
         NavItem("Spend", m.page == Page.Spend || m.page is Page.Request) { m.go(Page.Spend) }
         NavItem("Explorer", m.page is Page.Explorer) { m.explore(null) }
-        NavItem("This computer", m.page == Page.Node) { m.go(Page.Node) }
+        NavItem("Node and mining", m.page == Page.Node) { m.go(Page.Node) }
         Spacer(Modifier.weight(1f))
         Box(Modifier.fillMaxWidth().height(1.dp).background(p.rule))
         Spacer(Modifier.height(18.dp))
@@ -121,7 +121,9 @@ private fun Rail(m: DesktopModel) {
                     .clickable { m.theme = name })
             }
         }
-        Text("Lock window", style = Type.small, color = p.ink, maxLines = 1, softWrap = false, modifier = Modifier.padding(top = 14.dp).clickable { m.lock() }.padding(vertical = 4.dp))
+        Text("Lock window", style = Type.small, color = p.ink, maxLines = 1, softWrap = false,
+            modifier = Modifier.padding(top = 16.dp).clip(RoundedCornerShape(8.dp)).border(1.dp, p.rule, RoundedCornerShape(8.dp))
+                .clickable { m.lock() }.padding(horizontal = 14.dp, vertical = 8.dp))
     }
 }
 
@@ -244,6 +246,8 @@ private fun PairPage(m: DesktopModel) {
             Spacer(Modifier.height(20.dp))
             Primary("Pair", enabled = !m.busy && code.isNotBlank() && pass.length >= 8) { m.pair(code, pass) }
             ErrorLine(m.error)
+            Spacer(Modifier.height(14.dp))
+            NetworkLine(m)
         }
     }
 }
@@ -261,6 +265,8 @@ private fun UnlockPage(m: DesktopModel) {
         Spacer(Modifier.height(16.dp))
         Primary("Open", enabled = !m.busy && pass.isNotEmpty()) { m.unlock(pass) }
         ErrorLine(m.error)
+        Spacer(Modifier.height(18.dp))
+        NetworkLine(m)
     }
 }
 
@@ -419,7 +425,7 @@ private fun RequestPage(m: DesktopModel, r: Page.Request) {
     val done = approvedFor(r, m.history)
     if (done != null) { ApprovedPage(m, r, done); return }
     Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
-        Qr(m.qr(text), if (LocalCompact.current) 300.dp else 380.dp)
+        Qr(m.qr(text), if (LocalCompact.current) 220.dp else 270.dp)
         Spacer(Modifier.width(if (LocalCompact.current) 36.dp else 56.dp))
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
             Text("THIS COMPUTER CANNOT SPEND", style = Type.label, color = p.metal)
@@ -429,10 +435,10 @@ private fun RequestPage(m: DesktopModel, r: Page.Request) {
             Card {
                 Text("${Amount.format(r.paisa)} RUPX", style = Type.title, color = p.ink)
                 Spacer(Modifier.height(4.dp))
-                Text("to this address. Check it matches the phone's screen:", style = Type.small, color = p.ink)
+                Spacer(Modifier.height(8.dp))
+                Text("TO · CHECK IT MATCHES YOUR PHONE", style = Type.label, color = p.metal)
                 Spacer(Modifier.height(6.dp))
-                val groups = r.address.chunked(4)
-                Text(groups.chunked((groups.size + 2) / 3).joinToString("\n") { it.joinToString(" ") }, style = Type.mono, color = p.ink)
+                Text(addressLines(r.address), style = Type.monoBig, color = p.ink)
                 Spacer(Modifier.height(6.dp))
                 Text("from savings · the phone adds the fee", style = Type.small, color = p.mute)
             }
@@ -464,15 +470,23 @@ private fun ApprovedPage(m: DesktopModel, r: Page.Request, paid: org.rupaya.wall
         Dial(m, if (LocalCompact.current) 280.dp else 340.dp)
         Spacer(Modifier.width(if (LocalCompact.current) 36.dp else 56.dp))
         Column(Modifier.weight(1f)) {
-            Text("APPROVED ON YOUR PHONE", style = Type.label, color = p.good)
+            val block = fmtInt(paid.height ?: 0)
+            // "checked" only once this computer has checked every block it knows of, the same rule as the sidebar.
+            val checked = m.trust == Trust.VERIFIED && (m.info?.height ?: 0) >= (paid.height ?: Int.MAX_VALUE)
+            Text(if (checked) "APPROVED ON YOUR PHONE" else "SIGNED ON YOUR PHONE", style = Type.label, color = if (checked) p.good else p.metal)
             Spacer(Modifier.height(10.dp))
-            Text("Sent in block ${fmtInt(paid.height ?: 0)}.", style = display(), color = p.ink)
+            Text(if (checked) "Sent in block\u00A0$block." else "Waiting to check block\u00A0$block.", style = display(), color = p.ink)
             Spacer(Modifier.height(16.dp))
             Text(
                 "${Amount.format(r.paisa)} RUPX to ${r.address.take(10)}…${r.address.takeLast(6)}, " +
-                    "${Amount.format(paid.amount - r.paisa)} RUPX fee. Your phone signed it; this computer checked the block.",
+                    "${Amount.format(paid.amount - r.paisa)} RUPX fee. Your phone signed it; " +
+                    (if (checked) "this computer checked the block." else "this computer is still checking the chain up to that block."),
                 style = Type.body, color = p.mute,
             )
+            if (checked) m.savings?.let {
+                Spacer(Modifier.height(10.dp))
+                Text("Savings now ${Amount.format(it.total)} RUPX", style = Type.title, color = p.ink)
+            }
             Spacer(Modifier.height(28.dp))
             Primary("Back to savings") { m.go(Page.Vault) }
         }
@@ -483,7 +497,7 @@ private fun ApprovedPage(m: DesktopModel, r: Page.Request, paid: org.rupaya.wall
 private fun NodePage(m: DesktopModel) {
     val p = LocalPalette.current
     val i = m.info
-    Column(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         Text("THIS COMPUTER", style = Type.label, color = p.metal)
         Spacer(Modifier.height(10.dp))
         Text("A full node. It trusts no one's word for a balance.", style = display(), color = p.ink)
@@ -496,10 +510,20 @@ private fun NodePage(m: DesktopModel) {
         }
         Spacer(Modifier.height(24.dp))
         MineCard(m)
+        Spacer(Modifier.height(20.dp))
+        Box(Modifier.widthIn(max = 808.dp)) { Card {
+            Text("NETWORK", style = Type.label, color = p.metal)
+            Spacer(Modifier.height(6.dp))
+            NetworkPicker(m)
+        } }
         Spacer(Modifier.height(28.dp))
-        Text("BLOCKS CHECKED, THIS SESSION", style = Type.label, color = p.mute)
-        Spacer(Modifier.height(10.dp))
-        Spark(m.heights, Modifier.fillMaxWidth().height(120.dp))
+        val h = i?.height ?: 0
+        val hd = (i?.headers ?: 0).coerceAtLeast(h)
+        Text("${fmtInt(h)} of ${fmtInt(hd)} blocks checked", style = Type.small, color = p.ink)
+        Spacer(Modifier.height(8.dp))
+        Box(Modifier.widthIn(max = 808.dp).fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)).background(p.rule)) {
+            Box(Modifier.fillMaxWidth(if (hd == 0) 0f else h.toFloat() / hd).fillMaxHeight().background(if (m.trust == Trust.VERIFIED) p.good else p.accent))
+        }
         Spacer(Modifier.height(24.dp))
         Text(
             "Every block's proof of work, every signature and every coin is checked here, from block 0, by the same code " +
@@ -523,7 +547,9 @@ private fun ExplorerPage(m: DesktopModel, pg: Page.Explorer) {
         Spacer(Modifier.height(10.dp))
         Text("Every block, read from this computer's own copy.", style = display(), color = p.ink)
         Spacer(Modifier.height(8.dp))
-        Text("No website is asked, so no one learns what you looked up.", style = Type.body, color = p.mute)
+        Text("No website is asked, so no one learns what you looked up." +
+            (if (m.network != org.rupaya.wallet.Network.MAINNET) " This is the ${m.network.dirName} network: its coins are test coins." else ""),
+            style = Type.body, color = p.mute)
         Spacer(Modifier.height(22.dp))
         Row(Modifier.widthIn(max = 808.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.weight(1f)) { Field(q, { q = it }, "Block height, block hash or transaction id", mono = true, onEnter = { m.explore(q) }) }
@@ -548,9 +574,14 @@ private fun ExplorerPage(m: DesktopModel, pg: Page.Explorer) {
                     Text("#${fmtInt(b.getInt("height"))}", style = Type.title.copy(fontSize = 20.sp), color = p.ink, modifier = Modifier.width(120.dp))
                     Text(whenText(b.getLong("time")), style = Type.small, color = p.mute, modifier = Modifier.width(170.dp))
                     Text("${b.getInt("txs")} ${if (b.getInt("txs") == 1) "transaction" else "transactions"}", style = Type.small, color = p.ink, modifier = Modifier.width(150.dp))
-                    Text(short(b.getString("hash")), style = Type.mono, color = p.mute)
+                    Text(short(b.getString("hash")), style = Type.mono, color = p.mute, modifier = Modifier.weight(1f))
+                    Text("›", style = Type.title, color = p.mute)
                 }
                 Box(Modifier.widthIn(max = 808.dp).fillMaxWidth().height(1.dp).background(p.rule))
+            }
+            rows.lastOrNull()?.getInt("height")?.takeIf { it > 0 }?.let { last ->
+                Spacer(Modifier.height(14.dp))
+                Secondary("Older: #${fmtInt(last - 1)} →") { m.explore((last - 1).toString()) }
             }
         } else rows.firstOrNull()?.let { head ->
             if (head.optBoolean("mempool")) {
@@ -569,13 +600,19 @@ private fun ExplorerPage(m: DesktopModel, pg: Page.Explorer) {
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         if (h > 0) Secondary("← #${fmtInt(h - 1)}") { m.explore((h - 1).toString()) }
                         if (h < (m.info?.height ?: 0)) Secondary("#${fmtInt(h + 1)} →") { m.explore((h + 1).toString()) }
+                        Secondary("Newest") { m.explore(null) }
                     }
                 } }
                 Spacer(Modifier.height(18.dp))
             }
             val match = head.optString("match", "")
+            if (match.isNotEmpty()) {
+                Text("Transaction ${short(match, 8)} is in this block, outlined below.", style = Type.body, color = p.ink)
+                Spacer(Modifier.height(12.dp))
+            }
             val txs = rows.drop(1)
-            txs.take(200).forEach { tx -> TxCard(tx, tx.getString("txid") == match) }
+            val mine = m.history.map { it.txid }.toSet()
+            txs.take(200).forEach { tx -> TxCard(tx, tx.getString("txid") == match, tx.getString("txid") in mine) }
             if (txs.size > 200) Text("and ${txs.size - 200} more", style = Type.small, color = p.mute)
         }
         Spacer(Modifier.height(32.dp))
@@ -583,14 +620,14 @@ private fun ExplorerPage(m: DesktopModel, pg: Page.Explorer) {
 }
 
 @Composable
-private fun TxCard(tx: org.json.JSONObject, highlight: Boolean) {
+private fun TxCard(tx: org.json.JSONObject, highlight: Boolean, yours: Boolean = false) {
     val p = LocalPalette.current
     Column(
         Modifier.widthIn(max = 808.dp).fillMaxWidth().padding(bottom = 12.dp).clip(RoundedCornerShape(12.dp)).background(p.panel)
             .border(if (highlight) 2.dp else 1.dp, if (highlight) p.accent else p.rule, RoundedCornerShape(12.dp)).padding(18.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(if (tx.getBoolean("coinbase")) "NEW COINS · BLOCK REWARD" else "PAYMENT · ${tx.getInt("inputs")} ${if (tx.getInt("inputs") == 1) "input" else "inputs"}",
+            Text((if (yours) "YOURS · " else "") + (if (tx.getBoolean("coinbase")) "NEW COINS · BLOCK REWARD" else "PAYMENT · ${tx.getInt("inputs")} ${if (tx.getInt("inputs") == 1) "input" else "inputs"}"),
                 style = Type.label, color = if (highlight) p.accent else p.metal)
             Spacer(Modifier.weight(1f))
             Text("${fmtInt(tx.getInt("size"))} bytes", style = Type.small, color = p.mute)
@@ -601,7 +638,7 @@ private fun TxCard(tx: org.json.JSONObject, highlight: Boolean) {
         val outs = tx.getJSONArray("outputs")
         for (i in 0 until outs.length()) {
             val o = outs.getJSONObject(i)
-            val kind = when (o.getString("type")) { "savings" -> "savings (post-quantum)"; "key" -> "key"; "script" -> "arrangement"; "data" -> "note"; else -> o.getString("type") }
+            val kind = when (o.getString("type")) { "savings" -> "a savings address (post-quantum)"; "key" -> "a key"; "script" -> "arrangement"; "data" -> "note"; else -> o.getString("type") }
             if (o.getString("type") == "data") continue // the coinbase's commitment, no money
             Row(Modifier.padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("${org.rupaya.wallet.Amount.format(org.rupaya.wallet.Amount.parse(o.getString("amount")) ?: 0)} RUPX",
@@ -613,6 +650,13 @@ private fun TxCard(tx: org.json.JSONObject, highlight: Boolean) {
             }
         }
     }
+}
+
+/** An address in groups of 4 on 3 even lines; a short tail joins the group before it, so no line ends in a lone character. */
+fun addressLines(a: String): String {
+    val g = a.chunked(4).toMutableList()
+    if (g.size > 1 && g.last().length < 4) g[g.size - 2] = g[g.size - 2] + g.removeAt(g.size - 1)
+    return g.chunked((g.size + 2) / 3).joinToString("\n") { it.joinToString(" ") }
 }
 
 private fun short(s: String, keep: Int = 10) = if (s.length <= keep * 2 + 1) s else "${s.take(keep)}…${s.takeLast(6)}"
@@ -633,10 +677,14 @@ private fun MineCard(m: DesktopModel) {
         when {
             m.network == org.rupaya.wallet.Network.MAINNET ->
                 Text("Mining opens with the main network on launch day.", style = Type.body, color = p.mute)
-            m.canMine == false -> Text(
-                "This pairing code has no mining key. Make a new one on the device with your 24 words " +
-                    "(rupx\u2011cli wallet savingskeys) and pair again.", style = Type.body, color = p.mute,
-            )
+            m.canMine == false -> {
+                Text("This pairing has no mining key yet. On the device with your 24 words, make a new pairing code and pair this computer again.",
+                    style = Type.body, color = p.mute)
+                var cmd by remember { mutableStateOf(false) }
+                Text(if (cmd) "Hide the command" else "Show the command", style = Type.small, color = p.accent,
+                    modifier = Modifier.padding(top = 8.dp).clickable { cmd = !cmd }.padding(vertical = 4.dp))
+                if (cmd) Code("rupx-cli wallet savingskeys")
+            }
             else -> {
                 Text(
                     "Blocks this computer finds pay your phone's mining key. This computer cannot spend them; " +
@@ -653,8 +701,8 @@ private fun MineCard(m: DesktopModel) {
                             mi.problem == 1 -> "Waiting for the node"
                             mi.problem == 2 -> "Waiting for a block to build on"
                             mi.problem == 3 -> "Not enough memory to mine"
-                            else -> "${mi.threads} threads · ${fmtInt(mi.hashes.coerceAtMost(Int.MAX_VALUE.toLong()).toInt())} hashes · " +
-                                "${mi.blocks} ${if (mi.blocks == 1L) "block" else "blocks"} found"
+                            else -> "Mining for your phone · ${mi.threads} threads · ${mi.blocks} ${if (mi.blocks == 1L) "block" else "blocks"} added to the chain" +
+                                (if (m.network != org.rupaya.wallet.Network.MAINNET) " · test coins" else "")
                         },
                         style = Type.small, color = if (on) p.ink else p.mute,
                     )
@@ -663,6 +711,56 @@ private fun MineCard(m: DesktopModel) {
             }
         }
     } }
+}
+
+/** The phone's network choice, on the desktop: each network has its own chain and its own pairing. */
+@Composable
+private fun NetworkPicker(m: DesktopModel) {
+    val p = LocalPalette.current
+    var pick by remember { mutableStateOf<org.rupaya.wallet.Network?>(null) }
+    val words = mapOf(
+        "testnet" to "Testnet · the public test network, test coins",
+        "regtest" to "Regtest · a private test chain on this computer",
+        "mainnet" to "Mainnet · real coins",
+    )
+    Column {
+        org.rupaya.wallet.Network.ALL.forEach { net ->
+            val on = net == m.network
+            Row(
+                Modifier.widthIn(max = 520.dp).fillMaxWidth().clip(RoundedCornerShape(8.dp))
+                    .clickable(enabled = net.ready && !on) { pick = net }.padding(vertical = 10.dp, horizontal = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(words[net.dirName] ?: net.dirName, style = Type.body, color = if (net.ready) p.ink else p.mute)
+                    if (!net.ready) Text("Opens on launch day", style = Type.small, color = p.mute)
+                }
+                if (on) Text("✓", style = Type.body, color = p.accent)
+            }
+        }
+        pick?.let { net ->
+            Spacer(Modifier.height(10.dp))
+            Text("The app closes and opens again on ${net.dirName}. Each network keeps its own chain and its own pairing; nothing is lost.",
+                style = Type.small, color = p.ink, modifier = Modifier.widthIn(max = 520.dp))
+            Spacer(Modifier.height(10.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Primary("Switch to ${net.dirName}") { m.switchTo(net) }
+                Secondary("Cancel") { pick = null }
+            }
+        }
+    }
+}
+
+/** A quiet "Network: x" line that opens the picker, for the screens before the vault opens. */
+@Composable
+private fun NetworkLine(m: DesktopModel) {
+    val p = LocalPalette.current
+    var open by remember { mutableStateOf(false) }
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Text("Network: ${m.network.dirName}  ${if (open) "▴" else "▾"}", style = Type.small, color = p.accent,
+            modifier = Modifier.clickable { open = !open }.padding(8.dp))
+        if (open) NetworkPicker(m)
+    }
 }
 
 // ---------------------------------------------------------------- parts
@@ -674,30 +772,6 @@ private fun Stat(label: String, value: String) {
         Text(label.uppercase(), style = Type.label, color = p.mute)
         Spacer(Modifier.height(6.dp))
         Text(value, style = Type.title, color = p.ink)
-    }
-}
-
-@Composable
-private fun Spark(values: List<Int>, modifier: Modifier) {
-    val p = LocalPalette.current
-    if (values.size < 2) {
-        Text(
-            "Up to date at block ${fmtInt(values.lastOrNull() ?: 0)}. A line appears here as new blocks are checked.",
-            style = Type.body, color = p.mute,
-        )
-        return
-    }
-    Canvas(modifier.clip(RoundedCornerShape(12.dp)).background(p.panel)) {
-        val lo = values.min().toFloat()
-        val hi = maxOf(values.max().toFloat(), lo + 1)
-        val pad = 18f
-        val path = Path()
-        values.forEachIndexed { k, v ->
-            val x = pad + (size.width - 2 * pad) * k / (values.size - 1)
-            val y = size.height - pad - (size.height - 2 * pad) * (v - lo) / (hi - lo)
-            if (k == 0) path.moveTo(x, y) else path.lineTo(x, y)
-        }
-        drawPath(path, p.accent, style = Stroke(3f, cap = StrokeCap.Round))
     }
 }
 

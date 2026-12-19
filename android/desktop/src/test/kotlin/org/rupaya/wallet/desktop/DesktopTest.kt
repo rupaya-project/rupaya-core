@@ -29,6 +29,15 @@ class DesktopTest {
     }
 
     /** The request the phone approves: exact paisa through text, nothing else accepted. */
+    @Test fun addressLinesNeverEndInALoneCharacter() {
+        for (len in 20..70) {
+            val a = "x".repeat(len)
+            val lines = addressLines(a).split("\n")
+            assertEquals(a, lines.joinToString("") { it.replace(" ", "") })
+            lines.flatMap { it.split(" ") }.forEach { g -> assert(g.length in 4..7) { "len $len: group '$g'" } }
+        }
+    }
+
     @Test fun spendRequestRoundTrips() {
         val a = "rrupx1q8tyr6a9g2uws3lgrsm5pay6pvpdq7wrcfxtdxs6y7f8h9z0mxj759y5xft"
         val t = SpendRequest.encode(a, 250_000_001L)
