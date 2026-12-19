@@ -24,6 +24,8 @@ int rupx_cli_wallet(rupx_net net, const char *path, int argc, char **argv);
 int rupx_cli_send(rupx_net net, const char *path, int argc, char **argv);
 int rupx_cli_import(rupx_net net, int argc, char **argv);
 int rupx_cli_exportchain(rupx_net net, int argc, char **argv);
+/* explore.c: a block explorer over this computer's own node */
+int rupx_cli_explore(rupx_net net, int argc, char **argv);
 /* arrange_cmd.c: `arrange ...`, `pst ...`, `swap ...` (US4) */
 int rupx_cli_arrange(rupx_net net, const char *path, const char *group, int argc, char **argv);
 

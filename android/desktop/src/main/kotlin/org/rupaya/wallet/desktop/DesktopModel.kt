@@ -24,6 +24,8 @@ sealed interface Page {
     /** The spend request on screen for the phone to approve; `seen` is the history when it was made. */
     data class Request(val address: String, val paisa: Long, val seen: Set<String> = emptySet()) : Page
     data object Node : Page
+    /** The block explorer: the newest blocks when query is null, else one block (by height, hash or txid). */
+    data class Explorer(val query: String? = null) : Page
 }
 
 /** Trust is earned in steps, and the screen says which step it is on. */
@@ -65,6 +67,8 @@ class DesktopModel(
     var heights: List<Int> by mutableStateOf(emptyList())
     /** Mining pays the phone's mining key, so this computer never holds what it mines. Null until unlocked. */
     var canMine: Boolean? by mutableStateOf(null)
+    /** What the explorer shows: rupx-cli explore's JSON lines. */
+    var explored: List<org.json.JSONObject> by mutableStateOf(emptyList())
     var mining: org.rupaya.wallet.Mining? by mutableStateOf(null)
     val threads = (Runtime.getRuntime().availableProcessors() / 2).coerceAtLeast(1)
     val network get() = vault.network
@@ -80,6 +84,7 @@ class DesktopModel(
                 if (i != null && (heights.lastOrNull() ?: -1) != i.height) heights = (heights + i.height).takeLast(120)
                 mining = withContext(io) { runCatching { vault.node.mining() }.getOrNull() }
                 pass?.let { p -> refresh(p) }
+                if (page == Page.Explorer(null)) withContext(io) { runCatching { vault.explore(null) }.getOrNull() }?.let { explored = it }
                 delay(2000)
             }
         }
@@ -143,6 +148,13 @@ class DesktopModel(
             else if (!vault.node.startMining(pass ?: throw WalletError("LOCKED"), threads)) throw WalletError("MINE_FAILED")
         }
         mining = withContext(io) { runCatching { vault.node.mining() }.getOrNull() }
+    }
+
+    /** Look up a height, block hash or txid on this computer's own node; blank shows the newest blocks. */
+    fun explore(query: String?) = act {
+        val q = query?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
+        explored = withContext(io) { vault.explore(q) }
+        page = Page.Explorer(q)
     }
 
     fun qr(text: String) = vault.qr(text)

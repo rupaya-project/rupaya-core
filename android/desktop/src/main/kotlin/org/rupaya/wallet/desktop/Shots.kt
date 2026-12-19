@@ -71,6 +71,13 @@ private suspend fun shots(args: Array<String>) {
     }
     run { m.go(Page.Node) }
     shot("6-node")
+    run { m.explore(null) }
+    until("the newest blocks") { m.page == Page.Explorer(null) && m.explored.isNotEmpty() }
+    shot("8-explorer")
+    val withPayment = m.history.firstOrNull { !it.incoming && it.height != null }
+    run { m.explore(withPayment?.txid ?: m.info!!.height.toString()) }
+    until("a block") { m.page != Page.Explorer(null) && !m.busy }
+    shot("8-explorer-block")
     if (opt["mine"] == "1") { // mines for the phone until this computer finds a block
         until("the mining key") { m.canMine != null }
         run { m.mine(true) }

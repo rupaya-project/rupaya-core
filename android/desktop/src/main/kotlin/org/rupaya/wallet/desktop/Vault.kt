@@ -57,6 +57,9 @@ class Vault(private val bridge: Bridge, home: File, val network: Network) {
         if (e.code == "WATCH_ONLY") null else throw e
     }
 
+    /** `rupx-cli explore`: the newest blocks (query null), or a block by height, hash or one of its txids. */
+    fun explore(query: String?): List<JSONObject> = lines(listOf("explore") + listOfNotNull(query), null)
+
     fun qr(text: String): QrMatrix? = bridge.qr(text)
 
     fun stopNode() { bridge.call(base + "stop") }

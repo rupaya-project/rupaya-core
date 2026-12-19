@@ -79,6 +79,7 @@ fun App(m: DesktopModel) {
                     Page.Spend -> SpendPage(m)
                     is Page.Request -> RequestPage(m, pg)
                     Page.Node -> NodePage(m)
+                    is Page.Explorer -> ExplorerPage(m, pg)
                 }
               }
             }
@@ -104,6 +105,7 @@ private fun Rail(m: DesktopModel) {
         NavItem("Savings", m.page == Page.Vault) { m.go(Page.Vault) }
         NavItem("Receive", m.page == Page.Receive) { m.go(Page.Receive) }
         NavItem("Spend", m.page == Page.Spend || m.page is Page.Request) { m.go(Page.Spend) }
+        NavItem("Explorer", m.page is Page.Explorer) { m.explore(null) }
         NavItem("This computer", m.page == Page.Node) { m.go(Page.Node) }
         Spacer(Modifier.weight(1f))
         Box(Modifier.fillMaxWidth().height(1.dp).background(p.rule))
@@ -505,6 +507,118 @@ private fun NodePage(m: DesktopModel) {
         )
     }
 }
+
+/**
+ * The block explorer: every block read from this computer's own copy of the chain, decoded here.
+ * No server is asked, so looking something up tells no one what you looked at.
+ */
+@Composable
+private fun ExplorerPage(m: DesktopModel, pg: Page.Explorer) {
+    val p = LocalPalette.current
+    var q by remember(pg) { mutableStateOf(pg.query ?: "") }
+    val rows = m.explored
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+        Text("EXPLORER", style = Type.label, color = p.metal)
+        Spacer(Modifier.height(10.dp))
+        Text("Every block, read from this computer's own copy.", style = display(), color = p.ink)
+        Spacer(Modifier.height(8.dp))
+        Text("No website is asked, so no one learns what you looked up.", style = Type.body, color = p.mute)
+        Spacer(Modifier.height(22.dp))
+        Row(Modifier.widthIn(max = 808.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.weight(1f)) { Field(q, { q = it }, "Block height, block hash or transaction id", mono = true, onEnter = { m.explore(q) }) }
+            Spacer(Modifier.width(14.dp))
+            Primary("Find", enabled = !m.busy) { m.explore(q) }
+            if (pg.query != null) {
+                Spacer(Modifier.width(10.dp))
+                Secondary("Newest") { m.explore(null) }
+            }
+        }
+        ErrorLine(m.error?.let { if (it == "MISSING_INPUT" || it == "RANGE") "Not found on this computer's chain. Transactions are found in the last 10,000 blocks." else it })
+        Spacer(Modifier.height(22.dp))
+        if (pg.query == null) {
+            Text("NEWEST BLOCKS", style = Type.label, color = p.mute)
+            Spacer(Modifier.height(6.dp))
+            rows.forEach { b ->
+                Row(
+                    Modifier.widthIn(max = 808.dp).fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable { m.explore(b.getInt("height").toString()) }
+                        .padding(vertical = 12.dp, horizontal = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("#${fmtInt(b.getInt("height"))}", style = Type.title.copy(fontSize = 20.sp), color = p.ink, modifier = Modifier.width(120.dp))
+                    Text(whenText(b.getLong("time")), style = Type.small, color = p.mute, modifier = Modifier.width(170.dp))
+                    Text("${b.getInt("txs")} ${if (b.getInt("txs") == 1) "transaction" else "transactions"}", style = Type.small, color = p.ink, modifier = Modifier.width(150.dp))
+                    Text(short(b.getString("hash")), style = Type.mono, color = p.mute)
+                }
+                Box(Modifier.widthIn(max = 808.dp).fillMaxWidth().height(1.dp).background(p.rule))
+            }
+        } else rows.firstOrNull()?.let { head ->
+            if (head.optBoolean("mempool")) {
+                Text("Waiting for a block. Your node holds it in its memory pool.", style = Type.body, color = p.ink)
+                Spacer(Modifier.height(14.dp))
+            } else {
+                val h = head.getInt("height")
+                Box(Modifier.widthIn(max = 808.dp)) { Card {
+                    Text("Block #${fmtInt(h)}", style = Type.title, color = p.ink)
+                    Spacer(Modifier.height(6.dp))
+                    Text("${whenText(head.getLong("time"))} · ${head.getInt("txs")} transactions · ${fmtInt(head.getInt("size"))} bytes · checked by this computer",
+                        style = Type.small, color = p.mute)
+                    Spacer(Modifier.height(8.dp))
+                    SelectionContainer { Text(head.getString("hash"), style = Type.mono, color = p.mute) }
+                    Spacer(Modifier.height(12.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        if (h > 0) Secondary("← #${fmtInt(h - 1)}") { m.explore((h - 1).toString()) }
+                        if (h < (m.info?.height ?: 0)) Secondary("#${fmtInt(h + 1)} →") { m.explore((h + 1).toString()) }
+                    }
+                } }
+                Spacer(Modifier.height(18.dp))
+            }
+            val match = head.optString("match", "")
+            val txs = rows.drop(1)
+            txs.take(200).forEach { tx -> TxCard(tx, tx.getString("txid") == match) }
+            if (txs.size > 200) Text("and ${txs.size - 200} more", style = Type.small, color = p.mute)
+        }
+        Spacer(Modifier.height(32.dp))
+    }
+}
+
+@Composable
+private fun TxCard(tx: org.json.JSONObject, highlight: Boolean) {
+    val p = LocalPalette.current
+    Column(
+        Modifier.widthIn(max = 808.dp).fillMaxWidth().padding(bottom = 12.dp).clip(RoundedCornerShape(12.dp)).background(p.panel)
+            .border(if (highlight) 2.dp else 1.dp, if (highlight) p.accent else p.rule, RoundedCornerShape(12.dp)).padding(18.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(if (tx.getBoolean("coinbase")) "NEW COINS · BLOCK REWARD" else "PAYMENT · ${tx.getInt("inputs")} ${if (tx.getInt("inputs") == 1) "input" else "inputs"}",
+                style = Type.label, color = if (highlight) p.accent else p.metal)
+            Spacer(Modifier.weight(1f))
+            Text("${fmtInt(tx.getInt("size"))} bytes", style = Type.small, color = p.mute)
+        }
+        Spacer(Modifier.height(6.dp))
+        SelectionContainer { Text(tx.getString("txid"), style = Type.mono, color = p.mute) }
+        Spacer(Modifier.height(8.dp))
+        val outs = tx.getJSONArray("outputs")
+        for (i in 0 until outs.length()) {
+            val o = outs.getJSONObject(i)
+            val kind = when (o.getString("type")) { "savings" -> "savings (post-quantum)"; "key" -> "key"; "script" -> "arrangement"; "data" -> "note"; else -> o.getString("type") }
+            if (o.getString("type") == "data") continue // the coinbase's commitment, no money
+            Row(Modifier.padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("${org.rupaya.wallet.Amount.format(org.rupaya.wallet.Amount.parse(o.getString("amount")) ?: 0)} RUPX",
+                    style = Type.monoBig, color = p.ink, modifier = Modifier.width(220.dp))
+                Text("→ ", style = Type.small, color = p.mute)
+                SelectionContainer { Text(short(o.getString("to"), 14), style = Type.mono, color = p.ink) }
+                Spacer(Modifier.width(10.dp))
+                Text(kind, style = Type.small, color = p.mute)
+            }
+        }
+    }
+}
+
+private fun short(s: String, keep: Int = 10) = if (s.length <= keep * 2 + 1) s else "${s.take(keep)}…${s.takeLast(6)}"
+
+private fun whenText(unix: Long): String =
+    java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy, HH:mm").withZone(java.time.ZoneId.systemDefault())
+        .format(java.time.Instant.ofEpochSecond(unix))
 
 /** Mining on this computer pays the phone's mining key: it finds blocks, only the phone can spend them. */
 @Composable

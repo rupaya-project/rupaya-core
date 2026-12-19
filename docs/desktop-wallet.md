@@ -34,6 +34,18 @@ Status: prototype on regtest. It is not packaged yet and has not been run on Lin
 - **Honest status.** The app says "Verified by this computer" only when its node has checked
   every block it has headers for and it has at least one peer.
 
+## Explorer
+
+The Explorer page reads blocks from this computer's own node, and `rupx-cli explore` decodes
+them. No website is asked, so no one learns what you looked up. Search by block height, block
+hash or transaction id. Without an index, a transaction id is found only in the node's mempool
+or in the last 10,000 blocks. There is no search by address.
+
+`rupx-cli explore` with no argument lists the newest 12 blocks. With a height or block hash it
+prints the block, then one line per transaction with its outputs: amount, address and kind
+(`key`, `savings`, `script`, `data`). With a transaction id it prints the block that holds that
+transaction, marked with `"match"`.
+
 ## Formats
 
 - Pairing code: `rupxwatch1:<network>:<birth height>:<next index>:<savings public keys in hex>[:<mining public key in hex>]`.
@@ -82,6 +94,7 @@ Screenshots of every page, made without a window:
   paisa as the phone, a payment seen, signing refused, the key limit, and a block mined with the
   desktop's key paying the phone.
 - `tests/unit/test_walletdb.c` (`test_watch_holds_no_secret`) checks the watch file.
+- `tests/integration/test_explore.sh` (`test_explore`) checks the explorer command.
 - `gradle :desktop:test` checks the trust states and the spend request format.
 
 ## Not done yet
