@@ -21,8 +21,8 @@ sealed interface Page {
     data object Vault : Page
     data object Receive : Page
     data object Spend : Page
-    /** The spend request on screen for the phone to approve. */
-    data class Request(val address: String, val paisa: Long) : Page
+    /** The spend request on screen for the phone to approve; `seen` is the history when it was made. */
+    data class Request(val address: String, val paisa: Long, val seen: Set<String> = emptySet()) : Page
     data object Node : Page
 }
 
@@ -37,6 +37,13 @@ fun trustOf(info: NodeInfo?): Trust = when {
     info.peers == 0 -> Trust.CONNECTING
     else -> Trust.VERIFIED
 }
+
+/**
+ * The payment the phone made for a request: a new payment out of savings of at least the amount asked
+ * (the phone adds the fee). Null while the phone has not approved it or no block holds it yet.
+ */
+fun approvedFor(r: Page.Request, history: List<Payment>): Payment? =
+    history.firstOrNull { !it.incoming && it.txid !in r.seen && it.amount >= r.paisa && it.height != null }
 
 /** Screen state and the calls behind it. Native calls run on `io`, never on the UI thread. */
 class DesktopModel(
@@ -126,7 +133,7 @@ class DesktopModel(
             paisa > (savings?.spendable ?: 0) -> "INSUFFICIENT_FUNDS"
             else -> null
         }
-        if (error == null) page = Page.Request(a, paisa!!)
+        if (error == null) page = Page.Request(a, paisa!!, history.map { it.txid }.toSet())
     }
 
     /** Test networks only: mainnet has no genesis block until launch day, and the node refuses it before. */

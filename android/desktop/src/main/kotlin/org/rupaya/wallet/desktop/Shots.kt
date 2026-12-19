@@ -11,7 +11,7 @@ import java.io.File
 
 /**
  * Screenshots of the real app, with the real node and wallet, rendered offscreen (no window, no clicks).
- * gradle :desktop:shots --args="--datadir=D --connect=H:P --pairing=FILE --payto=ADDR --out=DIR [--look=indigo] [--mine=1]"
+ * gradle :desktop:shots --args="--datadir=D --connect=H:P --pairing=FILE --payto=ADDR --out=DIR [--look=indigo] [--mine=1] [--approve=1]"
  * Pairs if the data dir is new, then renders every page at three window sizes.
  */
 fun main(args: Array<String>) {
@@ -63,6 +63,12 @@ private suspend fun shots(args: Array<String>) {
     until("the request") { m.page is Page.Request }
     shot("5-request")
     shot("5-request-small", 1024, 680)
+    if (opt["approve"] == "1") { // someone runs desktop-demo.sh approve with request.txt; the page closes the loop
+        val r = m.page as Page.Request
+        File(out, "request.txt").writeText(SpendRequest.encode(r.address, r.paisa))
+        until("the phone's approval") { approvedFor(r, m.history) != null }
+        shot("5-approved")
+    }
     run { m.go(Page.Node) }
     shot("6-node")
     if (opt["mine"] == "1") { // mines for the phone until this computer finds a block

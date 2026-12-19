@@ -16,6 +16,18 @@ class DesktopTest {
         assertEquals(Trust.VERIFIED, trustOf(NodeInfo(186, 186, 1)))
     }
 
+    /** The request page says "approved" only for a new payment out, of at least the amount, that a block holds. */
+    @Test fun requestIsApprovedOnlyByANewPaymentInABlock() {
+        val old = org.rupaya.wallet.Payment("a", false, 300_000_000, "CONFIRMED", 3, 10)
+        val r = Page.Request("rrupx1x", 250_000_000, setOf("a"))
+        assertNull(approvedFor(r, listOf(old))) // there before the request
+        val pending = org.rupaya.wallet.Payment("b", false, 250_159_800, "PENDING", 0, null)
+        assertNull(approvedFor(r, listOf(pending, old))) // no block holds it yet
+        assertNull(approvedFor(r, listOf(org.rupaya.wallet.Payment("c", true, 250_159_800, "CONFIRMED", 1, 11), old))) // money in
+        assertNull(approvedFor(r, listOf(pending.copy(amount = 100, height = 11), old))) // a smaller payment
+        assertEquals("b", approvedFor(r, listOf(pending.copy(state = "CONFIRMED", confirmations = 1, height = 11), old))?.txid)
+    }
+
     /** The request the phone approves: exact paisa through text, nothing else accepted. */
     @Test fun spendRequestRoundTrips() {
         val a = "rrupx1q8tyr6a9g2uws3lgrsm5pay6pvpdq7wrcfxtdxs6y7f8h9z0mxj759y5xft"

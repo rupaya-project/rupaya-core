@@ -413,11 +413,13 @@ private fun SpendPage(m: DesktopModel) {
 private fun RequestPage(m: DesktopModel, r: Page.Request) {
     val p = LocalPalette.current
     val text = SpendRequest.encode(r.address, r.paisa)
+    val done = approvedFor(r, m.history)
+    if (done != null) { ApprovedPage(m, r, done); return }
     Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
         Qr(m.qr(text), if (LocalCompact.current) 300.dp else 380.dp)
         Spacer(Modifier.width(if (LocalCompact.current) 36.dp else 56.dp))
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
-            Text("WAITING FOR YOUR PHONE", style = Type.label, color = p.metal)
+            Text("THIS COMPUTER CANNOT SPEND", style = Type.label, color = p.metal)
             Spacer(Modifier.height(10.dp))
             Text("Approve on your phone.", style = display(), color = p.ink)
             Spacer(Modifier.height(24.dp))
@@ -447,6 +449,29 @@ private fun RequestPage(m: DesktopModel, r: Page.Request) {
                 SelectionContainer { Text(text, style = Type.mono, color = p.mute) }
             }
             Spacer(Modifier.height(32.dp))
+        }
+    }
+}
+
+/** The loop closes on this computer: it sees, in a block it checked itself, the payment the phone signed. */
+@Composable
+private fun ApprovedPage(m: DesktopModel, r: Page.Request, paid: org.rupaya.wallet.Payment) {
+    val p = LocalPalette.current
+    Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+        Dial(m, if (LocalCompact.current) 280.dp else 340.dp)
+        Spacer(Modifier.width(if (LocalCompact.current) 36.dp else 56.dp))
+        Column(Modifier.weight(1f)) {
+            Text("APPROVED ON YOUR PHONE", style = Type.label, color = p.good)
+            Spacer(Modifier.height(10.dp))
+            Text("Sent in block ${fmtInt(paid.height ?: 0)}.", style = display(), color = p.ink)
+            Spacer(Modifier.height(16.dp))
+            Text(
+                "${Amount.format(r.paisa)} RUPX to ${r.address.take(10)}…${r.address.takeLast(6)}, " +
+                    "${Amount.format(paid.amount - r.paisa)} RUPX fee. Your phone signed it; this computer checked the block.",
+                style = Type.body, color = p.mute,
+            )
+            Spacer(Modifier.height(28.dp))
+            Primary("Back to savings") { m.go(Page.Vault) }
         }
     }
 }
