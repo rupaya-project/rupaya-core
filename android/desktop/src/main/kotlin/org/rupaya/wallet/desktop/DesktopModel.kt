@@ -47,6 +47,16 @@ fun trustOf(info: NodeInfo?): Trust = when {
 fun approvedFor(r: Page.Request, history: List<Payment>): Payment? =
     history.firstOrNull { !it.incoming && it.txid !in r.seen && it.amount >= r.paisa && it.height != null }
 
+/**
+ * An address a savings spend can pay: this network's prefix and one key's length. A silent-payment address
+ * carries two keys (about twice as long), and savings cannot pay one, so the phone would refuse the request.
+ * The node checks the address fully; this only stops a request the phone must turn down.
+ */
+fun requestAddressOk(a: String, net: org.rupaya.wallet.Network): Boolean {
+    val hrp = when (net) { org.rupaya.wallet.Network.MAINNET -> "rupx"; org.rupaya.wallet.Network.TESTNET -> "trupx"; else -> "rrupx" }
+    return Regex("^${hrp}1[a-z0-9]{20,80}$").matches(a)
+}
+
 /** Screen state and the calls behind it. Native calls run on `io`, never on the UI thread. */
 class DesktopModel(
     private val vault: Vault,
@@ -134,7 +144,7 @@ class DesktopModel(
         val paisa = org.rupaya.wallet.Amount.parseInput(amountText)
         val a = address.trim()
         error = when {
-            !Regex("^(rupx|trupx|rrupx)1[a-z0-9]{20,}$").matches(a) -> "BAD_ADDRESS" // the node checks it fully; this catches a wrong paste
+            !requestAddressOk(a, vault.network) -> if (a.substringAfter('1').length > 80) "SILENT_PAYMENT" else "BAD_ADDRESS"
             paisa == null || paisa <= 0 -> "AMOUNT_RANGE"
             paisa > (savings?.spendable ?: 0) -> "INSUFFICIENT_FUNDS"
             else -> null

@@ -36,6 +36,13 @@ class DesktopTest {
         assert(me.command().isPresent && me.arguments().isPresent)
     }
 
+    @Test fun requestsOnlyTakeAddressesThePhoneCanPayFromSavings() {
+        val n = org.rupaya.wallet.Network.REGTEST
+        assert(requestAddressOk("rrupx1qdfde705ldf2d34x69yrdnsppsw08d72qtcwj66dcx86ymhtdex5wup6jpq", n)) // a savings address
+        assert(!requestAddressOk("rrupx1qqp9z0ql3cfexdvcg3p5qhxwwrsmnk6jmujzsywnquxdy7sk5zc2w3grxwe46qgtc6wl98qpzm8mmezg37m8tq3n732txza03uqw7sypprdq9wusz8", n)) // silent payment
+        assert(!requestAddressOk("trupx1qdfde705ldf2d34x69yrdnsppsw08d72qtcwj66dcx86ymhtdex5wup6jpq", n)) // another network
+    }
+
     @Test fun addressLinesNeverEndInALoneCharacter() {
         for (len in 20..70) {
             val a = "x".repeat(len)

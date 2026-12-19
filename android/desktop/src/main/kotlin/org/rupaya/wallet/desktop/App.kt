@@ -409,7 +409,8 @@ private fun SpendPage(m: DesktopModel) {
         Primary("Show the request for my phone") { m.request(to, amount) }
         ErrorLine(m.error?.let {
             when (it) {
-                "BAD_ADDRESS" -> "That does not look like a Rupaya address for this network."
+                "BAD_ADDRESS" -> "That does not look like a Rupaya address for this network (${m.network.dirName})."
+                "SILENT_PAYMENT" -> "Savings cannot pay a private (silent-payment) address. Ask for a key or savings address instead."
                 "AMOUNT_RANGE" -> "Type an amount, like 12.5."
                 "INSUFFICIENT_FUNDS" -> "That is more than your savings hold."
                 else -> it
