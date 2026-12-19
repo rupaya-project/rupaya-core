@@ -67,6 +67,8 @@ private suspend fun shots(args: Array<String>) {
         val r = m.page as Page.Request
         File(out, "request.txt").writeText(SpendRequest.encode(r.address, r.paisa))
         until("the phone's approval") { approvedFor(r, m.history) != null }
+        shot("5-approved-waiting") // until this computer has checked that block, the page only waits
+        until("this computer to check that block") { m.trust == Trust.VERIFIED && (m.info?.height ?: 0) >= (approvedFor(r, m.history)?.height ?: Int.MAX_VALUE) }
         shot("5-approved")
     }
     run { m.go(Page.Node) }

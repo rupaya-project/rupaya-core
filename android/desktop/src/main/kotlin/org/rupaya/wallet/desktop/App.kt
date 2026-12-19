@@ -499,7 +499,7 @@ private fun NodePage(m: DesktopModel) {
     val p = LocalPalette.current
     val i = m.info
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-        Text("THIS COMPUTER", style = Type.label, color = p.metal)
+        Text("NODE AND MINING", style = Type.label, color = p.metal)
         Spacer(Modifier.height(10.dp))
         Text("A full node. It trusts no one's word for a balance.", style = display(), color = p.ink)
         Spacer(Modifier.height(28.dp))
