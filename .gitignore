@@ -23,4 +23,5 @@ timeout-*
 __pycache__/
 *.pyc
 guix-build-*/
-.claude/worktrees/
+.claude/
+verify/

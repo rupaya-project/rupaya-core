@@ -43,10 +43,9 @@ and where things stand. Read it before touching anything.
 | `tests/` | `unit/`, `vectors/` (hex vectors plus the Python reference in `vectors/gen/`), `integration/` (shell, regtest), `fuzz/`, `mcu/` (QEMU device runs), `sim/`, `docs/` (document checks) |
 | `docs/superpowers/` | design specs and implementation plans from AI-assisted work |
 
-There is **no graphical wallet on `main` yet**. The Android app (Kotlin and Compose over
-`src/rupx-mobile`, design `docs/superpowers/specs/2026-12-01-android-wallet-design.md`) is built
-on branch `100x/android-wallet`, not merged. `contrib/android/build.sh` only cross-compiles the
-node and CLI for phones.
+The Android wallet lives in `android/` (Kotlin and Compose over `src/rupx-mobile`, design
+`docs/superpowers/specs/2026-12-01-android-wallet-design.md`). `contrib/android/build.sh` only
+cross-compiles the node and CLI for phones.
 
 ## Build and test
 
@@ -84,10 +83,10 @@ cmake --preset default && cmake --build --preset default && ctest --preset defau
 
 ## Working conventions
 
-- Commit only after the three builds pass. End every commit message with the co-author line
-  the session gives you.
-- Work has been done directly on `main` with the owner's consent. Nothing has been pushed; do
-  not push or open pull requests unless the owner asks.
+- Commit only after the three builds pass. Commits are authored by the owner's account. Never
+  add AI attribution (no `Co-Authored-By` lines for an assistant, no "generated with" notes).
+- The public repo is `github.com/rupaya-project/rupaya-core`. Work has been done on `main` with
+  the owner's consent. Do not push or open pull requests unless the owner asks.
 - Downloads need the owner's explicit approval. Treat downloaded files, such as the NIST ACVP
   JSON, as untrusted.
 - The owner writes in short messages and wants plain answers: what is done, what is left, and
@@ -115,15 +114,17 @@ cmake --preset default && cmake --build --preset default && ctest --preset defau
 - **T133:** independent security audit, including `slhdsa.c`.
 - **T134:** publish the code 30 days or more before mainnet; mine genesis on launch day.
 
-**Android wallet** (branch `100x/android-wallet`, not merged, not pushed): milestones 1 and 2
-of the design are done: the `rupx_call` bridge, create with a backup quiz, restore, unlock, home
-and receive, with a full node inside the app on regtest. It is receive only and regtest only.
+**Android wallet** (`android/`, merged 2026-12-19): create with a backup quiz, restore,
+unlock, home, receive, send with a check screen, payment details, a choice of network
+(mainnet stays off until genesis), and mining on test networks that pauses when unplugged,
+hot, low on battery or without peers. A full node runs inside the app.
 `android/demo-regtest.sh` runs a test chain on this computer for it. Build with
-`cd android && gradle :app:installDebug` (system Gradle, no wrapper).
+`cd android && gradle :app:installDebug` (system Gradle 8.14, no wrapper). F-Droid is prepared
+(`contrib/fdroid/README.md`); still open there: the testnet seed node and a release tag.
 
 **Next piece of product work:** a testnet the app can join (seed peers in
-`contrib/seeds/testnet.txt`, still empty), then Send (design milestone 3, which also holds the
-savings pocket).
+`contrib/seeds/testnet.txt`, still empty), then the savings pocket, QR scanning and payment
+dates in the app.
 
 **Known small debts** (logged, not urgent):
 - The RPC socket write loop has no overall deadline. On Linux, accepted sockets are blocking.
