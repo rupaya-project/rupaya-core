@@ -69,7 +69,8 @@ fun App(m: DesktopModel) {
           androidx.compose.runtime.CompositionLocalProvider(LocalCompact provides compact) {
           Row(Modifier.fillMaxSize().background(p.bg)) {
             if (m.page !is Page.Pair && m.page !is Page.Unlock) Rail(m)
-            Box(Modifier.fillMaxSize().padding(horizontal = if (compact) 36.dp else 56.dp, vertical = if (compact) 32.dp else 44.dp)) {
+            Box(Modifier.fillMaxSize().padding(horizontal = if (compact) 36.dp else 56.dp, vertical = if (compact) 32.dp else 44.dp), contentAlignment = Alignment.TopCenter) {
+              Box(Modifier.fillMaxHeight().widthIn(max = 1200.dp).fillMaxWidth()) {
                 when (val pg = m.page) {
                     Page.Pair -> PairPage(m)
                     Page.Unlock -> UnlockPage(m)
@@ -79,6 +80,7 @@ fun App(m: DesktopModel) {
                     is Page.Request -> RequestPage(m, pg)
                     Page.Node -> NodePage(m)
                 }
+              }
             }
           }
           }
@@ -164,12 +166,12 @@ private fun TrustBadge(m: DesktopModel) {
  * a quarter, once, like a lock closing.
  */
 @Composable
-fun Dial(m: DesktopModel, size: Dp) {
+fun Dial(m: DesktopModel, size: Dp, paired: Boolean = true) {
     val p = LocalPalette.current
     val info = m.info
     val done = if (info == null || info.headers == 0) 0f else (info.height.toFloat() / info.headers).coerceIn(0f, 1f)
     val turn = remember { Animatable(0f) }
-    val verified = m.trust == Trust.VERIFIED
+    val verified = paired && m.trust == Trust.VERIFIED
     LaunchedEffect(verified) { if (verified) turn.animateTo(90f, tween(1400, easing = FastOutSlowInEasing)) else turn.snapTo(0f) }
     Canvas(Modifier.size(size)) {
         val c = center
@@ -210,9 +212,9 @@ private fun PairPage(m: DesktopModel) {
     var pass by remember { mutableStateOf("") }
     Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-            Dial(m, if (LocalCompact.current) 280.dp else 360.dp)
+            Dial(m, if (LocalCompact.current) 280.dp else 360.dp, paired = false)
             Spacer(Modifier.height(20.dp))
-            Text(trustWords(m.trust, m), style = Type.small, color = p.mute)
+            Text("Not paired yet", style = Type.small, color = p.mute)
         }
         Spacer(Modifier.width(if (LocalCompact.current) 36.dp else 56.dp))
         Column(Modifier.weight(1.1f).widthIn(max = 560.dp)) {
@@ -226,14 +228,16 @@ private fun PairPage(m: DesktopModel) {
                 style = Type.body, color = p.mute,
             )
             Spacer(Modifier.height(28.dp))
-            Step(1, "On the device that holds your 24 words, make a pairing code: rupx-cli wallet savingskeys. (The phone app gets a button for this next.)")
+            Step(1, "On the device that holds your 24 words, make a pairing code:")
+            Code("rupx\u2011cli wallet savingskeys")
             Step(2, "Paste it here. It holds only public keys: whoever reads it can see your savings, never spend them.")
             Spacer(Modifier.height(16.dp))
             Field(code, { code = it }, "Pairing code (rupxwatch1:…)", mono = true, lines = 3)
             Spacer(Modifier.height(12.dp))
             Field(pass, { pass = it }, "A passphrase for this computer (8+ characters)", secret = true)
+            Text("It locks this window and the keys file on this computer. It cannot unlock any money.", style = Type.small, color = p.mute, modifier = Modifier.padding(top = 6.dp))
             Spacer(Modifier.height(20.dp))
-            Primary("Pair", enabled = !m.busy && code.isNotBlank()) { m.pair(code, pass) }
+            Primary("Pair", enabled = !m.busy && code.isNotBlank() && pass.length >= 8) { m.pair(code, pass) }
             ErrorLine(m.error)
         }
     }
@@ -275,7 +279,7 @@ private fun VaultPage(m: DesktopModel) {
             }
             Text(
                 when (m.trust) {
-                    Trust.VERIFIED -> "Every block from 0 to ${fmtInt(m.info!!.height)} checked by this computer. No server was asked."
+                    Trust.VERIFIED -> "Checked from block 0 to ${fmtInt(m.info!!.height)} by this computer."
                     else -> "${trustWords(m.trust, m)}. The figure may change until this computer has checked every block."
                 },
                 style = Type.body, color = if (m.trust == Trust.VERIFIED) p.good else p.mute,
@@ -411,24 +415,33 @@ private fun RequestPage(m: DesktopModel, r: Page.Request) {
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
             Text("WAITING FOR YOUR PHONE", style = Type.label, color = p.metal)
             Spacer(Modifier.height(10.dp))
-            Text("This computer cannot spend.\nApprove on your phone.", style = display(), color = p.ink)
+            Text("Approve on your phone.", style = display(), color = p.ink)
             Spacer(Modifier.height(24.dp))
             Card {
                 Text("${Amount.format(r.paisa)} RUPX", style = Type.title, color = p.ink)
                 Spacer(Modifier.height(4.dp))
-                Text("to", style = Type.small, color = p.mute)
-                Text(r.address, style = Type.mono, color = p.ink)
-                Spacer(Modifier.height(4.dp))
+                Text("to this address. Check it matches the phone's screen:", style = Type.small, color = p.mute)
+                Spacer(Modifier.height(6.dp))
+                Text(r.address.chunked(4).joinToString(" "), style = Type.mono, color = p.ink)
+                Spacer(Modifier.height(6.dp))
                 Text("from savings · the phone adds the fee", style = Type.small, color = p.mute)
             }
             Spacer(Modifier.height(20.dp))
-            Step(1, "Scan this with your phone, or paste the text below into the device with your 24 words.")
-            Step(2, "Check the amount and the address on the phone's screen. Trust the phone, not this one.")
-            Step(3, "Approve. It appears here as soon as a block holds it.")
-            Spacer(Modifier.height(16.dp))
-            SelectionContainer { Text(text, style = Type.mono, color = p.mute) }
-            Spacer(Modifier.height(16.dp))
-            Secondary("Done") { m.go(Page.Vault) }
+            Step(1, "Scan this with the device that has your 24 words.")
+            Step(2, "Check the amount and address there. Trust the phone.")
+            Step(3, "Approve. It shows here once a block holds it.")
+            Spacer(Modifier.height(20.dp))
+            var showText by remember { mutableStateOf(false) }
+            Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                Secondary("Done") { m.go(Page.Vault) }
+                Text(if (showText) "Hide text" else "Copy text instead", style = Type.small, color = p.accent,
+                    modifier = Modifier.clickable { showText = !showText }.padding(8.dp))
+            }
+            if (showText) {
+                Spacer(Modifier.height(12.dp))
+                SelectionContainer { Text(text, style = Type.mono, color = p.mute) }
+            }
+            Spacer(Modifier.height(32.dp))
         }
     }
 }
@@ -517,6 +530,14 @@ private fun Step(n: Int, text: String) {
         Spacer(Modifier.width(14.dp))
         Text(text, style = Type.body, color = p.ink, modifier = Modifier.padding(top = 1.dp))
     }
+}
+
+@Composable
+private fun Code(text: String) {
+    val p = LocalPalette.current
+    Text(text, style = Type.mono, color = p.ink, softWrap = false, maxLines = 1,
+        modifier = Modifier.padding(start = 40.dp, top = 2.dp, bottom = 6.dp).clip(RoundedCornerShape(8.dp)).background(p.panel)
+            .border(1.dp, p.rule, RoundedCornerShape(8.dp)).padding(horizontal = 12.dp, vertical = 8.dp))
 }
 
 @Composable
