@@ -41,9 +41,9 @@ fun main(args: Array<String>) {
         val me = ProcessHandle.current().info()
         val cmd = me.command().orElse(null)
         if (cmd != null) {
-            val keep = me.arguments().orElse(emptyArray()).filterNot { it.startsWith("--network=") || it.startsWith("--connect=") }
+            val keep = relaunchArgs(me.arguments().orElse(emptyArray()).toList())
             model.close()
-            ProcessBuilder(listOf(cmd) + keep).inheritIO().start()
+            ProcessBuilder(listOf(cmd) + keep).redirectErrorStream(true).redirectOutput(File(home, "app.log")).start() // not our stdout: it closes when we exit
             exitProcess(0)
         } else model.notice = "Saved. Open the app again to use ${net.dirName}."
     }
@@ -61,3 +61,6 @@ fun main(args: Array<String>) {
         }
     }
 }
+
+/** The same command line without the network and peer, which the new run reads from its saved files. */
+fun relaunchArgs(args: List<String>) = args.filterNot { it.startsWith("--network=") || it.startsWith("--connect=") }

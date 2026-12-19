@@ -29,6 +29,13 @@ class DesktopTest {
     }
 
     /** The request the phone approves: exact paisa through text, nothing else accepted. */
+    @Test fun switchingNetworkRelaunchesWithoutTheOldNetworkOrPeer() {
+        assertEquals(listOf("-cp", "x", "Main", "--datadir=/d"),
+            relaunchArgs(listOf("-cp", "x", "Main", "--datadir=/d", "--network=regtest", "--connect=127.0.0.1:1")))
+        val me = ProcessHandle.current().info() // the relaunch needs the running command line from the OS
+        assert(me.command().isPresent && me.arguments().isPresent)
+    }
+
     @Test fun addressLinesNeverEndInALoneCharacter() {
         for (len in 20..70) {
             val a = "x".repeat(len)
