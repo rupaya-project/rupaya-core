@@ -101,6 +101,9 @@ def render(page, site, ctx):
            f'<link rel="canonical" href="{e(canonical)}">\n<meta property="og:url" content="{e(canonical)}">\n')
     seo += "".join(jsonld(o) for o in page.jsonld)
     stage = ctx["stage"]
+    # On phones the strip keeps only the part after " · " (the news); the rest is for wider screens.
+    head_, sep, tail = stage["label"].rpartition(" · ")
+    stage_html = f'<span class="stage-lead">{e(head_)} · </span>{e(tail)}' if sep else e(stage["label"])
     notice = ""
     if ctx.get("notice"):
         from . import md
@@ -132,14 +135,15 @@ def render(page, site, ctx):
 <body>
 <a class="skip" href="#main">Skip to content</a>
 <div class="strip"><div class="wrap">
-<span><span class="dot" aria-hidden="true"></span><b>{e(stage['label'])}</b></span>
+<span class="stage"><span class="dot" aria-hidden="true"></span><b>{stage_html}</b></span>
 <span{' class="dup"' if page.path == 'index.html' else ''}>Launch checklist: <b>{t['done']} of {t['total']}</b> tasks done</span>
 <span class="more">Mainnet: <b>not launched</b>. No coins exist yet. <a href="{page.rel('roadmap.html#launch')}">What is left</a></span>
 </div></div>
 {notice}<header class="top"><div class="wrap">
 <a class="brand" href="{page.rel('index.html')}">{art.mark(34)}<span>{e(site['name'])}</span><span class="tick">{e(site['ticker'])}</span></a>
-<nav class="main" aria-label="Main">{navs}</nav>
+<button class="menu" type="button" aria-expanded="false" aria-controls="nav-main"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path class="bars" d="M4 7h16M4 12h16M4 17h16"/><path class="cross" d="M6 6l12 12M18 6L6 18"/></svg><span>Menu</span></button>
 <button class="theme" type="button" aria-label="Switch theme"></button>
+<nav class="main" id="nav-main" aria-label="Main">{navs}</nav>
 </div></header>
 <main id="main">
 {page.body}

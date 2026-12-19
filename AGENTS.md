@@ -118,12 +118,33 @@ cmake --preset default && cmake --build --preset default && ctest --preset defau
 unlock, home, receive, send with a check screen, payment details, a choice of network
 (mainnet stays off until genesis), and mining on test networks that pauses when unplugged,
 hot, low on battery or without peers. A full node runs inside the app.
-`android/demo-regtest.sh` runs a test chain on this computer for it. Build with
-`cd android && gradle :app:installDebug` (system Gradle 8.14, no wrapper). F-Droid is prepared
-(`contrib/fdroid/README.md`); still open there: the testnet seed node and a release tag.
+`android/demo-regtest.sh` runs a test chain on this computer for it. Build with system Gradle
+8.14 (no wrapper) on **Java 17**: Homebrew's default Java (26) is too new for Gradle 8.14 and
+fails with only the Java version as the error.
 
-**Next piece of product work:** a testnet the app can join (seed peers in
-`contrib/seeds/testnet.txt`, still empty), then the savings pocket, QR scanning and payment
+```bash
+export JAVA_HOME=/usr/local/Cellar/openjdk@17/17.0.14/libexec/openjdk.jdk/Contents/Home
+export ANDROID_HOME=$HOME/Library/Android/sdk
+cd android && gradle :app:installDebug      # or :app:assembleRelease for the signed download
+```
+
+Release builds are signed with the owner's key in `~/.rupaya-release/` (backup: `~/Backups/rupaya-release-key/`,
+password in the login Keychain as "Rupaya release keystore"). Without that folder they build
+unsigned, as F-Droid wants. Every direct-download update must use the same key. Never commit
+the key or its password. Android wallet 0.1.0 is GitHub release `v0.1.0` (pre-release,
+testnet only), linked from the website's Wallets page. F-Droid is prepared
+(`contrib/fdroid/README.md`); the testnet seed and the release tag are now in place.
+
+**Testnet** (since 2026-12-19): the first seed node is the owner's VPS `ssh suaveleather`
+(158.220.94.41:17865, in `contrib/seeds/testnet.txt`). It runs systemd services `rupxd-testnet`,
+`rupx-miner-testnet` (4 threads, idle priority), and the explorer's live feed:
+`rupx-feed-snapshot.timer` writes `/var/lib/rupx-feed/*.json` every minute and `rupx-feed`
+serves it on 127.0.0.1:8787, published as `https://testnet.rupaya.io/explorer.json` by
+the Cloudflare Tunnel `rupx-testnet-feed`. The VPS is shared with other services: keep the
+node's CPU capped. The website is Cloudflare Pages project `rupaya`, deployed by hand with
+`npx wrangler pages deploy website/dist --project-name rupaya --branch main`.
+
+**Next piece of product work:** the savings pocket, QR scanning and payment
 dates in the app.
 
 **Known small debts** (logged, not urgent):

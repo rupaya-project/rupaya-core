@@ -7,6 +7,7 @@
   "home_title": "Rupaya (RUPX): a fixed-supply cryptocurrency built on Islamic principles",
   "description": "Rupaya (RUPX) is a cryptocurrency with a fixed supply, no one in charge, and Islamic principles built into its rules. Follow its progress to mainnet.",
   "base_url": "https://rupaya.io/",
+  "explorer_feed": "https://testnet.rupaya.io/explorer.json",
   "repo": "..",
   "features": {
     "testnet": true,
@@ -15,7 +16,7 @@
     "wallets": true,
     "mirrors": true,
     "library": true,
-    "explorer": false,
+    "explorer": true,
     "translations": false,
     "faq": true,
     "brand": true
