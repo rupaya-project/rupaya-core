@@ -322,9 +322,10 @@ def feed(site, posts, built):
     base = site["base_url"].rstrip("/") + "/"
     entries = []
     for p in posts:
-        url = f"{base}updates/{p['slug']}.html"
+        url = layout.url(site, f"updates/{p['slug']}.html")
+        uid = f"{base}updates/{p['slug']}.html"  # an Atom id never changes, or readers show the post again
         entries.append(
-            f"<entry><title>{e(p['title'])}</title><link href=\"{e(url)}\"/><id>{e(url)}</id>"
+            f"<entry><title>{e(p['title'])}</title><link href=\"{e(url)}\"/><id>{e(uid)}</id>"
             f"<updated>{p['date']}T00:00:00Z</updated><summary>{e(p['summary'])}</summary></entry>")
     updated = posts[0]["date"] if posts else built
     return ('<?xml version="1.0" encoding="utf-8"?>\n<feed xmlns="http://www.w3.org/2005/Atom">'

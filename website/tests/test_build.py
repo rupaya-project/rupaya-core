@@ -66,6 +66,11 @@ def check_links(out):
     return broken, external
 
 
+def pretty(base, p):
+    """The address the host serves a dist/ file at: no `.html`, no `index.html`."""
+    return base + re.sub(r"(^|/)index\.html$", r"\1", p).removesuffix(".html")
+
+
 class Build(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -111,12 +116,12 @@ class Build(unittest.TestCase):
         out, base = self.outs["default"], "https://rupaya.io/"
         locs = [n.firstChild.data for n in xml.dom.minidom.parse(str(out / "sitemap.xml")).getElementsByTagName("loc")]
         pages = sorted(f.relative_to(out).as_posix() for f in out.rglob("*.html"))
-        self.assertEqual(sorted(locs), sorted(base + ("" if p == "index.html" else p) for p in pages if p != "404.html"))
+        self.assertEqual(sorted(locs), sorted(pretty(base, p) for p in pages if p != "404.html"))
         self.assertIn(f"Sitemap: {base}sitemap.xml", (out / "robots.txt").read_text())
         for p in pages:
             html = (out / p).read_text()
             canon = re.findall(r'<link rel="canonical" href="([^"]+)">', html)
-            self.assertEqual(canon, [] if p == "404.html" else [base + ("" if p == "index.html" else p)], p)
+            self.assertEqual(canon, [] if p == "404.html" else [pretty(base, p)], p)
             for blob in re.findall(r'<script type="application/ld\+json">(.*?)</script>', html, re.S):
                 self.assertEqual(json.loads(blob)["@context"], "https://schema.org", p)
         self.assertIn('content="noindex"', (out / "404.html").read_text())
@@ -142,7 +147,8 @@ class Build(unittest.TestCase):
         self.assertIn("100,000,000 RUPX", llms)
         self.assertIn(facts.fmt_rupx(facts.SUBSIDY), llms)
         for link in re.findall(r"\]\((https://[^)]+)\)", llms):
-            rel = link[len(base):] or "index.html"
+            rel = link[len(base):]
+            rel = rel + "index.html" if rel == "" or rel.endswith("/") else rel if "." in rel.rsplit("/", 1)[-1] else rel + ".html"
             self.assertTrue((out / rel).exists(), link)
 
     def test_feature_flags_add_and_remove_pages(self):

@@ -30,8 +30,15 @@ class Page:
 
 
 def url(site, path):
-    """Absolute URL of a dist/ path on the main domain. Only search metadata uses it: links stay relative."""
-    return site["base_url"].rstrip("/") + "/" + ("" if path == "index.html" else path)
+    """Absolute URL of a dist/ path on the main domain. Only search metadata uses it: links stay relative.
+
+    The host (Cloudflare Pages) answers `x.html` with a redirect to `x` and `d/index.html` with one to
+    `d/`, so search engines are given the address that answers 200, not one that redirects."""
+    if path == "index.html" or path.endswith("/index.html"):
+        path = path[:-len("index.html")]
+    elif path.endswith(".html"):
+        path = path[:-len(".html")]
+    return site["base_url"].rstrip("/") + "/" + path
 
 
 def jsonld(obj):
