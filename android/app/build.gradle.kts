@@ -1,3 +1,6 @@
+import java.io.File
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -38,9 +41,26 @@ android {
         }
     }
 
+    // The direct-download APK is signed with the owner's key, kept outside the repo
+    // (~/.rupaya-release/keystore.properties). Without that file release builds stay unsigned,
+    // as F-Droid wants: it signs with its own key.
+    val signing = File(System.getProperty("user.home"), ".rupaya-release/keystore.properties")
+    if (signing.isFile) {
+        val p = Properties().apply { signing.inputStream().use { load(it) } }
+        signingConfigs {
+            create("release") {
+                storeFile = file(p.getProperty("storeFile"))
+                storePassword = p.getProperty("storePassword")
+                keyAlias = p.getProperty("keyAlias")
+                keyPassword = p.getProperty("keyPassword")
+            }
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = false
+            if (signing.isFile) signingConfig = signingConfigs.getByName("release")
         }
     }
     compileOptions {
