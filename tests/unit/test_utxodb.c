@@ -148,7 +148,8 @@ int main(void) {
     rupx_schnorr_sign(sig, pk, msg, sk, NULL);
     RUPX_RUN(test_mine_persist_spend);
     RUPX_RUN(test_reorg_to_more_work);
-    snprintf(cmd, sizeof cmd, "rm -rf '%s' '%s' '%s_b'", dir_a, dir_b, dir_b);
-    if (system(cmd) != 0) fprintf(stderr, "cleanup failed\n");
+    if (snprintf(cmd, sizeof cmd, "rm -rf '%s' '%s' '%s_b'", dir_a, dir_b, dir_b) >= (int)sizeof cmd ||
+        system(cmd) != 0)
+        fprintf(stderr, "cleanup failed\n"); /* never run a cut-off rm -rf */
     return RUPX_TEST_RESULT();
 }

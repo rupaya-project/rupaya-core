@@ -27,7 +27,8 @@ cli "$WORK/b" getpeerinfo | grep -q '"ready":1'
 if cli "$WORK/a" sendrawtransaction 00 >/dev/null; then echo "garbage tx accepted"; exit 1; fi
 if cli "$WORK/a" nosuchmethod >/dev/null; then echo "unknown method accepted"; exit 1; fi
 
-PERM=$(stat -f '%Lp' "$WORK/a/rpc.sock" 2>/dev/null || stat -c '%a' "$WORK/a/rpc.sock")
+# GNU first: on Linux `stat -f` means filesystem status and prints before it fails.
+PERM=$(stat -c '%a' "$WORK/a/rpc.sock" 2>/dev/null || stat -f '%Lp' "$WORK/a/rpc.sock")
 [ "$PERM" = "600" ] || { echo "rpc socket mode is $PERM, expected 600"; exit 1; }
 
 cli "$WORK/a" stop >/dev/null

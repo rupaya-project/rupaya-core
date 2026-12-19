@@ -11,6 +11,10 @@ option(RUPX_FUZZ "Build libFuzzer harnesses (clang only)" OFF)
 if(NOT RUPX_MCU)
   enable_language(CXX) # RandomX (vendored, node-only) is C++; our own code stays C99
 endif()
+# glibc hides POSIX and BSD calls (fdopen, strdup, nanosleep, explicit_bzero ...) under -std=c99.
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+  add_compile_definitions(_DEFAULT_SOURCE)
+endif()
 
 # Reproducible builds (FR-031): no build machine's paths in the binaries (assert messages, debug
 # info), so the same source gives the same bytes wherever it is built.

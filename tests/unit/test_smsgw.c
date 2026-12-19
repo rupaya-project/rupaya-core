@@ -92,7 +92,7 @@ static void deliver_pdu(int udhi, uint8_t dcs, const uint8_t *udh, size_t udh_le
     n += 7;
     if (dcs == 0x04) {
         p[n++] = (uint8_t)(udh_len + body_len);
-        memcpy(p + n, udh, udh_len);
+        if (udh_len) memcpy(p + n, udh, udh_len); /* udh may be NULL when empty */
         memcpy(p + n + udh_len, body, body_len);
         n += udh_len + body_len;
     } else {
@@ -101,7 +101,7 @@ static void deliver_pdu(int udhi, uint8_t dcs, const uint8_t *udh, size_t udh_le
         uint8_t *ud = p + n + 1;
         p[n] = (uint8_t)total;
         memset(ud, 0, octets);
-        memcpy(ud, udh, udh_len);
+        if (udh_len) memcpy(ud, udh, udh_len);
         for (k = 0; k < body_len; k++) {
             size_t bit = (hdr_septets + k) * 7;
             unsigned v = body[k] == '$' ? 0x02 : body[k];

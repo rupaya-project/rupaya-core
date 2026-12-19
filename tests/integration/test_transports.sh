@@ -21,18 +21,23 @@ daemon() {
 ran=0
 
 # LAN: both nodes have plain TCP switched off; they can only find each other by multicast beacon.
-daemon lan_a -nolisten -lan
-cli "$WORK/lan_a" generate 7 "$PAYOUT" >/dev/null
-daemon lan_b -nolisten -lan
-if wait_for "cli '$WORK/lan_b' getinfo | grep -q '\"height\":7'" 250; then  # beacons every 10 s
-  cli "$WORK/lan_a" generate 2 "$PAYOUT" >/dev/null
-  wait_for "cli '$WORK/lan_b' getinfo | grep -q '\"height\":9'" 100 || { cat "$WORK"/lan_*.log; exit 1; }
-  echo "lan OK: found by multicast, synced 9 blocks"
-  ran=1
-elif grep -q "cannot open the listen transport" "$WORK"/lan_*.log; then
-  echo "lan skipped: no multicast on this host"
+# shortcut: GitHub's macOS VMs open the socket but never deliver multicast; CI sets this there.
+if [ -n "${RUPX_TEST_NO_MULTICAST:-}" ]; then
+  echo "lan skipped: RUPX_TEST_NO_MULTICAST is set"
 else
-  cat "$WORK"/lan_*.log; echo "FAIL: lan nodes never synced"; exit 1
+  daemon lan_a -nolisten -lan
+  cli "$WORK/lan_a" generate 7 "$PAYOUT" >/dev/null
+  daemon lan_b -nolisten -lan
+  if wait_for "cli '$WORK/lan_b' getinfo | grep -q '\"height\":7'" 250; then  # beacons every 10 s
+    cli "$WORK/lan_a" generate 2 "$PAYOUT" >/dev/null
+    wait_for "cli '$WORK/lan_b' getinfo | grep -q '\"height\":9'" 100 || { cat "$WORK"/lan_*.log; exit 1; }
+    echo "lan OK: found by multicast, synced 9 blocks"
+    ran=1
+  elif grep -q "cannot open the listen transport" "$WORK"/lan_*.log; then
+    echo "lan skipped: no multicast on this host"
+  else
+    cat "$WORK"/lan_*.log; echo "FAIL: lan nodes never synced"; exit 1
+  fi
 fi
 
 # Tor: node B is an onion service; node A reaches it only through Tor's SOCKS port.

@@ -1,6 +1,8 @@
 #define _POSIX_C_SOURCE 200809L
 #define _DARWIN_C_SOURCE /* SO_REUSEPORT */
+#ifndef _DEFAULT_SOURCE /* the build defines it on Linux */
 #define _DEFAULT_SOURCE
+#endif
 #include "rupx/lan.h"
 
 #include <arpa/inet.h>
