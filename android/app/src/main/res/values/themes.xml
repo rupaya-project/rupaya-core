@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.Rupaya" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/bg</item>
+        <item name="android:statusBarColor">@color/bg</item>
+        <item name="android:navigationBarColor">@color/bg</item>
+    </style>
+    <color name="bg">#0F0B24</color>
+    <!-- Rupaya brand indigo, from the logo files. -->
+    <color name="brand">#231861</color>
+    <color name="brass">#C9A24D</color>
+</resources>

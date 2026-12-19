@@ -66,6 +66,8 @@ typedef struct rupx_node {
     char addrs[RUPX_MAX_ADDRS][RUPX_ADDR_MAX]; /* addresses learned from PEERS messages */
     size_t n_addrs;
     size_t addr_next;     /* discovery.c: next address to dial */
+    char connects[16][RUPX_ADDR_MAX]; /* -connect: dialed again whenever dropped, never shared in PEERS */
+    size_t n_connects;
     uint64_t last_discovery;
     uint64_t nonce;
     int light;            /* -light: headers only, payments proved by FULL peers (light.c) */
@@ -115,5 +117,8 @@ void rupx_sync_request_blocks(rupx_node *n, rupx_peer *p);
 int rupx_rpc_open(rupx_node *n, const char *path);
 int rupx_rpc_step(rupx_node *n);
 void rupx_rpc_close(rupx_node *n);
+
+/* main.c: the whole daemon, as rupxd runs it, until SIGINT/SIGTERM or the `stop` RPC. */
+int rupxd_main(int argc, char **argv);
 
 #endif

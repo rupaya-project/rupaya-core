@@ -105,7 +105,7 @@ int rupx_cli_generate_mt(int n, const char *payout_hex, unsigned threads, int fa
         submit_args[0] = "submitblock";
         submit_args[1] = hex;
         if (!(sub = rupx_cli_call(2, submit_args))) break;
-        fputs(sub, stdout);
+        fputs(sub, RUPX_OUT);
         if (!strstr(sub, "\"error\"")) mined++;
         free(sub);
     }

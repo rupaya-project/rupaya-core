@@ -92,6 +92,29 @@ RUPX_TEST(test_liveness) {
     RUPX_CHECK_EQ_INT(node.n_peers, 1);
 }
 
+/* A -connect peer that drops (Wi-Fi off, USB unplugged) is dialed again; it is never put in the
+ * address list that PEERS messages share, so a private address stays private. */
+RUPX_TEST(test_connect_redial) {
+    size_t addrs = node.n_addrs;
+    rupx_peer *p;
+    RUPX_CHECK_EQ_INT(rupx_discovery_add_connect(&node, "127.0.0.1:27865"), 1);
+    RUPX_CHECK_EQ_INT(rupx_discovery_add_connect(&node, "127.0.0.1:27865"), 0); /* once */
+    RUPX_CHECK_EQ_INT((int)node.n_addrs, (int)addrs);
+    node.last_discovery = 0;
+    clk += 10;
+    rupx_discovery_step(&node);
+    p = rupx_node_peer(&node, 0, "127.0.0.1:27865", 0);
+    RUPX_CHECK(p != NULL);
+    if (!p) return;
+    *p = node.peers[--node.n_peers]; /* dropped, as liveness does */
+    rupx_discovery_step(&node);         /* within the same 10 s: not yet */
+    RUPX_CHECK(rupx_node_peer(&node, 0, "127.0.0.1:27865", 0) == NULL);
+    clk += 10;
+    rupx_discovery_step(&node);
+    RUPX_CHECK(rupx_node_peer(&node, 0, "127.0.0.1:27865", 0) != NULL);
+    RUPX_CHECK_EQ_INT((int)node.n_addrs, (int)addrs);
+}
+
 int main(void) {
     char cmd[300];
     snprintf(dir, sizeof dir, "%s/rupx_disc_%d", getenv("TMPDIR") ? getenv("TMPDIR") : ".", (int)getpid());
@@ -104,6 +127,7 @@ int main(void) {
     RUPX_RUN(test_transport_for);
     RUPX_RUN(test_load_file_and_dial);
     RUPX_RUN(test_liveness);
+    RUPX_RUN(test_connect_redial);
     rupx_node_close(&node);
     snprintf(cmd, sizeof cmd, "rm -rf '%s'", dir);
     if (system(cmd) != 0) fprintf(stderr, "cleanup failed\n");

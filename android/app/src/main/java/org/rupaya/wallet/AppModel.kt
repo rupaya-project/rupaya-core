@@ -1,0 +1,404 @@
+package org.rupaya.wallet
+
+import android.content.Context
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+sealed interface Screen {
+    data object Welcome : Screen
+    data object CreatePass : Screen
+    data object RestoreWords : Screen
+    data class RestorePass(val words: List<String>) : Screen
+    data object Backup : Screen
+    data class Quiz(val quiz: BackupQuiz) : Screen
+    data object Unlock : Screen
+    data object Home : Screen
+    data object Receive : Screen
+    data object Send : Screen
+    data class PaymentDetail(val txid: String) : Screen
+    /** The last look before money moves: amount, fee, total and the address. */
+    data class ConfirmSend(val to: String, val amount: Long, val fee: Long, val total: Long) : Screen
+    data object Settings : Screen
+}
+
+/** What the app remembers between runs. Never the words or the passphrase. */
+interface Prefs {
+    var backedUp: Boolean
+    var peer: String
+    var theme: String
+    /** "testnet" or "regtest"; read once at start, so a change applies on the next start. */
+    var network: String
+}
+
+/** The phone's power, read from the system's battery broadcast. */
+data class PowerState(val plugged: Boolean, val level: Int, val tempC: Double)
+
+/**
+ * Why mining must wait, or null. Mining runs only on the charger, from 30 % battery (it keeps going
+ * down to 25 %), and below 37 °C (it keeps going up to 40 °C): a phone left mining stays cool and charged.
+ * The gaps keep it from starting and stopping every few seconds at a limit. It also needs at least
+ * one peer (null: the node did not answer): alone, it would mine a chain the network later discards.
+ */
+fun miningPause(p: PowerState?, mining: Boolean, peers: Int?): String? = when {
+    p != null && !p.plugged -> "pause_unplugged" // p null: no reading (tests), no power limit
+    p != null && p.level < (if (mining) 25 else 30) -> "pause_battery"
+    p != null && p.tempC >= (if (mining) 40.0 else 37.0) -> "pause_hot"
+    peers == null || peers == 0 -> "pause_no_peers"
+    else -> null
+}
+
+/**
+ * The emulator reaches its computer at 10.0.2.2. A real phone on USB reaches it at 127.0.0.1 once the
+ * computer runs `adb reverse tcp:27865 tcp:27865`; any other node is set in Settings.
+ */
+fun defaultPeer(net: Network): String {
+    if (net != Network.REGTEST) return net.defaultPeer // testnet: the seed peers compiled into the node
+    val emulator = android.os.Build.FINGERPRINT.contains("generic") || android.os.Build.HARDWARE.contains("ranchu")
+    return if (emulator) Network.REGTEST.defaultPeer else "127.0.0.1:27865"
+}
+
+class AndroidPrefs(context: Context) : Prefs {
+    private val p = context.getSharedPreferences("rupaya", Context.MODE_PRIVATE)
+    override var network: String
+        // New installs join the testnet; one that already holds a regtest wallet (from before there
+        // was a choice) stays there until switched in Settings.
+        get() = p.getString("network", null) ?: if (p.getBoolean("backed_up", false)) "regtest" else "testnet"
+        set(v) { p.edit().putString("network", v).commit() }
+    private val net = Network.named(network) // fixed for this run, like the node
+    /** Each network has its own wallet, so its own backup flag and peer. Regtest keeps the keys it had before. */
+    private fun key(name: String) = if (net == Network.REGTEST) name else "$name.${net.dirName}"
+    override var backedUp: Boolean
+        get() = p.getBoolean(key("backed_up"), false)
+        set(v) { p.edit().putBoolean(key("backed_up"), v).commit() } // written before we go on: start() trusts it
+    override var peer: String
+        get() = p.getString(key("peer"), null) ?: defaultPeer(net)
+        set(v) = p.edit().putString(key("peer"), v).apply()
+    override var theme: String
+        get() = p.getString("theme", "indigo") ?: "indigo"
+        set(v) = p.edit().putString("theme", v).apply()
+}
+
+/**
+ * The screens' state and the rules between them. The invariant the design asks for: the receive
+ * address is reachable only after the backup quiz passed (or the wallet came from 24 words).
+ */
+class AppModel(
+    val wallet: Wallet, val prefs: Prefs, private val io: CoroutineDispatcher = Dispatchers.IO,
+    val mnemonic: Mnemonic? = null, // null in tests that use made-up words; the core checks again on restore
+    private val power: () -> PowerState? = { null },
+    /** Lives as long as the process: the mining guard keeps checking with the app in the background. */
+    private val background: CoroutineScope? = null,
+) {
+    var screen by mutableStateOf<Screen>(Screen.Welcome)
+        private set
+    var busy by mutableStateOf(false)
+        private set
+    var error by mutableStateOf<String?>(null)
+    var notice by mutableStateOf<String?>(null)
+    var theme by mutableStateOf(prefs.theme)
+        private set
+
+    var info by mutableStateOf<NodeInfo?>(null)
+        private set
+    var nodeUp by mutableStateOf(false)
+        private set
+    var balance by mutableStateOf<Balance?>(null)
+        private set
+    var history by mutableStateOf<List<Payment>>(emptyList())
+        private set
+    var address by mutableStateOf<String?>(null)
+        private set
+    /** Incoming coins still under 6 blocks: part of the balance, said apart so it never overclaims. */
+    val arriving: Long get() = history.filter { it.incoming && it.state != "FAILED" && it.confirmations < 6 }.sumOf { it.amount }
+    /** The newest incoming payment seen since the home screen opened: the moment worth celebrating. */
+    var justReceived by mutableStateOf<Payment?>(null)
+
+    /** Test mining: the miner's state, its hash rate over the last poll, and how many threads to use. */
+    var mining by mutableStateOf<Mining?>(null)
+        private set
+    var hashRate by mutableStateOf(0.0)
+        private set
+    var mineThreads by mutableStateOf(2)
+        private set
+    private var lastSample: Pair<Long, Long>? = null // (time ms, hashes)
+    /** The user asked to mine; the guard runs the miner only while miningPause allows. */
+    var mineWanted by mutableStateOf(false)
+        private set
+    var minePause by mutableStateOf<String?>(null)
+        private set
+    private var guard: Job? = null
+
+    /** Words exist only between create and a passed quiz. */
+    var words: List<String>? = null
+        private set
+    private var pass: String? = null
+    private var started = false
+
+    fun start() {
+        if (started) return
+        started = true
+        nodeUp = wallet.startNode(prefs.peer)
+        screen = when {
+            wallet.exists() && !prefs.backedUp -> {
+                wallet.discardUnbacked() // its address was never shown, so it holds nothing
+                notice = "unfinished_backup"
+                Screen.Welcome
+            }
+            wallet.exists() -> Screen.Unlock
+            else -> Screen.Welcome
+        }
+    }
+
+    fun go(s: Screen) {
+        val gated = s == Screen.Receive || s == Screen.Home || s == Screen.Send || s is Screen.ConfirmSend || s is Screen.PaymentDetail
+        if (gated && (!prefs.backedUp || pass == null)) return // never show an address before the backup
+        error = null
+        screen = s
+    }
+
+    fun back() {
+        when (screen) {
+            Screen.Receive, Screen.Settings, Screen.Send, is Screen.PaymentDetail -> go(Screen.Home)
+            is Screen.ConfirmSend -> go(Screen.Send)
+            Screen.CreatePass -> go(Screen.Welcome)
+            Screen.RestoreWords -> go(if (wallet.exists()) Screen.Unlock else Screen.Welcome)
+            is Screen.RestorePass -> go(Screen.RestoreWords)
+            is Screen.Quiz -> go(Screen.Backup)
+            else -> {}
+        }
+    }
+
+    private suspend fun <T> work(block: () -> T): T? {
+        busy = true
+        error = null
+        return try {
+            withContext(io) { block() }
+        } catch (e: WalletError) {
+            error = e.code
+            null
+        } catch (e: org.json.JSONException) { // output we cannot read is an error on screen, not a crash
+            error = "BAD_OUTPUT"
+            null
+        } finally {
+            busy = false
+        }
+    }
+
+    suspend fun create(p1: String, p2: String) {
+        if (busy) return // a second tap while the keys are made must not leave a stale error behind
+        if (!passOk(p1, p2)) return
+        val w = work { wallet.create(p1) } ?: return
+        pass = p1
+        words = w
+        prefs.backedUp = false
+        screen = Screen.Backup
+    }
+
+    fun wroteThemDown() {
+        val w = words ?: return
+        error = null
+        screen = Screen.Quiz(BackupQuiz.create(w))
+    }
+
+    fun checkQuiz(quiz: BackupQuiz, answers: List<String>) {
+        if (!quiz.check(answers)) {
+            error = "quiz_wrong"
+            return
+        }
+        prefs.backedUp = true
+        words = null
+        error = null
+        screen = Screen.Home
+    }
+
+    fun restoreWords(text: String) {
+        val w = text.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
+        if (w.size != 24) {
+            error = "need_24"
+            return
+        }
+        if (mnemonic != null && !mnemonic.valid(w)) {
+            error = if (mnemonic.unknown(w).isEmpty()) "BAD_MNEMONIC" else "word_unknown"
+            return
+        }
+        error = null
+        screen = Screen.RestorePass(w)
+    }
+
+    suspend fun restore(w: List<String>, p1: String, p2: String) {
+        if (busy) return
+        if (!passOk(p1, p2)) return
+        work { wallet.restore(w, p1) } ?: return
+        pass = p1
+        address = null // a forgotten-passphrase restore replaces the wallet that was open
+        prefs.backedUp = true // the words came from the user's own paper
+        screen = Screen.Home
+    }
+
+    suspend fun unlock(p: String) {
+        val a = work { wallet.address(p) } ?: return
+        pass = p
+        address = a
+        screen = Screen.Home
+    }
+
+    private fun passOk(p1: String, p2: String): Boolean {
+        error = when {
+            p1.length < 8 -> "pass_short"
+            p1 != p2 -> "pass_differ"
+            else -> null
+        }
+        return error == null
+    }
+
+    /** One refresh of node and wallet state; the home screen calls it every few seconds. */
+    suspend fun refresh() {
+        val p = pass ?: return
+        // Each wallet call decrypts the file (PBKDF2), so only read it again when a block arrived,
+        // or every 8th poll (about 30 s) to catch payments still waiting for a block.
+        val now = runCatching { withContext(io) { wallet.info() } }.getOrNull()
+        if (balance != null && now != null && now.height == walletHeight && ++quietPolls < 8) {
+            info = now
+            return
+        }
+        quietPolls = 0
+        try {
+            val (i, b, h, a) = withContext(io) {
+                // History first: blocks can land between the two reads (mining), and a balance read
+                // later counts every coin that history shows as arriving, so arriving <= total.
+                val h = wallet.history(p)
+                val b = wallet.balance(p)
+                val a = address ?: wallet.address(p)
+                Quad(runCatching { wallet.info() }.getOrNull(), b, h, a) // after the sync, so both agree
+            }
+            info = i
+            address = a
+            val before = history.map { it.txid }.toSet()
+            val fresh = h.firstOrNull { it.incoming && it.txid !in before }
+            if (fresh != null && balance != null) justReceived = fresh // not on the first load
+            balance = b
+            history = h
+            walletHeight = b.height
+        } catch (e: Exception) { // WalletError or unreadable output: keep the last good screen
+            if (e !is WalletError && e !is org.json.JSONException) throw e
+            info = runCatching { withContext(io) { wallet.info() } }.getOrNull()
+        }
+    }
+
+    suspend fun startMining() {
+        if (pass == null) return
+        mineWanted = true
+        guardTick()
+        background?.let { scope ->
+            guard?.cancel()
+            guard = scope.launch {
+                while (mineWanted) {
+                    delay(5000)
+                    guardTick()
+                }
+            }
+        }
+    }
+
+    suspend fun stopMining() {
+        mineWanted = false
+        guard?.cancel()
+        guard = null
+        minePause = null
+        withContext(io) { wallet.stopMining() }
+        pollMining()
+    }
+
+    /** Run or pause the miner to match what the user asked and what the phone's power allows. */
+    suspend fun guardTick() {
+        val p = pass ?: return
+        val on = withContext(io) { wallet.mining().on }
+        val peers = runCatching { withContext(io) { wallet.info() } }.getOrNull()?.peers
+        val why = if (mineWanted) miningPause(power(), on, peers) else null
+        minePause = why
+        try {
+            if (mineWanted && why == null && !on) {
+                withContext(io) { if (!wallet.startMining(p, mineThreads)) throw WalletError("mine_busy") }
+                lastSample = null
+            } else if (on && (!mineWanted || why != null)) {
+                withContext(io) { wallet.stopMining() }
+            }
+        } catch (e: WalletError) {
+            error = e.code
+        }
+        pollMining()
+    }
+
+    /** The send form, kept while the user goes to the confirm screen and back. */
+    var sendTo by mutableStateOf("")
+    var sendAmount by mutableStateOf("")
+
+    suspend fun reviewSend() {
+        val p = pass ?: return
+        val paisa = Amount.parseInput(sendAmount)
+        if (paisa == null || paisa <= 0) {
+            error = "AMOUNT_RANGE"
+            return
+        }
+        val to = sendTo.trim()
+        val pv = work { wallet.previewSend(to, paisa, p) } ?: return
+        go(Screen.ConfirmSend(to, pv.amount, pv.fee, pv.total))
+    }
+
+    suspend fun confirmSend(c: Screen.ConfirmSend) {
+        val p = pass ?: return
+        work { wallet.send(c.to, c.amount, p) } ?: return
+        sendTo = ""
+        sendAmount = ""
+        notice = "sent"
+        walletHeight = -1 // read balance and history again at the next refresh
+        go(Screen.Home)
+    }
+
+    fun setNetwork(name: String) {
+        prefs.network = name
+        notice = "network_restart"
+    }
+
+    fun changeMineThreads(by: Int, cores: Int) {
+        mineThreads = (mineThreads + by).coerceIn(1, maxOf(1, cores))
+    }
+
+    /** Called every couple of seconds while the home screen shows; the rate is hashes over that time. */
+    fun pollMining(nowMs: Long = System.currentTimeMillis()) {
+        val s = wallet.mining()
+        val last = lastSample
+        hashRate = when {
+            !s.on -> 0.0
+            last != null && nowMs > last.first && s.hashes >= last.second -> (s.hashes - last.second) * 1000.0 / (nowMs - last.first)
+            else -> hashRate
+        }
+        lastSample = if (s.on) nowMs to s.hashes else null
+        mining = s
+    }
+
+    fun setPeer(peer: String) {
+        prefs.peer = peer.trim()
+        notice = "peer_restart"
+    }
+
+    fun chooseTheme(t: String) {
+        prefs.theme = t
+        theme = t
+    }
+
+    fun qr(text: String) = wallet.qr(text)
+
+    private var walletHeight = -1
+    private var quietPolls = 0
+
+    private data class Quad<A, B, C, D>(val a: A, val b: B, val c: C, val d: D)
+}

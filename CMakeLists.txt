@@ -33,7 +33,7 @@ foreach(unit IN LISTS RUPX_LIBS)
 endforeach()
 
 if(NOT RUPX_MCU)
-  foreach(exe rupxd rupx-cli)
+  foreach(exe rupxd rupx-cli rupx-mobile)
     if(EXISTS ${CMAKE_SOURCE_DIR}/src/${exe}/CMakeLists.txt)
       add_subdirectory(src/${exe})
     endif()

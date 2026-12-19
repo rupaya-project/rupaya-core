@@ -21,9 +21,11 @@
 #include "mine.h"
 
 static char rpc_path[600];
+FILE *rupx_out;
+const char *rupx_cli_passphrase;
 
-/* Send ["arg0","arg1",...] and return the reply (malloc'd) or NULL. */
-char *rupx_cli_call(int argc, const char *const *argv) {
+/* Send ["arg0","arg1",...] to the node at rpc_path and return the reply (malloc'd) or NULL. */
+char *rupx_rpc_call(const char *rpc_path, int argc, const char *const *argv) {
     struct sockaddr_un a;
     int fd, i;
     size_t cap = 1 << 16, len = 0;
@@ -73,10 +75,13 @@ char *rupx_cli_call(int argc, const char *const *argv) {
     return reply;
 }
 
-int main(int argc, char **argv) {
+char *rupx_cli_call(int argc, const char *const *argv) { return rupx_rpc_call(rpc_path, argc, argv); }
+
+int rupx_cli_main(int argc, char **argv) {
     const char *net = "regtest";
     char datadir[512] = "";
     int i = 1;
+    rpc_path[0] = '\0'; /* called more than once in one process by the mobile bridge */
     for (; i < argc && argv[i][0] == '-'; i++) {
         if (strcmp(argv[i], "-regtest") == 0) net = "regtest";
         else if (strcmp(argv[i], "-testnet") == 0) net = "testnet";
@@ -137,7 +142,7 @@ int main(int argc, char **argv) {
             fprintf(stderr, "rupx-cli: cannot reach rupxd at %s\n", rpc_path);
             return 1;
         }
-        fputs(reply, stdout);
+        fputs(reply, RUPX_OUT);
         i = strstr(reply, "\"error\"") != NULL;
         free(reply);
         return i;

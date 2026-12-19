@@ -1,0 +1,28 @@
+# Draft recipe for fdroiddata (https://gitlab.com/fdroid/fdroiddata, metadata/org.rupaya.wallet.yml).
+# It is submitted there as a merge request; this copy only keeps it next to the code.
+# TODO before submitting: the commit or tag of the release.
+Categories:
+  - Money
+License: MIT
+WebSite: https://rupaya.io
+SourceCode: https://github.com/rupaya-project/rupaya-core
+IssueTracker: https://github.com/rupaya-project/rupaya-core/issues
+
+AutoName: Rupaya Wallet
+
+RepoType: git
+Repo: https://github.com/rupaya-project/rupaya-core.git
+
+Builds:
+  - versionName: 0.1.0
+    versionCode: 1
+    commit: TODO-tag-v0.1.0
+    subdir: android/app
+    gradle:
+      - yes
+    ndk: r27c
+
+AutoUpdateMode: Version
+UpdateCheckMode: Tags
+CurrentVersion: 0.1.0
+CurrentVersionCode: 1

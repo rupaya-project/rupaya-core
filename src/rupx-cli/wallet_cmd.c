@@ -22,9 +22,9 @@
 #include "send.h"
 #include "wallet.h"
 
-/* Passphrase from RUPX_WALLET_PASSPHRASE, else the terminal with echo off. */
+/* Passphrase from the caller (mobile bridge), RUPX_WALLET_PASSPHRASE, else the terminal with echo off. */
 static int get_passphrase(char *out, size_t cap, int confirm) {
-    const char *env = getenv("RUPX_WALLET_PASSPHRASE");
+    const char *env = rupx_cli_passphrase ? rupx_cli_passphrase : getenv("RUPX_WALLET_PASSPHRASE");
     FILE *tty;
     struct termios old, quiet;
     int rounds, r;
@@ -77,12 +77,12 @@ static int parse_amount(const char *s, uint64_t *out) {
 }
 
 static void print_rupx(const char *key, uint64_t paisa, const char *sep) {
-    printf("\"%s\":\"%llu.%08llu\"%s", key, (unsigned long long)(paisa / 100000000u),
+    fprintf(RUPX_OUT, "\"%s\":\"%llu.%08llu\"%s", key, (unsigned long long)(paisa / 100000000u),
            (unsigned long long)(paisa % 100000000u), sep);
 }
 
 static int fail(int err) {
-    printf("{\"error\":\"%s\"}\n", rupx_err_name(err));
+    fprintf(RUPX_OUT, "{\"error\":\"%s\"}\n", rupx_err_name(err));
     return 1;
 }
 
@@ -92,7 +92,7 @@ static int load(rupx_wallet *w, const char *path, char *pass, size_t cap) {
 }
 
 static int fail_msg(int err, const char *msg) {
-    printf("{\"error\":\"%s\",\"message\":\"%s\"}\n", rupx_err_name(err), msg);
+    fprintf(RUPX_OUT, "{\"error\":\"%s\",\"message\":\"%s\"}\n", rupx_err_name(err), msg);
     return 1;
 }
 
@@ -143,11 +143,11 @@ static int create_or_restore(rupx_net net, const char *path, const char *phrase,
         return fail(err);
     if (!phrase) {
         rupx_keys_mnemonic(ent, words, sizeof words);
-        printf("{\"words\":\"%s\",\"birth_height\":%u,\"note\":\"write these 24 words down; they are the only backup\"}\n",
+        fprintf(RUPX_OUT, "{\"words\":\"%s\",\"birth_height\":%u,\"note\":\"write these 24 words down; they are the only backup\"}\n",
                words, birth);
         memzero(words, sizeof words);
     } else {
-        printf("{\"restored\":true,\"birth_height\":%u}\n", birth);
+        fprintf(RUPX_OUT, "{\"restored\":true,\"birth_height\":%u}\n", birth);
     }
     memzero(ent, sizeof ent);
     memzero(pass, sizeof pass);
@@ -176,13 +176,13 @@ int rupx_cli_wallet(rupx_net net, const char *path, int argc, char **argv) {
         if (cmd[0] == 'k') { /* §7.4: for arrangements, and for payments out of them */
             rupx_keyaddr_encode(net, w.keys.arrange_x, addr, sizeof addr);
             rupx_tohex(w.keys.arrange_x, 32, hex);
-            printf("{\"key\":\"%s\",\"address\":\"%s\"}\n", hex, addr);
+            fprintf(RUPX_OUT, "{\"key\":\"%s\",\"address\":\"%s\"}\n", hex, addr);
         } else if (cmd[0] == 'a') {
             rupx_address_encode(net, w.keys.B_scan, w.keys.B_spend, addr, sizeof addr);
-            printf("{\"address\":\"%s\"}\n", addr);
+            fprintf(RUPX_OUT, "{\"address\":\"%s\"}\n", addr);
         } else {
             rupx_tohex(w.keys.mining_x, 32, hex);
-            printf("{\"mining_key\":\"%s\"}\n", hex);
+            fprintf(RUPX_OUT, "{\"mining_key\":\"%s\"}\n", hex);
         }
         rupx_wallet_free(&w);
         return 0;
@@ -206,7 +206,7 @@ int rupx_cli_wallet(rupx_net net, const char *path, int argc, char **argv) {
         rupx_tohex(w.pq_pk[i0], 32, hex);
         w.pq_next = i0 + 1;
         err = rupx_wallet_save(&w, path, pass);
-        if (!err) printf("{\"key\":\"%s\",\"address\":\"%s\"}\n", hex, addr);
+        if (!err) fprintf(RUPX_OUT, "{\"key\":\"%s\",\"address\":\"%s\"}\n", hex, addr);
         memzero(pass, sizeof pass);
         rupx_wallet_free(&w);
         return err ? fail(err) : 0;
@@ -214,7 +214,7 @@ int rupx_cli_wallet(rupx_net net, const char *path, int argc, char **argv) {
     if (strcmp(cmd, "sync") == 0 || strcmp(cmd, "balance") == 0 || strcmp(cmd, "savings") == 0) {
         int sv = strcmp(cmd, "savings") == 0;
         uint64_t spendable, pending, total = rupx_wallet_balance(&w, tip, sv, &spendable, &pending);
-        printf("{\"height\":%u,", tip);
+        fprintf(RUPX_OUT, "{\"height\":%u,", tip);
         print_rupx(sv ? "savings" : "balance", total, ",");
         print_rupx("spendable", spendable, ",");
         print_rupx("pending_out", pending, "}\n");
@@ -270,7 +270,7 @@ int rupx_cli_wallet(rupx_net net, const char *path, int argc, char **argv) {
         if (!rupx_cli_broadcast(raw, raw_len)) { rupx_wallet_free(&w); return 1; } /* nothing saved: coins stay free */
         rupx_pay_seen(rupx_wallet_find_hist(&w, txid));
         rupx_tohex(txid, 32, txhex);
-        printf("{\"txid\":\"%s\",\"state\":\"%s\",\"size\":%zu,", txhex,
+        fprintf(RUPX_OUT, "{\"txid\":\"%s\",\"state\":\"%s\",\"size\":%zu,", txhex,
                rupx_pay_state_name(rupx_wallet_find_hist(&w, txid)->state), raw_len);
         print_rupx("fee", fee, "}\n");
     } else if (strcmp(cmd, "history") == 0) {
@@ -279,8 +279,10 @@ int rupx_cli_wallet(rupx_net net, const char *path, int argc, char **argv) {
             const rupx_whist *h = &w.hist[i];
             uint64_t mag = h->delta < 0 ? (uint64_t)(-h->delta) : (uint64_t)h->delta;
             rupx_tohex(h->txid, 32, hex);
-            printf("{\"txid\":\"%s\",\"state\":\"%s\",\"confirmations\":%u,\"direction\":\"%s\",", hex,
+            fprintf(RUPX_OUT, "{\"txid\":\"%s\",\"state\":\"%s\",\"confirmations\":%u,\"direction\":\"%s\",", hex,
                    rupx_pay_state_name(h->state), rupx_pay_confirmations(h, tip), h->outgoing ? "out" : "in");
+            if (h->outgoing) print_rupx("fee", h->fee, ",");
+            if (h->state == RUPX_PAY_CONFIRMED) fprintf(RUPX_OUT, "\"height\":%u,", h->height);
             print_rupx("amount", mag, "}\n");
         }
     } else if (strcmp(cmd, "coins") == 0) {
@@ -291,7 +293,7 @@ int rupx_cli_wallet(rupx_net net, const char *path, int argc, char **argv) {
             if (c->state == RUPX_COIN_SPENT) continue;
             rupx_tohex(c->txid, 32, tx);
             rupx_tohex(c->x, 32, x);
-            printf("{\"outpoint\":\"%s:%u\",\"key\":\"%s\",\"height\":%u,\"kind\":\"%s\",\"state\":\"%s\",", tx, c->index, x,
+            fprintf(RUPX_OUT, "{\"outpoint\":\"%s:%u\",\"key\":\"%s\",\"height\":%u,\"kind\":\"%s\",\"state\":\"%s\",", tx, c->index, x,
                    c->height, kinds[c->kind < 5 ? c->kind : 5], c->state ? "pending" : "unspent");
             print_rupx("amount", c->amount, "}\n");
         }
@@ -318,7 +320,7 @@ static void export_offline(rupx_net net, const uint8_t *raw, size_t raw_len, con
         e[0] = env;
         if (how[4] == ':') snprintf(path, sizeof path, "%s", how + 5);
         else snprintf(path, sizeof path, "%.16s.rupxb", txhex);
-        if (rupx_bundle_write(path, net, e, &len, 1) == RUPX_OK) printf("{\"exported\":\"file\",\"path\":\"%s\"}\n", path);
+        if (rupx_bundle_write(path, net, e, &len, 1) == RUPX_OK) fprintf(RUPX_OUT, "{\"exported\":\"file\",\"path\":\"%s\"}\n", path);
         else fail(RUPX_ERR_IO);
     } else {
         char text[4096], svg[600];
@@ -327,9 +329,9 @@ static void export_offline(rupx_net net, const uint8_t *raw, size_t raw_len, con
         if (strcmp(how, "qr") == 0) {
             snprintf(svg, sizeof svg, "%.16s.svg", txhex);
             if (rupx_qr_print(text, stderr, &version) == RUPX_OK) rupx_qr_svg(text, svg, &version);
-            printf("{\"exported\":\"qr\",\"qr_version\":%d,\"svg\":\"%s\",\"text\":\"%s\"}\n", version, svg, text);
+            fprintf(RUPX_OUT, "{\"exported\":\"qr\",\"qr_version\":%d,\"svg\":\"%s\",\"text\":\"%s\"}\n", version, svg, text);
         } else { /* sms: text a gateway number; long texts are split and rejoined automatically */
-            printf("{\"exported\":\"sms\",\"parts\":%zu,\"text\":\"%s\"}\n", (strlen(text) + 152) / 153, text);
+            fprintf(RUPX_OUT, "{\"exported\":\"sms\",\"parts\":%zu,\"text\":\"%s\"}\n", (strlen(text) + 152) / 153, text);
         }
     }
 }
@@ -354,7 +356,7 @@ static void submit_env(void *ctx, const uint8_t *env, size_t len) {
     a[0] = type == RUPX_MSG_TX ? "sendrawtransaction" : "submitblock";
     a[1] = hex;
     reply = rupx_cli_call(2, a);
-    if (type == RUPX_MSG_TX) printf("%s", reply ? reply : "{\"error\":\"IO\"}\n");
+    if (type == RUPX_MSG_TX) fprintf(RUPX_OUT, "%s", reply ? reply : "{\"error\":\"IO\"}\n");
     else if (reply && !strstr(reply, "\"error\"")) c->blocks_ok++;
     else c->blocks_bad++;
     free(reply);
@@ -376,7 +378,7 @@ int rupx_cli_import(rupx_net net, int argc, char **argv) {
         if (n < 0) return fail((int)-n);
     }
     if (c.blocks_ok || c.blocks_bad)
-        printf("{\"blocks_accepted\":%lu,\"blocks_rejected\":%lu}\n", c.blocks_ok, c.blocks_bad);
+        fprintf(RUPX_OUT, "{\"blocks_accepted\":%lu,\"blocks_rejected\":%lu}\n", c.blocks_ok, c.blocks_bad);
     return c.blocks_bad ? 1 : 0;
 }
 
@@ -425,12 +427,14 @@ int rupx_cli_exportchain(rupx_net net, int argc, char **argv) {
         free(env);
     }
     if (rupx_bundle_end(&w) != RUPX_OK) return fail(RUPX_ERR_IO);
-    printf("{\"exported\":%lu,\"from\":%llu,\"to\":%llu,\"path\":\"%s\"}\n", n, (unsigned long long)from,
+    fprintf(RUPX_OUT, "{\"exported\":%lu,\"from\":%llu,\"to\":%llu,\"path\":\"%s\"}\n", n, (unsigned long long)from,
            (unsigned long long)to, argv[0]);
     return 0;
 }
 
-/* send <address> <amount RUPX> [fee_rate paisa/byte] [--from savings] [--offline [--export=file[:path]|qr|sms]] */
+/* send <address> <amount RUPX> [fee_rate paisa/byte] [--from savings] [--offline [--export=file[:path]|qr|sms]] [--preview]
+ * --preview builds and signs the payment to report amount, fee and total, then forgets it: nothing
+ * is broadcast or saved, so no coins are set aside (the app's confirm screen). */
 int rupx_cli_send(rupx_net net, const char *path, int argc, char **argv) {
     rupx_wallet w;
     rupx_recipient to;
@@ -440,10 +444,11 @@ int rupx_cli_send(rupx_net net, const char *path, int argc, char **argv) {
     uint8_t txid[32];
     uint64_t fee, rate = RUPX_DEFAULT_FEERATE;
     uint32_t tip;
-    int err, offline = 0, k, pocket = RUPX_POCKET_SPENDING;
+    int err, offline = 0, preview = 0, k, pocket = RUPX_POCKET_SPENDING;
     const char *export_how = NULL;
     for (k = 2; k < argc; k++) {
         if (strcmp(argv[k], "--offline") == 0) offline = 1;
+        else if (strcmp(argv[k], "--preview") == 0) preview = 1;
         else if (strncmp(argv[k], "--export=", 9) == 0) export_how = argv[k] + 9, offline = 1;
         else if (strcmp(argv[k], "--from") == 0) {
             if (k + 1 >= argc || strcmp(argv[k + 1], "savings") != 0)
@@ -464,6 +469,15 @@ int rupx_cli_send(rupx_net net, const char *path, int argc, char **argv) {
             return fail_msg(err, "savings cannot pay a silent-payment address; ask for a key (rupx1q...) or savings address");
         return fail(err);
     }
+    if (preview) {
+        memzero(pass, sizeof pass);
+        rupx_wallet_free(&w); /* not saved: the selected coins stay free */
+        fputc('{', RUPX_OUT);
+        print_rupx("amount", to.amount, ",");
+        print_rupx("fee", fee, ",");
+        print_rupx("total", to.amount + fee, "}\n");
+        return 0;
+    }
     rupx_tohex(txid, 32, txhex);
     if (!offline) {
         char *hex = malloc(2 * raw_len + 1), *reply;
@@ -476,7 +490,7 @@ int rupx_cli_send(rupx_net net, const char *path, int argc, char **argv) {
         free(hex);
         if (!reply || strstr(reply, "\"error\"")) {
             /* Not accepted: release the coins and record nothing. */
-            printf("%s", reply ? reply : "{\"error\":\"IO\"}\n");
+            fprintf(RUPX_OUT, "%s", reply ? reply : "{\"error\":\"IO\"}\n");
             free(reply);
             rupx_wallet_free(&w);
             return 1;
@@ -484,14 +498,14 @@ int rupx_cli_send(rupx_net net, const char *path, int argc, char **argv) {
         free(reply);
         rupx_pay_seen(rupx_wallet_find_hist(&w, txid));
     }
-    printf("{\"txid\":\"%s\",\"state\":\"%s\",\"size\":%zu,", txhex,
+    fprintf(RUPX_OUT, "{\"txid\":\"%s\",\"state\":\"%s\",\"size\":%zu,", txhex,
            rupx_pay_state_name(rupx_wallet_find_hist(&w, txid)->state), raw_len);
     print_rupx("fee", fee, offline ? "," : "}\n");
     if (offline) {
         char *hex = malloc(2 * raw_len + 1);
         if (hex) {
             rupx_tohex(raw, raw_len, hex);
-            printf("\"raw\":\"%s\"}\n", hex);
+            fprintf(RUPX_OUT, "\"raw\":\"%s\"}\n", hex);
             free(hex);
         }
         if (export_how) export_offline(net, raw, raw_len, txhex, export_how);
@@ -519,7 +533,7 @@ int rupx_cli_broadcast(const uint8_t *raw, size_t len) {
     reply = rupx_cli_call(2, a);
     free(hex);
     ok = reply && !strstr(reply, "\"error\"");
-    if (!ok) printf("%s", reply ? reply : "{\"error\":\"IO\"}\n");
+    if (!ok) fprintf(RUPX_OUT, "%s", reply ? reply : "{\"error\":\"IO\"}\n");
     free(reply);
     return ok;
 }
