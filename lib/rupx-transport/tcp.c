@@ -168,7 +168,7 @@ static int tcp_open(rupx_transport *t, const char *config) {
             parse_addr(socks, &s->proxy))
             return -RUPX_ERR_IO;
         s->mode = MODE_SOCKS5;
-        snprintf(s->name, sizeof s->name, "pt-%s", method);
+        snprintf(s->name, sizeof s->name, "pt-%.12s", method); /* name[16]: a label only, cut on purpose */
     } else if (config_value(config, "proxy", v, sizeof v) == 1) {
         if (parse_addr(v, &s->proxy)) return -RUPX_ERR_BAD_CONFIG;
         s->mode = MODE_SOCKS5;
@@ -192,7 +192,7 @@ static int tcp_open(rupx_transport *t, const char *config) {
         return -RUPX_ERR_BAD_CONFIG; /* built without BlueZ */
 #endif
     }
-    if (config_value(config, "name", v, sizeof v) == 1) snprintf(s->name, sizeof s->name, "%s", v);
+    if (config_value(config, "name", v, sizeof v) == 1) snprintf(s->name, sizeof s->name, "%.15s", v);
     if (strcmp(net, "mainnet") == 0) s->net = RUPX_NET_MAINNET;
     else if (strcmp(net, "testnet") == 0) s->net = RUPX_NET_TESTNET;
     else if (strcmp(net, "regtest") == 0) s->net = RUPX_NET_REGTEST;
@@ -300,7 +300,7 @@ static int open_stream(tcp_state *s, const char *peer) {
         char user_buf[256];
         const char *user = NULL, *pass = NULL;
         if (args[0]) {
-            snprintf(user_buf, sizeof user_buf, "%s", args);
+            snprintf(user_buf, sizeof user_buf, "%.255s", args); /* the rest goes in the password */
             user = user_buf;
             pass = strlen(args) > 255 ? args + 255 : "";
         }

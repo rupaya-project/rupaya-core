@@ -44,6 +44,8 @@ else()
   target_include_directories(rupx_trezor PUBLIC ${TZ} ${TZ}/chacha20poly1305)
   target_compile_definitions(rupx_trezor PUBLIC USE_BIP39_CACHE=0)
   target_compile_options(rupx_trezor PRIVATE -w)
+  # glibc hides strnlen (bip39.c) under -std=c99 unless POSIX 2008 is asked for.
+  target_compile_definitions(rupx_trezor PRIVATE $<$<PLATFORM_ID:Linux>:_POSIX_C_SOURCE=200809L>)
 endif()
 
 # RandomX proof of work: host/node only (needs >= 256 MiB and C++), never in RUPX_MCU builds.
