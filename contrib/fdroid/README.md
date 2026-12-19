@@ -14,7 +14,7 @@ recipe is `org.rupaya.wallet.yml`; the store text and icon are in `android/fastl
 ## Still to do, in order
 1. ~~**License.**~~ Done: MIT, in `LICENSE` at the root (the vendored libraries keep their
    own licenses, listed in `vendor/VENDOR.md`).
-2. **Font license text.** Add the OFL.txt files listed in `android/FONTS.md`.
+2. ~~**Font license text.**~~ Done: already in `android/app/src/main/assets/licenses/`.
 3. **Public repo.** Push the code (with this branch merged) to a public git host and fill in
    the URLs. AGENTS.md T134 already plans publishing the code before mainnet.
 4. **A network to join.** The app defaults to testnet, and `contrib/seeds/testnet.txt` is
