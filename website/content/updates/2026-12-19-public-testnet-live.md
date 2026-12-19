@@ -3,7 +3,7 @@ title: The public testnet is running
 date: 2026-12-19
 summary: The Rupaya testnet has its first seed node and its first blocks. Anyone can now join, mine worthless test coins and try to break it.
 ---
-The public testnet started today. It runs exactly the mainnet rules with worthless coins, and its first seed node is at `158.220.94.41:17865`, built into every node and the Android wallet as a first contact. After one handshake a node learns other peers and never needs the seed again.
+The public testnet started today. It runs exactly the mainnet rules with worthless coins, and its first seed node is at `158.220.94.41:17865`, listed in the source code so new nodes and the Android wallet built from it find it first. After one handshake a node learns other peers and never needs the seed again.
 
 The first blocks are already mined. The [explorer](explorer.html) shows recent blocks and their transactions, from a snapshot of the seed node taken when this site was built; it is not live.
 
