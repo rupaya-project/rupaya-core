@@ -65,6 +65,8 @@ set_tests_properties(test_arrangements PROPERTIES TIMEOUT 900)
 set_tests_properties(test_savings test_savings_cap PROPERTIES TIMEOUT 600)
 # Same reason for the gap test: 21 synced savingsaddress calls and a 20-key look-ahead on restore.
 set_tests_properties(test_savings_gap PROPERTIES TIMEOUT 600)
+# These two start daemons on fixed ports and sometimes fail beside other tests, so ctest runs them alone.
+set_tests_properties(test_daemons test_transports PROPERTIES RUN_SERIAL TRUE)
 rupx_add_test(supply_cap unit/supply_cap.c LIBS rupx-core)
 rupx_add_test(test_coinbase_limits unit/test_coinbase_limits.c LIBS rupxd-lib rupx-pow)
 add_test(NAME test_genesis_tool COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/integration/test_genesis_tool.sh ${CMAKE_BINARY_DIR})

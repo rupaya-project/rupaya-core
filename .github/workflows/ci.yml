@@ -2,7 +2,17 @@ name: ci
 
 on:
   push:
+    paths-ignore: ['website/**', 'android/**']
   pull_request:
+    paths-ignore: ['website/**', 'android/**']
+  schedule:
+    - cron: '0 3 * * 1' # weekly full run: sanitizers and fuzzing
+  workflow_dispatch:
+
+# A newer push to the same branch cancels the older run (free-tier minutes).
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -13,7 +23,8 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-24.04, macos-15]
-        preset: [default, asan, ubsan]
+        # Pushes and PRs build the default preset; the weekly or manual run adds the sanitizers.
+        preset: ${{ fromJSON((github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && '["default","asan","ubsan"]' || '["default"]') }}
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -24,13 +35,14 @@ jobs:
       - name: Unit tests and spec vectors
         run: |
           [ "$RUNNER_OS" = macOS ] && export RUPX_TEST_NO_MULTICAST=1 # GitHub's macOS VMs drop multicast
-          ctest --preset ${{ matrix.preset }} --output-on-failure
+          ctest --preset ${{ matrix.preset }} --output-on-failure --parallel 4
       - name: Supply-cap test (required; constitution Principle III)
         run: |
           ctest --preset ${{ matrix.preset }} -N -R '^supply_cap$' | grep -q 'Total Tests: 1' || { echo "supply_cap test missing"; exit 1; }
           ctest --preset ${{ matrix.preset }} -R '^supply_cap$' --output-on-failure
 
   fuzz-smoke:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
