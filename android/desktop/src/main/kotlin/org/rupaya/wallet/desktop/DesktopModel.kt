@@ -56,6 +56,10 @@ class DesktopModel(
     var theme by mutableStateOf("indigo")
     /** Heights at which this computer was seen verified: the line on the Node page. */
     var heights: List<Int> by mutableStateOf(emptyList())
+    /** Mining pays the phone's mining key, so this computer never holds what it mines. Null until unlocked. */
+    var canMine: Boolean? by mutableStateOf(null)
+    var mining: org.rupaya.wallet.Mining? by mutableStateOf(null)
+    val threads = (Runtime.getRuntime().availableProcessors() / 2).coerceAtLeast(1)
     val network get() = vault.network
     val trust get() = trustOf(info)
     private var pass: String? = null
@@ -67,6 +71,7 @@ class DesktopModel(
                 val i = withContext(io) { runCatching { vault.node.info() }.getOrNull() }
                 info = i
                 if (i != null && (heights.lastOrNull() ?: -1) != i.height) heights = (heights + i.height).takeLast(120)
+                mining = withContext(io) { runCatching { vault.node.mining() }.getOrNull() }
                 pass?.let { p -> refresh(p) }
                 delay(2000)
             }
@@ -76,6 +81,7 @@ class DesktopModel(
     private suspend fun refresh(p: String) {
         runCatching { withContext(io) { vault.savings(p) to vault.history(p) } }
             .onSuccess { (s, h) -> savings = s; history = h }
+        if (canMine == null) canMine = withContext(io) { runCatching { vault.miningKey(p) != null }.getOrNull() }
     }
 
     private fun act(block: suspend () -> Unit) {
@@ -123,11 +129,21 @@ class DesktopModel(
         if (error == null) page = Page.Request(a, paisa!!)
     }
 
+    /** Test networks only: mainnet has no genesis block until launch day, and the node refuses it before. */
+    fun mine(on: Boolean) = act {
+        withContext(io) {
+            if (!on) vault.node.stopMining()
+            else if (!vault.node.startMining(pass ?: throw WalletError("LOCKED"), threads)) throw WalletError("MINE_FAILED")
+        }
+        mining = withContext(io) { runCatching { vault.node.mining() }.getOrNull() }
+    }
+
     fun qr(text: String) = vault.qr(text)
 
-    fun lock() { pass = null; savings = null; history = emptyList(); receive = null; page = Page.Unlock }
+    fun lock() { pass = null; savings = null; history = emptyList(); receive = null; canMine = null; page = Page.Unlock }
 
     fun close() {
+        runCatching { vault.node.stopMining() }
         runCatching { vault.stopNode() }
         scope.cancel()
     }

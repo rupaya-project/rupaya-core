@@ -108,6 +108,9 @@ RUPX_TEST(test_watch_holds_no_secret) {
     RUPX_CHECK_EQ_INT(rupx_wallet_load(&r, path, "pw"), RUPX_ERR_BAD_CONFIG);
     RUPX_CHECK_EQ_INT(rupx_wallet_load_watch(&r, path, "pw"), RUPX_OK);
     RUPX_CHECK_EQ_INT(r.watch_only, 1);
+    /* Only the mining public key survives (so the desktop can mine for the phone); every secret is zero. */
+    RUPX_CHECK(memcmp(r.keys.mining_x, w.keys.mining_x, 32) == 0);
+    memset(r.keys.mining_x, 0, 32);
     RUPX_CHECK(memcmp(&r.keys, zero, sizeof zero) == 0);
     RUPX_CHECK_EQ_INT(r.n_pq, 3);
     RUPX_CHECK(rupx_wallet_pq_find(&r, w.pq_pk[2], &i) && i == 2);

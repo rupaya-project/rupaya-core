@@ -24,6 +24,11 @@ Status: prototype on regtest. It is not packaged yet and has not been run on Lin
   fails with `{"error":"WATCH_ONLY",...}` (`RUPX_CLI_WATCH_ONLY`, -1000).
 - **Fixed key list.** The pairing code carries a fixed number of savings public keys (1 to 1024).
   Once every key has been handed out, the desktop asks you to pair again. It cannot derive more.
+- **Mining for the phone.** The pairing code also carries the phone's mining *public* key. The
+  desktop can mine on test networks with it as the payout ("Mine for your phone" on the "This
+  computer" page). The rewards land in the phone's wallet, and only the phone can spend them. A
+  watch-only wallet answers `wallet mineaddress` only when its code carried that key. Otherwise it
+  answers `WATCH_ONLY`, and the page asks you to pair again.
 - **Passphrase.** The passphrase encrypts the wallet file (PBKDF2-HMAC-SHA512 and
   ChaCha20-Poly1305, as for every wallet). It protects your privacy, not your money.
 - **Honest status.** The app says "Verified by this computer" only when its node has checked
@@ -31,7 +36,7 @@ Status: prototype on regtest. It is not packaged yet and has not been run on Lin
 
 ## Formats
 
-- Pairing code: `rupxwatch1:<network>:<birth height>:<next index>:<public keys in hex>`.
+- Pairing code: `rupxwatch1:<network>:<birth height>:<next index>:<savings public keys in hex>[:<mining public key in hex>]`.
   Make one on the device that holds the words:
   `rupx-cli wallet savingskeys [n]`. By default `n` is the number of keys used plus 40, and at
   least the next index. The maximum is 1024.
@@ -74,7 +79,8 @@ Screenshots of every page, made without a window:
 ## Tests
 
 - `tests/integration/test_watch.sh` (ctest `test_watch`) checks pairing, the same savings to the
-  paisa as the phone, a payment seen, signing refused and the key limit.
+  paisa as the phone, a payment seen, signing refused, the key limit, and a block mined with the
+  desktop's key paying the phone.
 - `tests/unit/test_walletdb.c` (`test_watch_holds_no_secret`) checks the watch file.
 - `gradle :desktop:test` checks the trust states and the spend request format.
 

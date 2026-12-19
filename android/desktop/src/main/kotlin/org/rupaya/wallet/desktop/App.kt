@@ -466,7 +466,9 @@ private fun NodePage(m: DesktopModel) {
             Stat("Peers", (i?.peers ?: 0).toString())
             Stat("Network", m.network.dirName)
         }
-        Spacer(Modifier.height(32.dp))
+        Spacer(Modifier.height(24.dp))
+        MineCard(m)
+        Spacer(Modifier.height(28.dp))
         Text("BLOCKS CHECKED, THIS SESSION", style = Type.label, color = p.mute)
         Spacer(Modifier.height(10.dp))
         Spark(m.heights, Modifier.fillMaxWidth().height(120.dp))
@@ -477,6 +479,50 @@ private fun NodePage(m: DesktopModel) {
             style = Type.body, color = p.mute, modifier = Modifier.widthIn(max = 760.dp),
         )
     }
+}
+
+/** Mining on this computer pays the phone's mining key: it finds blocks, only the phone can spend them. */
+@Composable
+private fun MineCard(m: DesktopModel) {
+    val p = LocalPalette.current
+    val mi = m.mining
+    val on = mi?.on == true
+    Box(Modifier.widthIn(max = 808.dp)) { Card {
+        Text("MINE FOR YOUR PHONE", style = Type.label, color = p.metal)
+        Spacer(Modifier.height(8.dp))
+        when {
+            m.network == org.rupaya.wallet.Network.MAINNET ->
+                Text("Mining opens with the main network on launch day.", style = Type.body, color = p.mute)
+            m.canMine == false -> Text(
+                "This pairing code has no mining key. Make a new one on the device with your 24 words " +
+                    "(rupx\u2011cli wallet savingskeys) and pair again.", style = Type.body, color = p.mute,
+            )
+            else -> {
+                Text(
+                    "Blocks this computer finds pay your phone's mining key. This computer cannot spend them; " +
+                        "your phone sees them once a block holds them.",
+                    style = Type.body, color = p.mute,
+                )
+                Spacer(Modifier.height(14.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(18.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (on) Secondary("Stop mining", enabled = !m.busy) { m.mine(false) }
+                    else Primary("Start mining", enabled = !m.busy && m.canMine == true) { m.mine(true) }
+                    Text(
+                        when {
+                            mi == null || !on -> "Off · would use ${m.threads} of ${Runtime.getRuntime().availableProcessors()} processor threads"
+                            mi.problem == 1 -> "Waiting for the node"
+                            mi.problem == 2 -> "Waiting for a block to build on"
+                            mi.problem == 3 -> "Not enough memory to mine"
+                            else -> "${mi.threads} threads · ${fmtInt(mi.hashes.coerceAtMost(Int.MAX_VALUE.toLong()).toInt())} hashes · " +
+                                "${mi.blocks} ${if (mi.blocks == 1L) "block" else "blocks"} found"
+                        },
+                        style = Type.small, color = if (on) p.ink else p.mute,
+                    )
+                }
+                ErrorLine(m.error)
+            }
+        }
+    } }
 }
 
 // ---------------------------------------------------------------- parts

@@ -50,6 +50,13 @@ class Vault(private val bridge: Bridge, home: File, val network: Network) {
         )
     }.asReversed()
 
+    /** The phone's mining public key from the pairing code, or null when the code carried none (an older rupx-cli). */
+    fun miningKey(pass: String): String? = try {
+        one(listOf("wallet", "mineaddress"), pass).getString("mining_key")
+    } catch (e: WalletError) {
+        if (e.code == "WATCH_ONLY") null else throw e
+    }
+
     fun qr(text: String): QrMatrix? = bridge.qr(text)
 
     fun stopNode() { bridge.call(base + "stop") }

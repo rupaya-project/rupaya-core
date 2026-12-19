@@ -11,7 +11,7 @@ import java.io.File
 
 /**
  * Screenshots of the real app, with the real node and wallet, rendered offscreen (no window, no clicks).
- * gradle :desktop:shots --args="--datadir=D --connect=H:P --pairing=FILE --payto=ADDR --out=DIR [--look=indigo]"
+ * gradle :desktop:shots --args="--datadir=D --connect=H:P --pairing=FILE --payto=ADDR --out=DIR [--look=indigo] [--mine=1]"
  * Pairs if the data dir is new, then renders every page at three window sizes.
  */
 fun main(args: Array<String>) {
@@ -65,5 +65,13 @@ private suspend fun shots(args: Array<String>) {
     shot("5-request-small", 1024, 680)
     run { m.go(Page.Node) }
     shot("6-node")
+    if (opt["mine"] == "1") { // mines for the phone until this computer finds a block
+        until("the mining key") { m.canMine != null }
+        run { m.mine(true) }
+        until("a mined block") { (m.mining?.blocks ?: 0) > 0 }
+        shot("7-mining")
+        run { m.mine(false) }
+        until("mining to stop") { m.mining?.on == false }
+    }
     m.close()
 }

@@ -222,6 +222,7 @@ int rupx_wallet_save(const rupx_wallet *w, const char *path, const char *passphr
         rupx_write_varint(&pw, w->n_pq);
         for (i = 0; i < w->n_pq; i++) rupx_write_raw(&pw, w->pq_pk[i], 32);
     }
+    if (w->watch_only) rupx_write_raw(&pw, w->keys.mining_x, 32); /* the phone's mining public key (zero: none) */
     if (pw.err) goto done;
 
     rupx_writer_init(&hw, hdr, sizeof hdr);
@@ -364,6 +365,7 @@ static int load(rupx_wallet *w, const char *path, const char *passphrase, int al
         }
         if (!r.err && (w->pq_used > w->pq_next || w->pq_next > w->n_pq)) { err = RUPX_ERR_IO; goto done; } /* corrupt */
     }
+    if (watch && !r.err && rupx_reader_remaining(&r)) rupx_read_raw(&r, w->keys.mining_x, 32);
     err = r.err ? RUPX_ERR_IO : RUPX_OK;
 done:
     if (f) fclose(f);
