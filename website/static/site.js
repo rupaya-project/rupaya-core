@@ -32,6 +32,15 @@
     });
   }
 
+  // Phone menu: the button shows and hides the links; Escape or following a link closes it.
+  var top = document.querySelector(".top"), menu = document.querySelector(".menu");
+  if (top && menu) {
+    var setOpen = function (on) { top.classList.toggle("open", on); menu.setAttribute("aria-expanded", on ? "true" : "false"); };
+    menu.addEventListener("click", function () { setOpen(!top.classList.contains("open")); });
+    document.addEventListener("keydown", function (ev) { if (ev.key === "Escape" && top.classList.contains("open")) { setOpen(false); menu.focus(); } });
+    top.querySelectorAll("nav.main a").forEach(function (a) { a.addEventListener("click", function () { setOpen(false); }); });
+  }
+
   // Ledger rows settle in one by one when they scroll into view.
   // Only lists below the fold wait; nothing already on screen is ever hidden.
   var ledgers = document.querySelectorAll(".ledger");
