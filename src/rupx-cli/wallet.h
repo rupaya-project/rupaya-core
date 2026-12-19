@@ -63,6 +63,9 @@ typedef struct {
     uint32_t pq_used;      /* highest paid savings index + 1 (0: none); pq_used <= pq_next <= n_pq */
     uint8_t (*pq_pk)[32];  /* derived savings public keys 0 .. n_pq-1 (keygen is slow, so cached) */
     uint32_t n_pq;
+    /* Desktop wallet: no seed and no secret key, only public savings keys 0 .. n_pq-1 imported from
+     * the phone. It sees savings coins and hands out savings addresses; it can never sign. */
+    uint8_t watch_only;
 } rupx_wallet;
 
 #define RUPX_WALLET_KDF_ITERS 210000u
@@ -71,8 +74,11 @@ typedef struct {
 int rupx_wallet_init(rupx_wallet *w, rupx_net net, const uint8_t entropy[32], uint32_t birth_height);
 void rupx_wallet_free(rupx_wallet *w);
 int rupx_wallet_save(const rupx_wallet *w, const char *path, const char *passphrase);
-/* RUPX_ERR_BAD_PASSPHRASE if the passphrase is wrong or the file was tampered with. */
+/* RUPX_ERR_BAD_PASSPHRASE if the passphrase is wrong or the file was tampered with;
+ * RUPX_ERR_BAD_CONFIG for a watch-only file (it cannot sign, so signing code never sees one). */
 int rupx_wallet_load(rupx_wallet *w, const char *path, const char *passphrase);
+/* Loads a normal or a watch-only wallet (w->watch_only says which; a watch-only wallet's keys are all zero). */
+int rupx_wallet_load_watch(rupx_wallet *w, const char *path, const char *passphrase);
 
 rupx_wcoin *rupx_wallet_add_coin(rupx_wallet *w);
 rupx_whist *rupx_wallet_add_hist(rupx_wallet *w);
@@ -82,7 +88,7 @@ rupx_wcoin *rupx_wallet_find_coin(rupx_wallet *w, const uint8_t txid[32], uint32
 rupx_warr *rupx_wallet_add_arr(rupx_wallet *w, const uint8_t *script, size_t len);
 rupx_warr *rupx_wallet_find_arr(rupx_wallet *w, const uint8_t id[32]);
 
-/* Derive and cache savings keys until n_pq >= n. */
+/* Derive and cache savings keys until n_pq >= n. A watch-only wallet cannot: RUPX_ERR_RANGE if n > n_pq. */
 int rupx_wallet_pq_extend(rupx_wallet *w, uint32_t n);
 /* §9.5 look-ahead, and the gap limit: never hand out a savings key >= pq_used + RUPX_PQ_GAP. */
 #define RUPX_PQ_GAP 20u

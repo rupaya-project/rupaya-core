@@ -91,10 +91,45 @@ RUPX_TEST(test_walletdb_savings_roundtrip) {
     rupx_wallet_free(&r);
 }
 
+/* Desktop wallet: a watch-only wallet made from a real one keeps only public savings keys. The loader
+ * refuses a watch file whose seed field is not all zero, so loading it back proves none was saved;
+ * the normal loader (every signing command) refuses it outright. */
+RUPX_TEST(test_watch_holds_no_secret) {
+    rupx_wallet w, r;
+    uint8_t ent[32], zero[sizeof r.keys];
+    uint32_t i;
+    memset(ent, 0x3c, 32);
+    memset(zero, 0, sizeof zero);
+    RUPX_CHECK_EQ_INT(rupx_wallet_init(&w, RUPX_NET_REGTEST, ent, 0), RUPX_OK);
+    RUPX_CHECK_EQ_INT(rupx_wallet_pq_extend(&w, 3), RUPX_OK);
+    w.pq_next = 1;
+    w.watch_only = 1; /* keys still set in memory: the save must not write them */
+    RUPX_CHECK_EQ_INT(rupx_wallet_save(&w, path, "pw"), RUPX_OK);
+    RUPX_CHECK_EQ_INT(rupx_wallet_load(&r, path, "pw"), RUPX_ERR_BAD_CONFIG);
+    RUPX_CHECK_EQ_INT(rupx_wallet_load_watch(&r, path, "pw"), RUPX_OK);
+    RUPX_CHECK_EQ_INT(r.watch_only, 1);
+    RUPX_CHECK(memcmp(&r.keys, zero, sizeof zero) == 0);
+    RUPX_CHECK_EQ_INT(r.n_pq, 3);
+    RUPX_CHECK(rupx_wallet_pq_find(&r, w.pq_pk[2], &i) && i == 2);
+    /* It cannot derive more keys: it has no seed. */
+    RUPX_CHECK(rupx_wallet_pq_extend(&r, 4) != RUPX_OK);
+    RUPX_CHECK_EQ_INT(r.n_pq, 3);
+    rupx_wallet_free(&r);
+    /* A normal wallet still loads with the normal loader and the watch loader alike. */
+    w.watch_only = 0;
+    RUPX_CHECK_EQ_INT(rupx_wallet_save(&w, path, "pw"), RUPX_OK);
+    RUPX_CHECK_EQ_INT(rupx_wallet_load_watch(&r, path, "pw"), RUPX_OK);
+    RUPX_CHECK_EQ_INT(r.watch_only, 0);
+    RUPX_CHECK(memcmp(r.keys.entropy, ent, 32) == 0);
+    rupx_wallet_free(&r);
+    rupx_wallet_free(&w);
+}
+
 int main(void) {
     snprintf(path, sizeof path, "%s/rupx_wallet_%d.dat", getenv("TMPDIR") ? getenv("TMPDIR") : ".", (int)getpid());
     RUPX_RUN(test_round_trip_and_tamper);
     RUPX_RUN(test_walletdb_savings_roundtrip);
+    RUPX_RUN(test_watch_holds_no_secret);
     unlink(path);
     return RUPX_TEST_RESULT();
 }

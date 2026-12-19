@@ -1,0 +1,69 @@
+package org.rupaya.wallet.desktop
+
+import androidx.compose.ui.ImageComposeScene
+import androidx.compose.ui.unit.Density
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.runBlocking
+import org.jetbrains.skia.EncodedImageFormat
+import org.rupaya.wallet.NativeBridge
+import org.rupaya.wallet.Network
+import java.io.File
+
+/**
+ * Screenshots of the real app, with the real node and wallet, rendered offscreen (no window, no clicks).
+ * gradle :desktop:shots --args="--datadir=D --connect=H:P --pairing=FILE --payto=ADDR --out=DIR [--look=indigo]"
+ * Pairs if the data dir is new, then renders every page at three window sizes.
+ */
+fun main(args: Array<String>) {
+    runBlocking { shots(args) }
+    kotlin.system.exitProcess(0)
+}
+
+private suspend fun shots(args: Array<String>) {
+    val opt = args.mapNotNull { a -> a.removePrefix("--").split("=", limit = 2).takeIf { it.size == 2 }?.let { it[0] to it[1] } }.toMap()
+    val out = File(opt.getValue("out")).apply { mkdirs() }
+    val vault = Vault(NativeBridge, File(opt.getValue("datadir")), Network.REGTEST)
+    val m = DesktopModel(vault, opt.getValue("connect"))
+    m.theme = opt["look"] ?: "indigo"
+    val pass = "desktop-demo-pass"
+    m.start()
+    suspend fun until(what: String, ok: () -> Boolean) {
+        repeat(300) { if (ok()) return; delay(200) }
+        error("timed out waiting for $what (page ${m.page}, trust ${m.trust}, error ${m.error})")
+    }
+    suspend fun shot(name: String, w: Int = 1180, h: Int = 780) {
+        delay(600) // one refresh after the page change
+        val bytes = run {
+            val scene = ImageComposeScene(w * 2, h * 2, Density(2f)) { App(m) }
+            var t = 0L
+            repeat(40) { scene.render(t); t += 50_000_000L } // 2 s of frames: the dial's turn has finished
+            scene.render(t).encodeToData(EncodedImageFormat.PNG)!!.bytes.also { scene.close() }
+        }
+        File(out, "$name.png").writeBytes(bytes)
+        println("shot $name ${w}x$h")
+    }
+    until("the node") { m.info != null }
+    if (m.page == Page.Pair) {
+        shot("1-pair")
+        run { m.pair(File(opt.getValue("pairing")).readText().trim(), pass) }
+    } else {
+        shot("1-unlock")
+        run { m.unlock(pass) }
+    }
+    until("the vault") { m.page == Page.Vault && m.savings != null && m.trust == Trust.VERIFIED }
+    shot("2-vault")
+    shot("2-vault-small", 1024, 680)
+    shot("2-vault-large", 1600, 1000)
+    run { m.go(Page.Receive) }
+    until("an address") { m.receive != null }
+    shot("3-receive")
+    run { m.go(Page.Spend) }
+    shot("4-spend")
+    run { m.request(opt.getValue("payto"), "2.5") }
+    until("the request") { m.page is Page.Request }
+    shot("5-request")
+    shot("5-request-small", 1024, 680)
+    run { m.go(Page.Node) }
+    shot("6-node")
+    m.close()
+}

@@ -28,6 +28,9 @@ static void aead_init(chacha20poly1305_ctx *aead, const uint8_t key[32], const u
     memzero(k32, sizeof k32);
 }
 static const char MAGIC[8] = {'R', 'P', 'X', 'W', 'L', 'T', '0', '1'};
+/* A different magic, so an older rupx-cli refuses a watch-only file instead of reading its empty
+ * seed field as a real (all-zero, publicly known) wallet. */
+static const char MAGIC_WATCH[8] = {'R', 'P', 'X', 'W', 'A', 'T', '0', '1'};
 
 int rupx_wallet_init(rupx_wallet *w, rupx_net net, const uint8_t entropy[32], uint32_t birth_height) {
     memset(w, 0, sizeof *w);
@@ -119,6 +122,7 @@ rupx_warr *rupx_wallet_add_arr(rupx_wallet *w, const uint8_t *script, size_t len
 
 int rupx_wallet_pq_extend(rupx_wallet *w, uint32_t n) {
     uint8_t sk[64];
+    if (w->watch_only) return n > w->n_pq ? RUPX_ERR_RANGE : RUPX_OK; /* no seed to derive from */
     if (n > w->n_pq) {
         uint8_t(*p)[32] = realloc(w->pq_pk, (size_t)n * 32);
         if (!p) return RUPX_ERR_IO;
@@ -173,7 +177,10 @@ int rupx_wallet_save(const rupx_wallet *w, const char *path, const char *passphr
     if (!pt || !ct) goto done;
 
     rupx_writer_init(&pw, pt, cap);
-    rupx_write_raw(&pw, w->keys.entropy, 32);
+    {
+        static const uint8_t none[32];
+        rupx_write_raw(&pw, w->watch_only ? none : w->keys.entropy, 32); /* watch-only: no seed, ever */
+    }
     rupx_write_u32(&pw, w->birth_height);
     rupx_write_u32(&pw, w->scan_height);
     rupx_write_raw(&pw, w->scan_hash, 32);
@@ -218,7 +225,7 @@ int rupx_wallet_save(const rupx_wallet *w, const char *path, const char *passphr
     if (pw.err) goto done;
 
     rupx_writer_init(&hw, hdr, sizeof hdr);
-    rupx_write_raw(&hw, (const uint8_t *)MAGIC, 8);
+    rupx_write_raw(&hw, (const uint8_t *)(w->watch_only ? MAGIC_WATCH : MAGIC), 8);
     rupx_write_u8(&hw, (uint8_t)w->net);
     if (random_bytes(hdr + 9, 16)) goto done;
     hw.len += 16;
@@ -252,7 +259,7 @@ done:
     return err;
 }
 
-int rupx_wallet_load(rupx_wallet *w, const char *path, const char *passphrase) {
+static int load(rupx_wallet *w, const char *path, const char *passphrase, int allow_watch) {
     FILE *f = fopen(path, "rb");
     uint8_t hdr[HDR_LEN], key[64], tag[16], want[16], *ct = NULL, *pt = NULL;
     uint32_t iters, ct_len;
@@ -260,9 +267,13 @@ int rupx_wallet_load(rupx_wallet *w, const char *path, const char *passphrase) {
     chacha20poly1305_ctx aead;
     uint64_t n, i;
     uint8_t diff = 0, net, entropy[32];
-    int err = RUPX_ERR_IO;
+    int err = RUPX_ERR_IO, watch = 0;
     if (!f) return RUPX_ERR_IO;
-    if (fread(hdr, 1, HDR_LEN, f) != HDR_LEN || memcmp(hdr, MAGIC, 8) != 0) goto done;
+    if (fread(hdr, 1, HDR_LEN, f) != HDR_LEN || (memcmp(hdr, MAGIC, 8) != 0 && memcmp(hdr, MAGIC_WATCH, 8) != 0)) goto done;
+    if (memcmp(hdr, MAGIC_WATCH, 8) == 0) {
+        if (!allow_watch) { err = RUPX_ERR_BAD_CONFIG; goto done; }
+        watch = 1;
+    }
     rupx_reader_init(&r, hdr + 8, HDR_LEN - 8);
     rupx_read_u8(&r, &net);
     r.pos += 16;
@@ -285,7 +296,15 @@ int rupx_wallet_load(rupx_wallet *w, const char *path, const char *passphrase) {
 
     rupx_reader_init(&r, pt, ct_len);
     rupx_read_raw(&r, entropy, 32);
+    if (watch) {
+        static const uint8_t none[32];
+        if (memcmp(entropy, none, 32) != 0) { err = RUPX_ERR_IO; goto done; } /* a watch file never holds a seed */
+    }
     if ((err = rupx_wallet_init(w, (rupx_net)net, entropy, 0))) goto done;
+    if (watch) {
+        rupx_keys_wipe(&w->keys);
+        w->watch_only = 1;
+    }
     rupx_read_u32(&r, &w->birth_height);
     rupx_read_u32(&r, &w->scan_height);
     rupx_read_raw(&r, w->scan_hash, 32);
@@ -355,6 +374,10 @@ done:
     free(ct);
     return err;
 }
+
+int rupx_wallet_load(rupx_wallet *w, const char *path, const char *passphrase) { return load(w, path, passphrase, 0); }
+
+int rupx_wallet_load_watch(rupx_wallet *w, const char *path, const char *passphrase) { return load(w, path, passphrase, 1); }
 
 const char *rupx_pay_state_name(uint8_t state) {
     static const char *const names[] = {"SIGNED_OFFLINE", "SEEN_BY_NETWORK", "CONFIRMED", "FAILED"};

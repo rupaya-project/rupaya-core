@@ -1,0 +1,589 @@
+package org.rupaya.wallet.desktop
+
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import org.rupaya.wallet.Amount
+import org.rupaya.wallet.Payment
+import org.rupaya.wallet.QrMatrix
+import org.rupaya.wallet.ui.khatam
+import org.rupaya.wallet.ui.rupayaLogo
+import kotlin.math.cos
+import kotlin.math.sin
+
+/** Below this window width the layout tightens: a narrower rail, a smaller figure and dial. */
+val LocalCompact = androidx.compose.runtime.staticCompositionLocalOf { false }
+
+@Composable
+fun App(m: DesktopModel) {
+    DesktopTheme(m.theme) {
+        val p = LocalPalette.current
+        androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
+          val compact = maxWidth < 1100.dp
+          androidx.compose.runtime.CompositionLocalProvider(LocalCompact provides compact) {
+          Row(Modifier.fillMaxSize().background(p.bg)) {
+            if (m.page !is Page.Pair && m.page !is Page.Unlock) Rail(m)
+            Box(Modifier.fillMaxSize().padding(horizontal = if (compact) 36.dp else 56.dp, vertical = if (compact) 32.dp else 44.dp)) {
+                when (val pg = m.page) {
+                    Page.Pair -> PairPage(m)
+                    Page.Unlock -> UnlockPage(m)
+                    Page.Vault -> VaultPage(m)
+                    Page.Receive -> ReceivePage(m)
+                    Page.Spend -> SpendPage(m)
+                    is Page.Request -> RequestPage(m, pg)
+                    Page.Node -> NodePage(m)
+                }
+            }
+          }
+          }
+        }
+    }
+}
+
+// ---------------------------------------------------------------- frame
+
+@Composable
+private fun Rail(m: DesktopModel) {
+    val p = LocalPalette.current
+    Column(Modifier.width(if (LocalCompact.current) 212.dp else 248.dp).fillMaxHeight().background(p.panel).padding(if (LocalCompact.current) 22.dp else 28.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Canvas(Modifier.size(30.dp)) { rupayaLogo(center, size.minDimension, p.logo) }
+            Spacer(Modifier.width(12.dp))
+            Text("RUPAYA", style = Type.wordmark, color = p.ink)
+        }
+        Text("STRONG BOX", style = Type.label, color = p.metal, modifier = Modifier.padding(start = 42.dp, top = 2.dp))
+        Spacer(Modifier.height(40.dp))
+        NavItem("Savings", m.page == Page.Vault) { m.go(Page.Vault) }
+        NavItem("Receive", m.page == Page.Receive) { m.go(Page.Receive) }
+        NavItem("Spend", m.page == Page.Spend || m.page is Page.Request) { m.go(Page.Spend) }
+        NavItem("This computer", m.page == Page.Node) { m.go(Page.Node) }
+        Spacer(Modifier.weight(1f))
+        TrustBadge(m)
+        Spacer(Modifier.height(20.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            LOOKS.forEach { (name, pal) ->
+                Box(Modifier.size(18.dp).clip(RoundedCornerShape(9.dp)).background(pal.bg)
+                    .border(2.dp, if (m.theme == name) p.accent else p.rule, RoundedCornerShape(9.dp))
+                    .clickable { m.theme = name })
+            }
+            Spacer(Modifier.weight(1f))
+            Text("Lock", style = Type.small, color = p.mute, modifier = Modifier.clickable { m.lock() })
+        }
+    }
+}
+
+@Composable
+private fun NavItem(text: String, on: Boolean, click: () -> Unit) {
+    val p = LocalPalette.current
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(if (on) p.bg else Color.Transparent)
+            .clickable(onClick = click).padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(width = 3.dp, height = 18.dp).background(if (on) p.accent else Color.Transparent))
+        Spacer(Modifier.width(12.dp))
+        Text(text, style = Type.body, color = if (on) p.ink else p.mute)
+    }
+}
+
+private fun trustWords(t: Trust, m: DesktopModel) = when (t) {
+    Trust.STARTING -> "Starting the node"
+    Trust.CONNECTING -> "Looking for peers"
+    Trust.CATCHING_UP -> "Checking blocks ${fmtInt(m.info?.height ?: 0)} of ${fmtInt(m.info?.headers ?: 0)}"
+    Trust.VERIFIED -> "Verified by this computer"
+}
+
+@Composable
+private fun TrustBadge(m: DesktopModel) {
+    val p = LocalPalette.current
+    val t = m.trust
+    Column {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(9.dp).clip(RoundedCornerShape(5.dp)).background(if (t == Trust.VERIFIED) p.good else p.metal))
+            Spacer(Modifier.width(10.dp))
+            Text(if (t == Trust.VERIFIED) "Verified here" else trustWords(t, m), style = Type.small, color = p.ink, maxLines = 2)
+        }
+        Text(
+            "Full node · #${fmtInt(m.info?.height ?: 0)}",
+            style = Type.small, color = p.mute, maxLines = 1, modifier = Modifier.padding(start = 19.dp, top = 2.dp),
+        )
+    }
+}
+
+// ---------------------------------------------------------------- the dial (signature art)
+
+/**
+ * The strong box's dial: 72 ticks of vault metal, an arc that fills as this computer checks blocks
+ * against their headers, and the brand star at the centre. When everything is checked, the dial turns
+ * a quarter, once, like a lock closing.
+ */
+@Composable
+fun Dial(m: DesktopModel, size: Dp) {
+    val p = LocalPalette.current
+    val info = m.info
+    val done = if (info == null || info.headers == 0) 0f else (info.height.toFloat() / info.headers).coerceIn(0f, 1f)
+    val turn = remember { Animatable(0f) }
+    val verified = m.trust == Trust.VERIFIED
+    LaunchedEffect(verified) { if (verified) turn.animateTo(90f, tween(1400, easing = FastOutSlowInEasing)) else turn.snapTo(0f) }
+    Canvas(Modifier.size(size)) {
+        val c = center
+        val r = this.size.minDimension / 2
+        drawCircle(p.panel, r * 0.98f, c)
+        rotate(turn.value, c) {
+            for (i in 0 until 72) {
+                val a = Math.toRadians(i * 5.0 - 90)
+                val long = i % 6 == 0
+                val r0 = r * (if (long) 0.80f else 0.85f)
+                drawLine(
+                    if (long) p.metal else p.metal.copy(alpha = 0.5f),
+                    Offset(c.x + r0 * cos(a).toFloat(), c.y + r0 * sin(a).toFloat()),
+                    Offset(c.x + r * 0.92f * cos(a).toFloat(), c.y + r * 0.92f * sin(a).toFloat()),
+                    strokeWidth = if (long) 3f else 1.5f, cap = StrokeCap.Round,
+                )
+            }
+            khatam(c, r * 0.56f, p.metal.copy(alpha = 0.45f), 2f)
+        }
+        val ring = r * 0.70f
+        drawCircle(p.rule, ring, c, style = Stroke(10f))
+        drawArc(
+            if (verified) p.good else p.accent, -90f, 360f * done, false,
+            topLeft = Offset(c.x - ring, c.y - ring), size = Size(ring * 2, ring * 2), style = Stroke(10f, cap = StrokeCap.Round),
+        )
+        drawCircle(p.bg, r * 0.30f, c)
+        drawCircle(p.metal.copy(alpha = 0.35f), r * 0.30f, c, style = Stroke(1.5f))
+        rupayaLogo(Offset(c.x + r * 0.01f, c.y + r * 0.01f), r * 0.36f, p.logo)
+    }
+}
+
+// ---------------------------------------------------------------- pages
+
+@Composable
+private fun PairPage(m: DesktopModel) {
+    val p = LocalPalette.current
+    var code by remember { mutableStateOf("") }
+    var pass by remember { mutableStateOf("") }
+    Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+            Dial(m, if (LocalCompact.current) 280.dp else 360.dp)
+            Spacer(Modifier.height(20.dp))
+            Text(trustWords(m.trust, m), style = Type.small, color = p.mute)
+        }
+        Spacer(Modifier.width(if (LocalCompact.current) 36.dp else 56.dp))
+        Column(Modifier.weight(1.1f).widthIn(max = 560.dp)) {
+            Text("STRONG BOX", style = Type.label, color = p.metal)
+            Spacer(Modifier.height(10.dp))
+            Text("Keep your savings where you can see them, and the keys where no one can reach them.", style = display(), color = p.ink)
+            Spacer(Modifier.height(18.dp))
+            Text(
+                "This computer checks every block itself and watches your savings. It never holds your 24 words, " +
+                    "so it can never spend. Your phone does that.",
+                style = Type.body, color = p.mute,
+            )
+            Spacer(Modifier.height(28.dp))
+            Step(1, "On the device that holds your 24 words, make a pairing code: rupx-cli wallet savingskeys. (The phone app gets a button for this next.)")
+            Step(2, "Paste it here. It holds only public keys: whoever reads it can see your savings, never spend them.")
+            Spacer(Modifier.height(16.dp))
+            Field(code, { code = it }, "Pairing code (rupxwatch1:…)", mono = true, lines = 3)
+            Spacer(Modifier.height(12.dp))
+            Field(pass, { pass = it }, "A passphrase for this computer (8+ characters)", secret = true)
+            Spacer(Modifier.height(20.dp))
+            Primary("Pair", enabled = !m.busy && code.isNotBlank()) { m.pair(code, pass) }
+            ErrorLine(m.error)
+        }
+    }
+}
+
+@Composable
+private fun UnlockPage(m: DesktopModel) {
+    val p = LocalPalette.current
+    var pass by remember { mutableStateOf("") }
+    Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+        Dial(m, 280.dp)
+        Spacer(Modifier.height(28.dp))
+        Text("Open the strong box", style = display(), color = p.ink)
+        Spacer(Modifier.height(18.dp))
+        Box(Modifier.width(420.dp)) { Field(pass, { pass = it }, "Passphrase", secret = true, onEnter = { m.unlock(pass) }) }
+        Spacer(Modifier.height(16.dp))
+        Primary("Open", enabled = !m.busy && pass.isNotEmpty()) { m.unlock(pass) }
+        ErrorLine(m.error)
+        Spacer(Modifier.height(24.dp))
+        Text(trustWords(m.trust, m), style = Type.small, color = p.mute)
+    }
+}
+
+@Composable
+private fun VaultPage(m: DesktopModel) {
+    val p = LocalPalette.current
+    val s = m.savings
+    Row(Modifier.fillMaxSize()) {
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+            Text("SAVINGS · POST-QUANTUM", style = Type.label, color = p.metal)
+            Spacer(Modifier.height(8.dp))
+            Row(verticalAlignment = Alignment.Bottom) {
+                Text(
+                    if (s == null) "—" else Amount.format(s.total), maxLines = 1, softWrap = false, color = p.ink,
+                    style = if (LocalCompact.current) Type.hero.copy(fontSize = 60.sp, lineHeight = 64.sp) else Type.hero,
+                )
+                Spacer(Modifier.width(14.dp))
+                Text("RUPX", style = Type.title, color = p.mute, maxLines = 1, modifier = Modifier.padding(bottom = if (LocalCompact.current) 8.dp else 14.dp))
+            }
+            Text(
+                when (m.trust) {
+                    Trust.VERIFIED -> "Every block from 0 to ${fmtInt(m.info!!.height)} checked by this computer. No server was asked."
+                    else -> "${trustWords(m.trust, m)}. The figure may change until this computer has checked every block."
+                },
+                style = Type.body, color = if (m.trust == Trust.VERIFIED) p.good else p.mute,
+            )
+            if (s != null && s.pending > 0) Text("${Amount.format(s.pending)} RUPX is on its way out.", style = Type.small, color = p.mute)
+            Spacer(Modifier.height(30.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                Primary("Receive into savings") { m.go(Page.Receive) }
+                Secondary("Spend from savings") { m.go(Page.Spend) }
+            }
+            Spacer(Modifier.height(40.dp))
+            Text("PAYMENTS", style = Type.label, color = p.mute)
+            Spacer(Modifier.height(8.dp))
+            if (m.history.isEmpty()) Text("Nothing yet. Payments into your savings appear here as soon as a block holds them.", style = Type.body, color = p.mute)
+            m.history.take(12).forEach { PaymentRow(it) }
+        }
+        val compact = LocalCompact.current
+        Spacer(Modifier.width(if (compact) 28.dp else 48.dp))
+        Column(Modifier.width(if (compact) 250.dp else 320.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Dial(m, if (compact) 220.dp else 300.dp)
+            Spacer(Modifier.height(28.dp))
+            Card {
+                Text("Only your phone can spend", style = Type.title, color = p.ink)
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "This computer holds public keys, not your 24 words. If it is stolen or infected, your savings stay where they are.",
+                    style = Type.small, color = p.mute,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun PaymentRow(pay: Payment) {
+    val p = LocalPalette.current
+    Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Canvas(Modifier.size(28.dp)) {
+            drawCircle(if (pay.incoming) p.good.copy(alpha = 0.18f) else p.accent.copy(alpha = 0.18f))
+            val y = if (pay.incoming) 1f else -1f
+            val path = Path().apply {
+                moveTo(center.x, center.y - 7f * y); lineTo(center.x, center.y + 7f * y)
+                moveTo(center.x - 6f, center.y + 1f * y); lineTo(center.x, center.y + 7f * y); lineTo(center.x + 6f, center.y + 1f * y)
+            }
+            drawPath(path, if (pay.incoming) p.good else p.accent, style = Stroke(2.5f, cap = StrokeCap.Round))
+        }
+        Spacer(Modifier.width(16.dp))
+        Column(Modifier.weight(1f)) {
+            Text(if (pay.incoming) "Into savings" else "Out of savings", style = Type.body, color = p.ink)
+            Text(
+                when (pay.state) {
+                    "CONFIRMED" -> "In block ${fmtInt(pay.height ?: 0)} · " + if (pay.confirmations == 1) "1 confirmation" else "${fmtInt(pay.confirmations)} confirmations"
+                    "FAILED" -> "Failed: the coins came back"
+                    else -> "Waiting for a block"
+                },
+                style = Type.small, color = p.mute,
+            )
+        }
+        Text((if (pay.incoming) "+" else "−") + Amount.format(pay.amount) + " RUPX", style = Type.monoBig, color = if (pay.incoming) p.good else p.ink)
+    }
+    Box(Modifier.fillMaxWidth().height(1.dp).background(p.rule))
+}
+
+@Composable
+private fun ReceivePage(m: DesktopModel) {
+    val p = LocalPalette.current
+    val addr = m.receive
+    val clip = LocalClipboardManager.current
+    Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text("RECEIVE INTO SAVINGS", style = Type.label, color = p.metal)
+            Spacer(Modifier.height(10.dp))
+            Text("Give this address to whoever is paying you.", style = display(), color = p.ink)
+            Spacer(Modifier.height(16.dp))
+            Text(
+                "It is one of the savings keys your phone shared. The money lands in post-quantum savings, and only your phone can move it.",
+                style = Type.body, color = p.mute,
+            )
+            Spacer(Modifier.height(24.dp))
+            if (addr != null) {
+                Card { SelectionContainer { Text(addr, style = Type.monoBig, color = p.ink) } }
+                Spacer(Modifier.height(16.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    Primary("Copy address") { clip.setText(AnnotatedString(addr)) }
+                    Secondary("New address", enabled = !m.busy) { m.newAddress() }
+                }
+            }
+            ErrorLine(m.error?.let { if (it == "RANGE") "Every savings key from your phone is in use. Pair again to get more." else it })
+        }
+        Spacer(Modifier.width(if (LocalCompact.current) 36.dp else 56.dp))
+        if (addr != null) Qr(m.qr(addr.uppercase()), if (LocalCompact.current) 280.dp else 360.dp)
+    }
+}
+
+@Composable
+private fun SpendPage(m: DesktopModel) {
+    val p = LocalPalette.current
+    var to by remember { mutableStateOf("") }
+    var amount by remember { mutableStateOf("") }
+    Column(Modifier.widthIn(max = 640.dp)) {
+        Text("SPEND FROM SAVINGS", style = Type.label, color = p.metal)
+        Spacer(Modifier.height(10.dp))
+        Text("Prepare the payment here. Approve it on your phone.", style = display(), color = p.ink)
+        Spacer(Modifier.height(16.dp))
+        Text(
+            "Available: ${m.savings?.let { Amount.format(it.spendable) } ?: "—"} RUPX. The phone adds the fee and shows you the total before it signs.",
+            style = Type.body, color = p.mute,
+        )
+        Spacer(Modifier.height(24.dp))
+        Field(to, { to = it }, "Pay to (address)", mono = true)
+        Spacer(Modifier.height(12.dp))
+        Field(amount, { amount = it }, "Amount in RUPX")
+        Spacer(Modifier.height(20.dp))
+        Primary("Show the request for my phone") { m.request(to, amount) }
+        ErrorLine(m.error?.let {
+            when (it) {
+                "BAD_ADDRESS" -> "That does not look like a Rupaya address for this network."
+                "AMOUNT_RANGE" -> "Type an amount, like 12.5."
+                "INSUFFICIENT_FUNDS" -> "That is more than your savings hold."
+                else -> it
+            }
+        })
+    }
+}
+
+@Composable
+private fun RequestPage(m: DesktopModel, r: Page.Request) {
+    val p = LocalPalette.current
+    val text = SpendRequest.encode(r.address, r.paisa)
+    Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+        Qr(m.qr(text), if (LocalCompact.current) 300.dp else 380.dp)
+        Spacer(Modifier.width(if (LocalCompact.current) 36.dp else 56.dp))
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+            Text("WAITING FOR YOUR PHONE", style = Type.label, color = p.metal)
+            Spacer(Modifier.height(10.dp))
+            Text("This computer cannot spend.\nApprove on your phone.", style = display(), color = p.ink)
+            Spacer(Modifier.height(24.dp))
+            Card {
+                Text("${Amount.format(r.paisa)} RUPX", style = Type.title, color = p.ink)
+                Spacer(Modifier.height(4.dp))
+                Text("to", style = Type.small, color = p.mute)
+                Text(r.address, style = Type.mono, color = p.ink)
+                Spacer(Modifier.height(4.dp))
+                Text("from savings · the phone adds the fee", style = Type.small, color = p.mute)
+            }
+            Spacer(Modifier.height(20.dp))
+            Step(1, "Scan this with your phone, or paste the text below into the device with your 24 words.")
+            Step(2, "Check the amount and the address on the phone's screen. Trust the phone, not this one.")
+            Step(3, "Approve. It appears here as soon as a block holds it.")
+            Spacer(Modifier.height(16.dp))
+            SelectionContainer { Text(text, style = Type.mono, color = p.mute) }
+            Spacer(Modifier.height(16.dp))
+            Secondary("Done") { m.go(Page.Vault) }
+        }
+    }
+}
+
+@Composable
+private fun NodePage(m: DesktopModel) {
+    val p = LocalPalette.current
+    val i = m.info
+    Column(Modifier.fillMaxSize()) {
+        Text("THIS COMPUTER", style = Type.label, color = p.metal)
+        Spacer(Modifier.height(10.dp))
+        Text("A full node. It trusts no one's word for a balance.", style = display(), color = p.ink)
+        Spacer(Modifier.height(28.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            Stat("Blocks checked", fmtInt(i?.height ?: 0))
+            Stat("Headers known", fmtInt(i?.headers ?: 0))
+            Stat("Peers", (i?.peers ?: 0).toString())
+            Stat("Network", m.network.dirName)
+        }
+        Spacer(Modifier.height(32.dp))
+        Text("BLOCKS CHECKED, THIS SESSION", style = Type.label, color = p.mute)
+        Spacer(Modifier.height(10.dp))
+        Spark(m.heights, Modifier.fillMaxWidth().height(160.dp))
+        Spacer(Modifier.height(24.dp))
+        Text(
+            "Every block's proof of work, every signature and every coin is checked here, from block 0, by the same code " +
+                "that runs on every Rupaya node. Nothing on this page comes from a server.",
+            style = Type.body, color = p.mute, modifier = Modifier.widthIn(max = 760.dp),
+        )
+    }
+}
+
+// ---------------------------------------------------------------- parts
+
+@Composable
+private fun Stat(label: String, value: String) {
+    val p = LocalPalette.current
+    Column(Modifier.width(190.dp).clip(RoundedCornerShape(12.dp)).background(p.panel).padding(20.dp)) {
+        Text(label.uppercase(), style = Type.label, color = p.mute)
+        Spacer(Modifier.height(6.dp))
+        Text(value, style = Type.title, color = p.ink)
+    }
+}
+
+@Composable
+private fun Spark(values: List<Int>, modifier: Modifier) {
+    val p = LocalPalette.current
+    if (values.size < 2) {
+        Box(modifier.clip(RoundedCornerShape(12.dp)).background(p.panel), contentAlignment = Alignment.Center) {
+            Text(
+                "Up to date at block ${fmtInt(values.lastOrNull() ?: 0)}. Each new block checked here adds a step to this line.",
+                style = Type.small, color = p.mute,
+            )
+        }
+        return
+    }
+    Canvas(modifier.clip(RoundedCornerShape(12.dp)).background(p.panel)) {
+        val lo = values.min().toFloat()
+        val hi = maxOf(values.max().toFloat(), lo + 1)
+        val pad = 18f
+        val path = Path()
+        values.forEachIndexed { k, v ->
+            val x = pad + (size.width - 2 * pad) * k / (values.size - 1)
+            val y = size.height - pad - (size.height - 2 * pad) * (v - lo) / (hi - lo)
+            if (k == 0) path.moveTo(x, y) else path.lineTo(x, y)
+        }
+        drawPath(path, p.accent, style = Stroke(3f, cap = StrokeCap.Round))
+    }
+}
+
+@Composable
+private fun Card(content: @Composable () -> Unit) {
+    val p = LocalPalette.current
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(p.panel).border(1.dp, p.rule, RoundedCornerShape(14.dp)).padding(22.dp)) {
+        content()
+    }
+}
+
+@Composable
+private fun Step(n: Int, text: String) {
+    val p = LocalPalette.current
+    Row(Modifier.padding(vertical = 6.dp), verticalAlignment = Alignment.Top) {
+        Box(Modifier.size(26.dp).clip(RoundedCornerShape(13.dp)).border(1.5.dp, p.metal, RoundedCornerShape(13.dp)), contentAlignment = Alignment.Center) {
+            Text("$n", style = Type.small, color = p.metal)
+        }
+        Spacer(Modifier.width(14.dp))
+        Text(text, style = Type.body, color = p.ink, modifier = Modifier.padding(top = 1.dp))
+    }
+}
+
+@Composable
+private fun Field(
+    value: String, change: (String) -> Unit, label: String,
+    secret: Boolean = false, mono: Boolean = false, lines: Int = 1, onEnter: (() -> Unit)? = null,
+) {
+    val p = LocalPalette.current
+    OutlinedTextField(
+        value, change, label = { Text(label, style = Type.small) },
+        textStyle = if (mono) Type.mono.copy(color = p.ink) else Type.body.copy(color = p.ink),
+        singleLine = lines == 1, minLines = lines, maxLines = if (lines == 1) 1 else 6,
+        visualTransformation = if (secret) PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None,
+        keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { onEnter?.invoke() }),
+        colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = p.accent, unfocusedBorderColor = p.rule, focusedLabelColor = p.accent, unfocusedLabelColor = p.mute, cursorColor = p.accent),
+        modifier = Modifier.fillMaxWidth(),
+    )
+}
+
+@Composable
+private fun Primary(text: String, enabled: Boolean = true, click: () -> Unit) {
+    val p = LocalPalette.current
+    Box(
+        Modifier.clip(RoundedCornerShape(10.dp)).background(if (enabled) p.accent else p.rule)
+            .clickable(enabled = enabled, onClick = click).padding(horizontal = 26.dp, vertical = 15.dp),
+    ) { Text(text, style = Type.button, color = if (enabled) p.onAccent else p.mute, maxLines = 1, softWrap = false) }
+}
+
+@Composable
+private fun Secondary(text: String, enabled: Boolean = true, click: () -> Unit) {
+    val p = LocalPalette.current
+    Box(
+        Modifier.clip(RoundedCornerShape(10.dp)).border(1.5.dp, p.accent, RoundedCornerShape(10.dp))
+            .clickable(enabled = enabled, onClick = click).padding(horizontal = 26.dp, vertical = 13.5.dp),
+    ) { Text(text, style = Type.button, color = p.accent, maxLines = 1, softWrap = false) }
+}
+
+@Composable
+private fun ErrorLine(text: String?) {
+    val p = LocalPalette.current
+    if (text != null) Text(
+        when (text) {
+            "BAD_PASSPHRASE" -> "That passphrase does not open this strong box."
+            "SHORT_PASSPHRASE" -> "Use at least 8 characters."
+            "BAD_CONFIG" -> "That is not a pairing code for this network."
+            "ALREADY_KNOWN" -> "This computer is already paired."
+            else -> text
+        },
+        style = Type.small, color = p.danger, modifier = Modifier.padding(top = 12.dp),
+    )
+}
+
+/** A QR code drawn module by module on a light tile, so phone cameras read it in any look. */
+@Composable
+private fun Qr(q: QrMatrix?, size: Dp) {
+    val p = LocalPalette.current
+    Box(Modifier.size(size).clip(RoundedCornerShape(18.dp)).background(Color(0xFFFFFDF8)).border(6.dp, p.metal.copy(alpha = 0.6f), RoundedCornerShape(18.dp)).padding(26.dp)) {
+        if (q == null) return@Box
+        Canvas(Modifier.fillMaxSize()) {
+            val cell = this.size.minDimension / q.width
+            for (y in 0 until q.width) for (x in 0 until q.width)
+                if (q.dark(x, y)) drawRect(Color(0xFF140F33), Offset(x * cell, y * cell), Size(cell + 0.5f, cell + 0.5f))
+        }
+    }
+}
+
+@Composable
+private fun display() = if (LocalCompact.current) Type.display.copy(fontSize = 32.sp, lineHeight = 38.sp) else Type.display
+
+fun fmtInt(n: Int): String = Amount.format(n.toLong() * Amount.PAISA_PER_RUPX)

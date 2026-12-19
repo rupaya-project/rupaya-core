@@ -116,7 +116,7 @@ int rupx_wallet_scan_block(rupx_wallet *w, const uint8_t *block, size_t len, uin
         for (j = 0; j < tx->n_out; j++) {
             const rupx_txout *o = &tx->out[j];
             uint32_t pqi;
-            if (o->type == RUPX_PAY_KEY && memcmp(o->payload, w->keys.arrange_x, 32) == 0) {
+            if (o->type == RUPX_PAY_KEY && !w->watch_only && memcmp(o->payload, w->keys.arrange_x, 32) == 0) {
                 add_coin(w, txid, (uint32_t)j, o, RUPX_COIN_KEY, NULL, height, tx->is_coinbase);
                 received += o->amount;
             } else if (o->type == RUPX_PAY_SCRIPT && rupx_wallet_find_arr(w, o->payload)) {
@@ -126,7 +126,8 @@ int rupx_wallet_scan_block(rupx_wallet *w, const uint8_t *block, size_t len, uin
                 /* §9.5 look-ahead, derived lazily (keygen is slow): a wallet with no savings never pays for it.
                  * shortcut: an output paying index k+20 seen before one paying k in the same block is missed
                  * until a rescan; upgrade if that ordering ever matters. */
-                if (rupx_wallet_pq_extend(w, w->pq_used + RUPX_PQ_GAP > w->pq_next ? w->pq_used + RUPX_PQ_GAP : w->pq_next))
+                if (!w->watch_only && /* watch-only: only the imported keys, it has no seed to look ahead with */
+                    rupx_wallet_pq_extend(w, w->pq_used + RUPX_PQ_GAP > w->pq_next ? w->pq_used + RUPX_PQ_GAP : w->pq_next))
                     return RUPX_ERR_IO; /* 20 past the highest paid key, and every key handed out */
                 if (!rupx_wallet_pq_find(w, o->payload, &pqi)) continue;
                 nc = add_coin(w, txid, (uint32_t)j, o, RUPX_COIN_PQ, NULL, height, tx->is_coinbase);
@@ -139,7 +140,9 @@ int rupx_wallet_scan_block(rupx_wallet *w, const uint8_t *block, size_t len, uin
             }
         }
         /* 2b. Payments to us: coinbase to the mining key, or silent payments found via the tweak. */
-        if (tx->is_coinbase) {
+        if (w->watch_only) {
+            /* no pocket keys: savings only */
+        } else if (tx->is_coinbase) {
             for (j = 0; j < tx->n_out; j++)
                 if (tx->out[j].type == RUPX_PAY_KEY && memcmp(tx->out[j].payload, w->keys.mining_x, 32) == 0) {
                     add_coin(w, txid, (uint32_t)j, &tx->out[j], RUPX_COIN_MINING, NULL, height, 1);

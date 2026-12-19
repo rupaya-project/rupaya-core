@@ -14,3 +14,5 @@ dependencyResolutionManagement {
 }
 rootProject.name = "rupaya-wallet"
 include(":app")
+// The desktop wallet (Mac, Linux, Windows): docs/desktop-wallet.md
+include(":desktop")

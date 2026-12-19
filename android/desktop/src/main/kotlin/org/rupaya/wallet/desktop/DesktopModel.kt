@@ -1,0 +1,134 @@
+package org.rupaya.wallet.desktop
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.rupaya.wallet.NodeInfo
+import org.rupaya.wallet.Payment
+import org.rupaya.wallet.WalletError
+
+sealed interface Page {
+    data object Pair : Page
+    data object Unlock : Page
+    data object Vault : Page
+    data object Receive : Page
+    data object Spend : Page
+    /** The spend request on screen for the phone to approve. */
+    data class Request(val address: String, val paisa: Long) : Page
+    data object Node : Page
+}
+
+/** Trust is earned in steps, and the screen says which step it is on. */
+enum class Trust { STARTING, CONNECTING, CATCHING_UP, VERIFIED }
+
+/** "Verified" only when this computer's node has every block it knows a header for, and a peer to hear of new ones. */
+fun trustOf(info: NodeInfo?): Trust = when {
+    info == null -> Trust.STARTING
+    info.peers == 0 && info.headers == 0 -> Trust.CONNECTING
+    info.height < info.headers -> Trust.CATCHING_UP
+    info.peers == 0 -> Trust.CONNECTING
+    else -> Trust.VERIFIED
+}
+
+/** Screen state and the calls behind it. Native calls run on `io`, never on the UI thread. */
+class DesktopModel(
+    private val vault: Vault,
+    private val peer: String,
+    private val io: CoroutineDispatcher = Dispatchers.IO,
+    // Compose state is safe to write from any thread (snapshots), so no Swing main dispatcher is needed.
+    private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+) {
+    var page: Page by mutableStateOf(if (vault.paired()) Page.Unlock else Page.Pair)
+    var info: NodeInfo? by mutableStateOf(null)
+    var savings: Savings? by mutableStateOf(null)
+    var history: List<Payment> by mutableStateOf(emptyList())
+    var receive: String? by mutableStateOf(null)
+    var error: String? by mutableStateOf(null)
+    var busy by mutableStateOf(false)
+    var theme by mutableStateOf("indigo")
+    /** Heights at which this computer was seen verified: the line on the Node page. */
+    var heights: List<Int> by mutableStateOf(emptyList())
+    val network get() = vault.network
+    val trust get() = trustOf(info)
+    private var pass: String? = null
+
+    fun start() {
+        scope.launch(io) { vault.node.startNode(peer) }
+        scope.launch {
+            while (true) {
+                val i = withContext(io) { runCatching { vault.node.info() }.getOrNull() }
+                info = i
+                if (i != null && (heights.lastOrNull() ?: -1) != i.height) heights = (heights + i.height).takeLast(120)
+                pass?.let { p -> refresh(p) }
+                delay(2000)
+            }
+        }
+    }
+
+    private suspend fun refresh(p: String) {
+        runCatching { withContext(io) { vault.savings(p) to vault.history(p) } }
+            .onSuccess { (s, h) -> savings = s; history = h }
+    }
+
+    private fun act(block: suspend () -> Unit) {
+        if (busy) return
+        busy = true
+        error = null
+        scope.launch {
+            try { block() } catch (e: WalletError) { error = e.code } catch (e: Exception) { error = e.message ?: "FAILED" }
+            busy = false
+        }
+    }
+
+    fun pair(code: String, passphrase: String) = act {
+        if (passphrase.length < 8) throw WalletError("SHORT_PASSPHRASE")
+        withContext(io) { vault.pair(code, passphrase) }
+        pass = passphrase
+        refresh(passphrase)
+        page = Page.Vault
+    }
+
+    fun unlock(passphrase: String) = act {
+        withContext(io) { vault.savings(passphrase) }
+        pass = passphrase
+        refresh(passphrase)
+        page = Page.Vault
+    }
+
+    fun go(p: Page) {
+        error = null
+        page = p
+        if (p == Page.Receive && receive == null) newAddress()
+    }
+
+    fun newAddress() = act { receive = withContext(io) { vault.receiveAddress(pass!!) } }
+
+    fun request(address: String, amountText: String) {
+        val paisa = org.rupaya.wallet.Amount.parseInput(amountText)
+        val a = address.trim()
+        error = when {
+            !Regex("^(rupx|trupx|rrupx)1[a-z0-9]{20,}$").matches(a) -> "BAD_ADDRESS" // the node checks it fully; this catches a wrong paste
+            paisa == null || paisa <= 0 -> "AMOUNT_RANGE"
+            paisa > (savings?.spendable ?: 0) -> "INSUFFICIENT_FUNDS"
+            else -> null
+        }
+        if (error == null) page = Page.Request(a, paisa!!)
+    }
+
+    fun qr(text: String) = vault.qr(text)
+
+    fun lock() { pass = null; savings = null; history = emptyList(); receive = null; page = Page.Unlock }
+
+    fun close() {
+        runCatching { vault.stopNode() }
+        scope.cancel()
+    }
+}
