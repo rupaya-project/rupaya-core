@@ -108,15 +108,15 @@ private fun Rail(m: DesktopModel) {
         Spacer(Modifier.weight(1f))
         TrustBadge(m)
         Spacer(Modifier.height(20.dp))
+        Text("LOOK", style = Type.label, color = p.mute, modifier = Modifier.padding(bottom = 8.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             LOOKS.forEach { (name, pal) ->
                 Box(Modifier.size(18.dp).clip(RoundedCornerShape(9.dp)).background(pal.bg)
                     .border(2.dp, if (m.theme == name) p.accent else p.rule, RoundedCornerShape(9.dp))
                     .clickable { m.theme = name })
             }
-            Spacer(Modifier.weight(1f))
-            Text("Lock", style = Type.small, color = p.mute, modifier = Modifier.clickable { m.lock() })
         }
+        Text("Lock window", style = Type.small, color = p.ink, maxLines = 1, softWrap = false, modifier = Modifier.padding(top = 14.dp).clickable { m.lock() }.padding(vertical = 4.dp))
     }
 }
 
@@ -149,7 +149,7 @@ private fun TrustBadge(m: DesktopModel) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(9.dp).clip(RoundedCornerShape(5.dp)).background(if (t == Trust.VERIFIED) p.good else p.metal))
             Spacer(Modifier.width(10.dp))
-            Text(if (t == Trust.VERIFIED) "Verified here" else trustWords(t, m), style = Type.small, color = p.ink, maxLines = 2)
+            Text(trustWords(t, m), style = Type.small, color = p.ink, maxLines = 2)
         }
         Text(
             "Full node · #${fmtInt(m.info?.height ?: 0)}",
@@ -302,7 +302,7 @@ private fun VaultPage(m: DesktopModel) {
             Dial(m, if (compact) 220.dp else 300.dp)
             Spacer(Modifier.height(28.dp))
             Card {
-                Text("Only your phone can spend", style = Type.title, color = p.ink)
+                Text("Only your phone can spend", style = Type.title.copy(fontSize = 21.sp, lineHeight = 26.sp), color = p.ink)
                 Spacer(Modifier.height(8.dp))
                 Text(
                     "This computer holds public keys, not your 24 words. If it is stolen or infected, your savings stay where they are.",
@@ -379,10 +379,10 @@ private fun SpendPage(m: DesktopModel) {
     val p = LocalPalette.current
     var to by remember { mutableStateOf("") }
     var amount by remember { mutableStateOf("") }
-    Column(Modifier.widthIn(max = 640.dp)) {
+    Column(Modifier.widthIn(max = 560.dp)) {
         Text("SPEND FROM SAVINGS", style = Type.label, color = p.metal)
         Spacer(Modifier.height(10.dp))
-        Text("Prepare the payment here. Approve it on your phone.", style = display(), color = p.ink)
+        Text("Prepare a payment. Approve it on your phone.", style = display(), color = p.ink)
         Spacer(Modifier.height(16.dp))
         Text(
             "Available: ${m.savings?.let { Amount.format(it.spendable) } ?: "—"} RUPX. The phone adds the fee and shows you the total before it signs.",
@@ -392,6 +392,10 @@ private fun SpendPage(m: DesktopModel) {
         Field(to, { to = it }, "Pay to (address)", mono = true)
         Spacer(Modifier.height(12.dp))
         Field(amount, { amount = it }, "Amount in RUPX")
+        m.savings?.let { sv ->
+            if (sv.spendable > 0) Text("Use all savings (the phone takes the fee from it)", style = Type.small, color = p.accent,
+                modifier = Modifier.padding(top = 6.dp).clickable { amount = Amount.format(sv.spendable) }.padding(vertical = 4.dp))
+        }
         Spacer(Modifier.height(20.dp))
         Primary("Show the request for my phone") { m.request(to, amount) }
         ErrorLine(m.error?.let {
@@ -464,7 +468,7 @@ private fun NodePage(m: DesktopModel) {
         Spacer(Modifier.height(32.dp))
         Text("BLOCKS CHECKED, THIS SESSION", style = Type.label, color = p.mute)
         Spacer(Modifier.height(10.dp))
-        Spark(m.heights, Modifier.fillMaxWidth().height(160.dp))
+        Spark(m.heights, Modifier.fillMaxWidth().height(120.dp))
         Spacer(Modifier.height(24.dp))
         Text(
             "Every block's proof of work, every signature and every coin is checked here, from block 0, by the same code " +
@@ -490,10 +494,15 @@ private fun Stat(label: String, value: String) {
 private fun Spark(values: List<Int>, modifier: Modifier) {
     val p = LocalPalette.current
     if (values.size < 2) {
-        Box(modifier.clip(RoundedCornerShape(12.dp)).background(p.panel), contentAlignment = Alignment.Center) {
+        Box(modifier.clip(RoundedCornerShape(12.dp)).background(p.panel)) {
+            Canvas(Modifier.fillMaxSize()) {
+                val y = size.height * 0.62f
+                drawLine(p.rule, Offset(18f, y), Offset(size.width - 18f, y), strokeWidth = 2f)
+                drawCircle(p.good, 6f, Offset(size.width - 18f, y))
+            }
             Text(
-                "Up to date at block ${fmtInt(values.lastOrNull() ?: 0)}. Each new block checked here adds a step to this line.",
-                style = Type.small, color = p.mute,
+                "Up to date at block ${fmtInt(values.lastOrNull() ?: 0)}. The line climbs as new blocks are checked.",
+                style = Type.small, color = p.mute, modifier = Modifier.padding(18.dp),
             )
         }
         return
