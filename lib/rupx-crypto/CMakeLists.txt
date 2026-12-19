@@ -44,8 +44,6 @@ else()
   target_include_directories(rupx_trezor PUBLIC ${TZ} ${TZ}/chacha20poly1305)
   target_compile_definitions(rupx_trezor PUBLIC USE_BIP39_CACHE=0)
   target_compile_options(rupx_trezor PRIVATE -w)
-  # glibc hides strnlen (bip39.c) and explicit_bzero (memzero.c) under -std=c99.
-  target_compile_definitions(rupx_trezor PRIVATE $<$<PLATFORM_ID:Linux>:_DEFAULT_SOURCE>)
 endif()
 
 # RandomX proof of work: host/node only (needs >= 256 MiB and C++), never in RUPX_MCU builds.

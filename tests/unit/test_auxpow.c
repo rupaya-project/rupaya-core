@@ -7,6 +7,8 @@
 #include "rupx_test.h"
 #include "vectors.h"
 
+__extension__ typedef unsigned __int128 u128; /* GCC and clang; -pedantic needs __extension__ */
+
 static int check_vec(const rupx_vector *v, void *p) {
     uint8_t blob[RUPX_MONERO_BLOB_MAX], seed[32];
     size_t blen;
@@ -54,7 +56,7 @@ RUPX_TEST(test_monero_block_3000000) {
         "85e5c0d31b8d910f53d9a8b167a24e7bdf0626";
     uint8_t blob[100], pre[101], id[32], want[32], seed[32], h[32];
     size_t n = strlen(blob_hex) / 2, i;
-    unsigned __int128 acc = 0;
+    u128 acc = 0;
     unhex(blob_hex, blob);
     pre[0] = (uint8_t)n; /* varint(len(blob)): n < 128 */
     memcpy(pre + 1, blob, n);
@@ -67,7 +69,7 @@ RUPX_TEST(test_monero_block_3000000) {
         uint64_t w = 0;
         int b;
         for (b = 7; b >= 0; b--) w = w << 8 | h[8 * i + (size_t)b];
-        acc = (unsigned __int128)w * 308739704685ULL + (acc >> 64);
+        acc = (u128)w * 308739704685ULL + (acc >> 64);
     }
     RUPX_CHECK((uint64_t)(acc >> 64) == 0);
 }

@@ -38,9 +38,11 @@
       "binaryDir": "${sourceDir}/build-fuzz",
       "cacheVariables": {
         "CMAKE_C_COMPILER": "clang",
+        "CMAKE_CXX_COMPILER": "clang++",
         "RUPX_FUZZ": "ON",
         "CMAKE_C_FLAGS": "-fsanitize=fuzzer-no-link,address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer",
-        "SECP256K1_ASM": "OFF"
+        "SECP256K1_ASM": "OFF",
+        "CMAKE_EXE_LINKER_FLAGS": "-fsanitize=address,undefined"
       }
     },
     {

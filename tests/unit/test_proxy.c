@@ -3,7 +3,9 @@
  * stream to a real TCP listener, so envelopes cross the whole path. */
 #define _POSIX_C_SOURCE 200809L
 #define _DARWIN_C_SOURCE
+#ifndef _DEFAULT_SOURCE /* the build defines it on Linux */
 #define _DEFAULT_SOURCE
+#endif
 #include "rupx/envelope.h"
 #include "rupx/error.h"
 #include "rupx/lan.h"
