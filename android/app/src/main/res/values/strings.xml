@@ -116,6 +116,7 @@
     <!-- %1$d is a count of blocks, 1 to 5; after 6 only "Confirmed" shows. -->
     <string name="confirmations">%1$d of 6 blocks</string>
     <string name="arriving">Arriving · %1$d of 6 blocks</string>
+    <string name="confirming">Confirming · %1$d of 6 blocks</string>
     <string name="restore_label">Your 24 words, a space between each</string>
     <string name="restore_count">%1$d of 24 words</string>
 

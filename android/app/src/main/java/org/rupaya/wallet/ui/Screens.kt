@@ -626,9 +626,9 @@ fun PaymentRow(pay: Payment, onClick: () -> Unit) {
         Column(Modifier.weight(1f)) {
             Text(stringResource(if (pay.incoming) R.string.received else R.string.sent), style = Type.body, color = p.ink)
             val state = message(pay.state)
-            // "Confirmed" only once 6 blocks deep; before that it is still arriving.
+            // "Confirmed" only once 6 blocks deep; before that it is still arriving (or, sent, confirming).
             val arriving = pay.state == "CONFIRMED" && pay.confirmations < 6
-            Text(if (arriving) stringResource(R.string.arriving, pay.confirmations) else state,
+            Text(if (arriving) stringResource(if (pay.incoming) R.string.arriving else R.string.confirming, pay.confirmations) else state,
                 style = Type.small, color = if (arriving) p.accent else stateColor)
         }
         Ltr {
