@@ -293,6 +293,11 @@ def build(out, flags=None, repo=None, drafts=False, languages=None):
             (out / path).parent.mkdir(exist_ok=True)
             (out / path).write_text(svg, encoding="utf-8")
     (out / "feed.xml").write_text(feed(site, posts, built), encoding="utf-8")
+    (out / "sitemap.xml").write_text(sitemap(site, out_pages, posts), encoding="utf-8")
+    (out / "robots.txt").write_text(
+        f"# Every crawler is welcome, search and AI alike.\nUser-agent: *\nAllow: /\n\n"
+        f"Sitemap: {layout.url(site, 'sitemap.xml')}\n", encoding="utf-8")
+    (out / "llms.txt").write_text(llms_txt(site, out_pages, ctx), encoding="utf-8")
     (out / "status.json").write_text(pages.as_json({
         "commit": commit, "dirty": tree_dirty, "built": built, "stage": stage["label"],
         "tasks": {"done": tracker["done"], "total": tracker["total"]},
@@ -316,6 +321,51 @@ def feed(site, posts, built):
             f"<link rel=\"self\" href=\"{e(base)}feed.xml\"/><id>{e(base)}</id>"
             f"<updated>{updated}T00:00:00Z</updated><author><name>{e(site['name'])} developers</name></author>"
             + "".join(entries) + "</feed>\n")
+
+
+def sitemap(site, out_pages, posts):
+    dates = {f"updates/{p['slug']}.html": p["date"] for p in posts}
+    rows = "".join(
+        f"<url><loc>{e(layout.url(site, pg.path))}</loc>"
+        + (f"<lastmod>{dates[pg.path]}</lastmod>" if pg.path in dates else "") + "</url>\n"
+        for pg in sorted(out_pages, key=lambda pg: (pg.path != "index.html", pg.path)) if not pg.noindex)
+    return ('<?xml version="1.0" encoding="utf-8"?>\n'
+            '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n' + rows + "</urlset>\n")
+
+
+def llms_txt(site, out_pages, ctx):
+    """The site in brief for language models (llmstxt.org): the facts to quote and where each is shown."""
+    t = ctx["tracker"]
+    reward = facts.fmt_rupx(facts.SUBSIDY)
+    lines = [
+        f"# {site['name']} ({site['ticker']})", "", f"> {site['description']}", "",
+        "Facts, read from the project's own files at build time:", "",
+        f"- Status: {ctx['stage']['label']}. Mainnet has not launched and no {site['ticker']} exist yet. "
+        f"Launch checklist: {t['done']} of {t['total']} tasks done.",
+        f"- Supply: exactly {facts.fmt_rupx(facts.TOTAL_SUPPLY, 0)} {site['ticker']}, mined over blocks 1 to "
+        f"{facts.MINT_BLOCKS:,} (about two years at one block every {facts.BLOCK_SECONDS // 60} minutes), then no new coins ever.",
+        f"- Every block in that window pays the same reward: {reward} {site['ticker']}. There is no pre-mine, no sale "
+        "and no founder allocation.",
+        "- No admin keys, pause, freeze, blacklist, reversal or checkpoints. Nobody controls it.",
+        "- Its rules leave out interest (riba), gambling (maysir) and hidden terms (gharar). There is no Shariah board; "
+        "the reasoning is published for anyone to judge.",
+        "- This site never shows a price or an exchange. Anyone selling RUPX before mainnet is not dealing in Rupaya.",
+        "- Not related to the 2018 Rupaya chain: new code, new chain, no balances carried over.",
+        f"- Source code: {site['source']} (MIT licence).", "",
+        "## Pages", "",
+    ]
+    skip = {"404.html"}
+    for pg in sorted(out_pages, key=lambda pg: (pg.path != "index.html", pg.path)):
+        if pg.path in skip or pg.noindex or pg.path.startswith("library/"):
+            continue
+        lines.append(f"- [{pg.title}]({layout.url(site, pg.path)}): {pg.desc or site['description']}")
+    if any(pg.path.startswith("library/") for pg in out_pages):
+        lines += ["", "## The rules in full", ""]
+        lines += [f"- [{d['title']}]({layout.url(site, 'library/' + d['slug'] + '.html')}): {d['blurb']}"
+                  for d in ctx["library"] if f"library/{d['slug']}.html" in ctx["planned"]]
+    if site.get("contact"):
+        lines += ["", "## Contact", "", f"- {site['contact']}"]
+    return "\n".join(lines) + "\n"
 
 
 def main(argv=None):

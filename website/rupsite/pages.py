@@ -3,12 +3,29 @@
 Feature pages read their data file and show an honest empty state when it has nothing yet.
 """
 import json
+import re
 from html import escape as e
 
 from . import art, md
 from .facts import (BLOCK_SECONDS, COIN, FINAL_BONUS, MINT_BLOCKS, SUBSIDY, TOTAL_SUPPLY,
                     fmt_rupx, issued)
-from .layout import Page
+from .layout import Page, url
+
+PUBLISHER = {"@type": "Organization", "name": "The Rupaya developers"}  # the copyright holder in LICENSE
+
+
+def plain(text):
+    """Markdown inline text as plain text: [label](url) becomes label, `code` and **bold** lose their marks."""
+    return re.sub(r"[`*]", "", re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", text)).strip()
+
+
+def faq_pairs(text):
+    """(question, answer) pairs from content/faq.md: each `## ` heading and the paragraphs under it."""
+    pairs = []
+    for block in re.split(r"^## ", text, flags=re.M)[1:]:
+        q, _, a = block.partition("\n")
+        pairs.append((plain(q), " ".join(plain(ln) for ln in a.split("\n") if ln.strip())))
+    return pairs
 
 
 def head(kicker, title, lede):
@@ -64,6 +81,15 @@ def post_list(ctx, page, posts):
 def home(ctx):
     site, t = ctx["site"], ctx["tracker"]
     p = Page("index.html", site["name"], "", nav="home")
+    p.jsonld = [
+        {"@context": "https://schema.org", "@type": "WebSite", "name": f"{site['name']} ({site['ticker']})",
+         "alternateName": [site["name"], site["ticker"]], "url": url(site, "index.html"),
+         "description": site["description"], "inLanguage": "en", "publisher": PUBLISHER},
+        {"@context": "https://schema.org", "@type": "SoftwareSourceCode", "name": f"{site['name']} Core",
+         "description": "Full node, command-line wallet and consensus libraries for the Rupaya (RUPX) cryptocurrency, written in C99.",
+         "codeRepository": site["source"], "programmingLanguage": "C", "license": "https://opensource.org/licenses/MIT",
+         "author": PUBLISHER},
+    ]
     gates_open = sum(not g["task"]["done"] for g in ctx["gates"])
     pillars = [
         ("01", "No rulers", "No admin keys, no pause switch, no blacklist, no checkpoints. Nobody can freeze or reverse a payment, including us. It is built so the network keeps going if every founder disappears."),
@@ -149,6 +175,11 @@ def updates(ctx):
     posts = ctx["posts"]  # newest first
     for n, post in enumerate(posts):
         pg = Page(f"updates/{post['slug']}.html", post["title"], "", nav="updates", desc=post["summary"])
+        pg.og_type = "article"
+        pg.jsonld = [{"@context": "https://schema.org", "@type": "BlogPosting", "headline": post["title"],
+                      "description": plain(post["summary"]), "datePublished": post["date"],
+                      "url": url(site, pg.path), "mainEntityOfPage": url(site, pg.path),
+                      "author": PUBLISHER, "publisher": PUBLISHER, "inLanguage": "en"}]
         pg.body = (f'<header class="page-head"><div class="wrap narrow"><div class="meta"><time datetime="{post["date"]}">{e(post["date_long"])}</time></div>'
                    f'<h1>{e(post["title"])}</h1><p class="lede">{md.inline(post["summary"])}</p></div></header>'
                    f'<div class="wrap narrow body post-body">{md.render(post["body"], link=ctx["link_for"](pg), heading_offset=1)}'
@@ -505,6 +536,9 @@ def library_doc(ctx, d):
 
 def faq(ctx):
     p = Page("faq.html", "Questions", "", nav="faq", desc="Plain answers: is Rupaya live, can I buy it, is it halal, who controls it.")
+    p.jsonld = [{"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [
+        {"@type": "Question", "name": q, "acceptedAnswer": {"@type": "Answer", "text": a}}
+        for q, a in faq_pairs(ctx["faq"])]}]
     toc = []
     body = md.render(ctx["faq"], link=ctx["link_for"](p), toc=toc)
     links = "".join(f'<a class="l{lvl}" href="#{hid}">{md.inline(txt)}</a>' for lvl, hid, txt in toc)
@@ -577,6 +611,7 @@ def write_to(ctx, why):
 
 def not_found(ctx):
     p = Page("404.html", "Not found", "", nav=None)
+    p.noindex = True
     p.body = head("404", "That page is not here", "It may have moved, or this mirror may be older than the link.") + \
         (f'<div class="wrap body"><p>Try <a href="index.html">the home page</a>, <a href="updates/index.html">the updates</a> or '
          f'<a href="roadmap.html">the roadmap</a>. Every page is linked from the menu at the top or the footer at the bottom.</p></div>')

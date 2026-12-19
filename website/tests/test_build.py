@@ -47,8 +47,8 @@ def check_links(out):
         for tag, attr, url, rel in p.refs:
             parts = urlsplit(url)
             if parts.scheme in ("http", "https") or url.startswith("//"):
-                # Clicking out is fine; loading anything from another host is not.
-                if tag != "a":
+                # Clicking out is fine, and so is naming the canonical URL; loading anything from another host is not.
+                if tag != "a" and rel != "canonical":
                     external.append((f.relative_to(out), url))
                 continue
             if parts.scheme in ("mailto",):
@@ -106,6 +106,30 @@ class Build(unittest.TestCase):
         for en in entries:
             link = en.getElementsByTagName("link")[0].getAttribute("href")
             self.assertTrue(link.startswith("https://"), link)
+
+    def test_search_metadata(self):
+        out, base = self.outs["default"], "https://rupaya.io/"
+        locs = [n.firstChild.data for n in xml.dom.minidom.parse(str(out / "sitemap.xml")).getElementsByTagName("loc")]
+        pages = sorted(f.relative_to(out).as_posix() for f in out.rglob("*.html"))
+        self.assertEqual(sorted(locs), sorted(base + ("" if p == "index.html" else p) for p in pages if p != "404.html"))
+        self.assertIn(f"Sitemap: {base}sitemap.xml", (out / "robots.txt").read_text())
+        for p in pages:
+            html = (out / p).read_text()
+            canon = re.findall(r'<link rel="canonical" href="([^"]+)">', html)
+            self.assertEqual(canon, [] if p == "404.html" else [base + ("" if p == "index.html" else p)], p)
+            for blob in re.findall(r'<script type="application/ld\+json">(.*?)</script>', html, re.S):
+                self.assertEqual(json.loads(blob)["@context"], "https://schema.org", p)
+        self.assertIn('content="noindex"', (out / "404.html").read_text())
+        faq = json.loads(re.search(r'ld\+json">(.*?)</script>', (out / "faq.html").read_text()).group(1))
+        qs = faq["mainEntity"]
+        self.assertEqual(len(qs), (SITE / "content/faq.md").read_text().count("\n## ") + 1)
+        self.assertTrue(all(q["name"].endswith("?") and "](" not in q["acceptedAnswer"]["text"] for q in qs))
+        llms = (out / "llms.txt").read_text()
+        self.assertIn("100,000,000 RUPX", llms)
+        self.assertIn(facts.fmt_rupx(facts.SUBSIDY), llms)
+        for link in re.findall(r"\]\((https://[^)]+)\)", llms):
+            rel = link[len(base):] or "index.html"
+            self.assertTrue((out / rel).exists(), link)
 
     def test_feature_flags_add_and_remove_pages(self):
         optional = ["testnet.html", "download.html", "security.html", "wallets.html", "mirrors.html",

@@ -1,4 +1,5 @@
 """The page shell: head, header, status strip and footer. Every link is relative."""
+import json
 from html import escape as e
 
 from . import art
@@ -14,6 +15,9 @@ class Page:
     def __init__(self, path, title, body, nav=None, desc="", lang="en", direction="ltr"):
         self.path, self.title, self.body, self.nav = path, title, body, nav
         self.desc, self.lang, self.direction = desc, lang, direction
+        self.jsonld = []        # schema.org objects for search engines and answer engines
+        self.og_type = "website"
+        self.noindex = False
 
     @property
     def depth(self):
@@ -22,6 +26,17 @@ class Page:
     def rel(self, target):
         """Relative URL from this page to `target` (a dist/ path, optional #fragment)."""
         return "../" * self.depth + target
+
+
+def url(site, path):
+    """Absolute URL of a dist/ path on the main domain. Only search metadata uses it: links stay relative."""
+    return site["base_url"].rstrip("/") + "/" + ("" if path == "index.html" else path)
+
+
+def jsonld(obj):
+    # `</` cannot end the script block early once escaped.
+    return ('<script type="application/ld+json">'
+            + json.dumps(obj, ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/") + "</script>\n")
 
 
 def nav_items(site):
@@ -78,7 +93,13 @@ def render(page, site, ctx):
     cols = "".join(
         f'<div><h4>{e(h)}</h4><ul>' + "".join(f'<li><a href="{page.rel(p)}">{e(x)}</a></li>' for p, x in links)
         + "</ul></div>" for h, links in footer_links(site).items() if links)
-    full_title = f"{page.title} · {site['name']}" if page.title != site["name"] else f"{site['name']} ({site['ticker']})"
+    full_title = (f"{page.title} · {site['name']}" if page.title != site["name"]
+                  else site.get("home_title") or f"{site['name']} ({site['ticker']})")
+    desc = page.desc or site["description"]
+    canonical = url(site, page.path)
+    seo = ('<meta name="robots" content="noindex">\n' if page.noindex else
+           f'<link rel="canonical" href="{e(canonical)}">\n<meta property="og:url" content="{e(canonical)}">\n')
+    seo += "".join(jsonld(o) for o in page.jsonld)
     stage = ctx["stage"]
     notice = ""
     if ctx.get("notice"):
@@ -90,11 +111,13 @@ def render(page, site, ctx):
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{e(full_title)}</title>
-<meta name="description" content="{e(page.desc or site['description'])}">
+<meta name="description" content="{e(desc)}">
 <meta name="referrer" content="no-referrer">
-<meta property="og:title" content="{e(full_title)}">
-<meta property="og:description" content="{e(page.desc or site['description'])}">
-<meta property="og:type" content="website">
+{seo}<meta property="og:title" content="{e(full_title)}">
+<meta property="og:description" content="{e(desc)}">
+<meta property="og:type" content="{e(page.og_type)}">
+<meta property="og:site_name" content="{e(site['name'])}">
+<meta name="twitter:card" content="summary">
 <meta name="theme-color" content="#0F0B24">
 <meta name="color-scheme" content="dark light">
 <link rel="icon" href="{page.rel('favicon.svg')}" type="image/svg+xml">
