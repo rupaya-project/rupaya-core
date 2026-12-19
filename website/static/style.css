@@ -287,7 +287,7 @@ td code { white-space: nowrap; }
 /* ---- footer ---- */
 footer.site { padding: 3rem 0 4rem; font-size: .9rem; color: var(--mute); }
 footer.site .cols { display: grid; grid-template-columns: 2fr 1fr 1fr 1fr; gap: 1.5rem; }
-footer.site h4 { font-family: var(--body); font-size: .74rem; letter-spacing: .12em; text-transform: uppercase; color: var(--ink); margin: 0 0 .6rem; }
+footer.site h2 { font-family: var(--body); font-size: .74rem; letter-spacing: .12em; text-transform: uppercase; color: var(--ink); margin: 0 0 .6rem; }
 footer.site ul { list-style: none; margin: 0; padding: 0; }
 footer.site li { margin: 0; }
 footer.site li a { display: inline-flex; align-items: center; min-height: 44px; }

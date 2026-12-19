@@ -18,6 +18,7 @@ class Page:
         self.jsonld = []        # schema.org objects for search engines and answer engines
         self.og_type = "website"
         self.noindex = False
+        self.seo_title = None   # the search title, from site.json "seo"; replaces "<title> · <site>"
 
     @property
     def depth(self):
@@ -91,9 +92,9 @@ def render(page, site, ctx):
         f'<a href="{page.rel(p)}"{" aria-current=page" if key == page.nav else ""}>{e(label)}</a>'
         for p, label, key in nav_items(site))
     cols = "".join(
-        f'<div><h4>{e(h)}</h4><ul>' + "".join(f'<li><a href="{page.rel(p)}">{e(x)}</a></li>' for p, x in links)
+        f'<div><h2>{e(h)}</h2><ul>' + "".join(f'<li><a href="{page.rel(p)}">{e(x)}</a></li>' for p, x in links)
         + "</ul></div>" for h, links in footer_links(site).items() if links)
-    full_title = (f"{page.title} · {site['name']}" if page.title != site["name"]
+    full_title = page.seo_title or (f"{page.title} · {site['name']}" if page.title != site["name"]
                   else site.get("home_title") or f"{site['name']} ({site['ticker']})")
     desc = page.desc or site["description"]
     canonical = url(site, page.path)

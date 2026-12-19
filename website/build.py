@@ -265,6 +265,17 @@ def build(out, flags=None, repo=None, drafts=False, languages=None):
     for lang in langs:
         out_pages += pages.home_translated(ctx, lang)
 
+    seo = site.get("seo", {})
+    for pg in out_pages:
+        pg.seo_title = seo.get(pg.path, {}).get("title")
+        pg.desc = seo.get(pg.path, {}).get("desc") or pg.desc
+        parent = {"updates": ("updates/index.html", "Updates"), "library": ("learn.html", "Learn")}.get(pg.path.partition("/")[0])
+        if parent and pg.path != parent[0]:
+            crumbs = [(site["name"], "index.html"), (parent[1], parent[0]), (pg.title, pg.path)]
+            pg.jsonld.append({"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [
+                {"@type": "ListItem", "position": i, "name": n, "item": layout.url(site, path)}
+                for i, (n, path) in enumerate(crumbs, 1)]})
+
     made = {pg.path for pg in out_pages}
     if made != planned:
         raise BuildError(f"page plan out of step: {sorted(made ^ planned)}")

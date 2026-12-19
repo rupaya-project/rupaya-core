@@ -671,7 +671,7 @@ def write_to(ctx, why):
 
 
 def not_found(ctx):
-    p = Page("404.html", "Not found", "", nav=None)
+    p = Page("404.html", "Not found", "", nav=None, desc="This page is not on the Rupaya site, or this mirror is older than the link.")
     p.noindex = True
     p.body = head("404", "That page is not here", "It may have moved, or this mirror may be older than the link.") + \
         (f'<div class="wrap body"><p>Try <a href="index.html">the home page</a>, <a href="updates/index.html">the updates</a> or '

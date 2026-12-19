@@ -120,6 +120,18 @@ class Build(unittest.TestCase):
             for blob in re.findall(r'<script type="application/ld\+json">(.*?)</script>', html, re.S):
                 self.assertEqual(json.loads(blob)["@context"], "https://schema.org", p)
         self.assertIn('content="noindex"', (out / "404.html").read_text())
+        titles, descs = {}, {}
+        for p in pages:
+            html = (out / p).read_text()
+            titles[p] = re.search(r"<title>(.*?)</title>", html).group(1)
+            descs[p] = re.search(r'name="description" content="(.*?)"', html).group(1)
+            self.assertLessEqual(len(titles[p]), 65, p)
+            self.assertLessEqual(len(descs[p]), 170, p)
+            hs = [int(h) for h in re.findall(r"<h([1-6])", html)]
+            self.assertNotIn(4, hs[-3:] if p != "explorer.html" else [], f"{p}: footer headings skip a level")
+        self.assertEqual(len(set(titles.values())), len(titles), "duplicate titles")
+        self.assertEqual(len(set(descs.values())), len(descs), "duplicate descriptions")
+        self.assertIn('"@type":"BreadcrumbList"', (out / "library/spec.html").read_text())
         self.assertEqual((out / "share.png").read_bytes()[16:24], (1200).to_bytes(4, "big") + (630).to_bytes(4, "big"))
         self.assertIn(f'<meta property="og:image" content="{base}share.png">', (out / "index.html").read_text())
         faq = json.loads(re.search(r'ld\+json">(.*?)</script>', (out / "faq.html").read_text()).group(1))
