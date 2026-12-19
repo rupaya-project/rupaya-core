@@ -2,9 +2,40 @@
   "_doc": "Fill snapshot from a node with tools/snapshot.py --explorer. Fields: network, time, source, blocks [{height, hash, prev, time, size, txs, transactions [{txid, size, coinbase, inputs, outputs, fee}]}] (transactions are decoded from the raw blocks, SPEC.md §2).",
   "snapshot": {
     "network": "testnet",
-    "time": "2026-12-19 16:11 UTC",
+    "time": "2026-12-19 16:13 UTC",
     "source": "the seed node, 158.220.94.41",
     "blocks": [
+      {
+        "height": 3,
+        "hash": "2c4f268fa245f6e334b46586fefb74ac4b8dd5aa05eecd323b8d56a617c3940e",
+        "prev": "865a84311d75573774171c4e695177193c95996f7a3d00f1a8681afee97843a2",
+        "time": "2026-12-19 16:10 UTC",
+        "timestamp": 1797696601,
+        "pow_type": 0,
+        "size": 206,
+        "txs": 1,
+        "transactions": [
+          {
+            "txid": "c16109dab9988a70e4a6f907dd75b62222b14af21fe5bc01f33c3a7dba3935eb",
+            "size": 116,
+            "coinbase": true,
+            "inputs": [],
+            "outputs": [
+              {
+                "amount": 19025875190,
+                "type": "key",
+                "address": "trupx1q9jx7fqja5vke5pjq8dyamqe3gangdxy39pf9tj0ezkzrep47dynv6yg8df"
+              },
+              {
+                "amount": 0,
+                "type": "data",
+                "data": "525058571422b64c91356d5b886f322fbf28fcc4520ea17425ac47ae7c1320462179e5a0"
+              }
+            ],
+            "fee": null
+          }
+        ]
+      },
       {
         "height": 2,
         "hash": "865a84311d75573774171c4e695177193c95996f7a3d00f1a8681afee97843a2",
