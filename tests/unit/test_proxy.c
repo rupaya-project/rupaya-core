@@ -296,6 +296,10 @@ RUPX_TEST(test_lan_discovery) {
     char cfg[128], addr[RUPX_ADDR_MAX], peer[RUPX_ADDR_MAX];
     size_t len = make_env(0x66);
     int i, ra, rb;
+    if (getenv("RUPX_TEST_NO_MULTICAST")) { /* shortcut: GitHub's macOS VMs never deliver multicast; CI sets this there */
+        fprintf(stderr, "  skip: RUPX_TEST_NO_MULTICAST is set\n");
+        return;
+    }
     snprintf(cfg, sizeof cfg, "net=regtest;listen=0.0.0.0:0;group=239.255.82.88:%d", 20000 + (int)(getpid() % 20000));
     ra = a.ops->open(&a, cfg);
     rb = b.ops->open(&b, cfg);
