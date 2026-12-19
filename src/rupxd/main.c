@@ -103,7 +103,10 @@ int rupxd_main(int argc, char **argv) {
         struct { const char *val, *key; rupx_transport *t; } extra[8];
         char ptcfg[512];
         int e;
-        snprintf(ptcfg, sizeof ptcfg, "%s;ptmethod=%s;ptstate=%s", pt, ptmethod, datadir);
+        if (snprintf(ptcfg, sizeof ptcfg, "%s;ptmethod=%s;ptstate=%s", pt, ptmethod, datadir) >= (int)sizeof ptcfg) {
+            fprintf(stderr, "rupxd: -pt, -ptmethod and -datadir are too long together\n");
+            return 1;
+        }
         extra[0].val = filedir; extra[0].key = "dir"; extra[0].t = &t_file;
         extra[1].val = qrdir; extra[1].key = "dir"; extra[1].t = &t_qr;
         extra[2].val = smsdev; extra[2].key = "device"; extra[2].t = &t_sms;
