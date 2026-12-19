@@ -19,8 +19,8 @@ recipe is `org.rupaya.wallet.yml`; the store text and icon are in `android/fastl
    the URLs. AGENTS.md T134 already plans publishing the code before mainnet.
 4. **A network to join.** The app defaults to testnet, and `contrib/seeds/testnet.txt` is
    empty: put the testnet node's address there first, or the app finds no peers.
-5. **Screenshots.** Add 2–4 PNGs to
-   `android/fastlane/metadata/android/en-US/images/phoneScreenshots/`, taken on testnet.
+5. ~~**Screenshots.**~~ Done: four in `phoneScreenshots/`, taken on the emulator on regtest.
+   Retake them on testnet once it runs (the screens look the same).
 6. **Tag** `v0.1.0`, put the tag in the recipe, and test the recipe with
    `fdroid build -v -l org.rupaya.wallet` in a clone of fdroiddata.
 7. **Open the merge request** on gitlab.com/fdroid/fdroiddata.
