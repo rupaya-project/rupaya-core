@@ -23,7 +23,8 @@
         "Payment details: block, confirmations, fee, transaction ID",
         "Mine test coins while the phone charges",
         "Android 8 and up"
-      ]
+      ],
+      "download": "https://github.com/rupaya-project/rupaya-core/releases/download/v0.1.0/rupaya-wallet-0.1.0.apk"
     }
   ]
 }

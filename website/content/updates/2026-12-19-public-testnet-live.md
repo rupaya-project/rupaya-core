@@ -7,4 +7,6 @@ The public testnet started today. It runs exactly the mainnet rules with worthle
 
 The first blocks are already mined. The [explorer](explorer.html) shows recent blocks and their transactions, from a snapshot of the seed node taken when this site was built; it is not live.
 
+To try it on a phone, the [Android wallet 0.1.0](wallets.html) is out as a test build. It runs a full node inside the app and finds the seed by itself. Check the file's checksum and signing certificate, shown next to the download, before installing.
+
 Mainnet needs at least three months of public testnet first, so that clock starts now. To help, [run a node or a seed](https://github.com/rupaya-project/rupaya-core/blob/main/docs/testnet.md), mine, send test payments and try to break it. Security problems go privately to the contact on the [security page](security.html).

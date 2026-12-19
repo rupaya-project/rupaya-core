@@ -107,7 +107,10 @@ def home(ctx):
     if f.get("library"):
         act.append(f'<li><a href="{p.rel("library/spec.html")}">Read the protocol</a>. Every rule, byte format and number is written down before anyone codes it.</li>')
     if f.get("testnet"):
-        act.append(f'<li><a href="{p.rel("testnet.html")}">Get ready for the testnet</a>: run a node, mine worthless test coins, try to break it.</li>')
+        act.append(f'<li><a href="{p.rel("testnet.html")}">Join the public testnet</a>: run a node, mine worthless test coins, try to break it'
+                   + (f', and watch it on the <a href="{p.rel("explorer.html")}">explorer</a>' if f.get("explorer") else "") + '.</li>')
+    if f.get("wallets"):
+        act.append(f'<li><a href="{p.rel("wallets.html")}">Try the Android wallet</a> on the testnet. A full node runs inside the app.</li>')
     if f.get("mirrors"):
         act.append(f'<li><a href="{p.rel("mirrors.html")}">Run a mirror</a> of this site and the releases, so no single takedown can hide them.</li>')
     gates_open = sum(not g["task"]["done"] for g in ctx["gates"])
@@ -339,9 +342,12 @@ def download(ctx):
     else:
         task = ctx["task"]("T134")
         main = empty(f"No release yet · {task['id']}",
-                     f"<p>There are no binaries to download yet. Reproducible, signed binaries will be published here and on the mirrors at least 30 days before mainnet, together with the genesis time. Until then, {link(ctx, p, 'download.html#build', 'build from the source code')}.</p>")
+                     f"<p>There are no node binaries to download yet. Reproducible, signed binaries will be published here and on the mirrors at least 30 days before mainnet, together with the genesis time. Until then, {link(ctx, p, 'download.html#build', 'build from the source code')}.</p>")
+    if any(w.get("download") for w in ctx["data"]["wallets"]["wallets"]):
+        main += (f'<h2 id="android">Android wallet, for the testnet</h2><p>A test build of the phone wallet is out now. It runs on the public testnet only, '
+                 f'with coins that have no value. Get it, with its checksum and signing certificate, from the {link(ctx, p, "wallets.html", "Wallets page")}.</p>')
     p.body = head("Download", "Get Rupaya, and check it",
-                  "There is no node release yet. Releases will be built so anyone can rebuild them and get the same bytes, and signed by several developers. Until the first one, build it from the public source code. The Android test wallet is on the Wallets page.") + f"""
+                  "There is no node release yet. Releases will be built so anyone can rebuild them and get the same bytes, and signed by several developers. Until the first one, build it from the public source code. The Android test wallet is below.") + f"""
 <div class="wrap body">
 {main}
 <h2 id="verify">Verify before you run</h2>
