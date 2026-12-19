@@ -1,0 +1,1 @@
+First release, on the Rupaya test network: create and restore a wallet, receive, send, payment details, and mining while charging.

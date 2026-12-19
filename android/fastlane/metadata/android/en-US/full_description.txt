@@ -1,0 +1,18 @@
+Rupaya Wallet holds your RUPX coins on your own phone. It runs a Rupaya node inside the app, so it checks the chain itself and talks straight to other Rupaya nodes. There is no account, no company server, no analytics and no crash reporting.
+
+<b>What it does</b>
+<ul>
+<li>Creates a wallet from 24 words, and checks that you wrote them down before you use it.</li>
+<li>Restores a wallet from its 24 words.</li>
+<li>Receives payments with an address and a QR code.</li>
+<li>Sends payments and shows the fee and total before you confirm.</li>
+<li>Shows each payment's block, confirmations, fee and transaction ID.</li>
+<li>Mines on test networks while the phone is charging, and pauses when the battery is low, the phone is hot or there are no peers.</li>
+</ul>
+
+<b>Before you use it</b>
+This first version runs on the Rupaya test network. Test coins have no value. Mainnet is not live yet.
+
+Your 24 words are the only way back into your wallet. Nobody can reset them for you.
+
+Rupaya follows Islamic finance principles: a fixed supply of 100,000,000 RUPX, no interest, no admin keys and no way to freeze or reverse payments.
