@@ -106,6 +106,8 @@ private fun Rail(m: DesktopModel) {
         NavItem("Spend", m.page == Page.Spend || m.page is Page.Request) { m.go(Page.Spend) }
         NavItem("This computer", m.page == Page.Node) { m.go(Page.Node) }
         Spacer(Modifier.weight(1f))
+        Box(Modifier.fillMaxWidth().height(1.dp).background(p.rule))
+        Spacer(Modifier.height(18.dp))
         TrustBadge(m)
         Spacer(Modifier.height(20.dp))
         Text("LOOK", style = Type.label, color = p.mute, modifier = Modifier.padding(bottom = 8.dp))
@@ -248,7 +250,7 @@ private fun UnlockPage(m: DesktopModel) {
     val p = LocalPalette.current
     var pass by remember { mutableStateOf("") }
     Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-        Dial(m, 280.dp)
+        Dial(m, 280.dp, paired = false)
         Spacer(Modifier.height(28.dp))
         Text("Open the strong box", style = display(), color = p.ink)
         Spacer(Modifier.height(18.dp))
@@ -256,8 +258,6 @@ private fun UnlockPage(m: DesktopModel) {
         Spacer(Modifier.height(16.dp))
         Primary("Open", enabled = !m.busy && pass.isNotEmpty()) { m.unlock(pass) }
         ErrorLine(m.error)
-        Spacer(Modifier.height(24.dp))
-        Text(trustWords(m.trust, m), style = Type.small, color = p.mute)
     }
 }
 
@@ -269,13 +269,13 @@ private fun VaultPage(m: DesktopModel) {
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
             Text("SAVINGS · POST-QUANTUM", style = Type.label, color = p.metal)
             Spacer(Modifier.height(8.dp))
-            Row(verticalAlignment = Alignment.Bottom) {
+            Row {
                 Text(
-                    if (s == null) "—" else Amount.format(s.total), maxLines = 1, softWrap = false, color = p.ink,
+                    if (s == null) "—" else Amount.format(s.total), maxLines = 1, softWrap = false, color = p.ink, modifier = Modifier.alignByBaseline(),
                     style = if (LocalCompact.current) Type.hero.copy(fontSize = 60.sp, lineHeight = 64.sp) else Type.hero,
                 )
                 Spacer(Modifier.width(14.dp))
-                Text("RUPX", style = Type.title, color = p.mute, maxLines = 1, modifier = Modifier.padding(bottom = if (LocalCompact.current) 8.dp else 14.dp))
+                Text("RUPX", style = Type.title, color = p.mute, maxLines = 1, modifier = Modifier.alignByBaseline())
             }
             Text(
                 when (m.trust) {
@@ -424,9 +424,10 @@ private fun RequestPage(m: DesktopModel, r: Page.Request) {
             Card {
                 Text("${Amount.format(r.paisa)} RUPX", style = Type.title, color = p.ink)
                 Spacer(Modifier.height(4.dp))
-                Text("to this address. Check it matches the phone's screen:", style = Type.small, color = p.mute)
+                Text("to this address. Check it matches the phone's screen:", style = Type.small, color = p.ink)
                 Spacer(Modifier.height(6.dp))
-                Text(r.address.chunked(4).joinToString(" "), style = Type.mono, color = p.ink)
+                val groups = r.address.chunked(4)
+                Text(groups.chunked((groups.size + 2) / 3).joinToString("\n") { it.joinToString(" ") }, style = Type.mono, color = p.ink)
                 Spacer(Modifier.height(6.dp))
                 Text("from savings · the phone adds the fee", style = Type.small, color = p.mute)
             }
@@ -494,17 +495,10 @@ private fun Stat(label: String, value: String) {
 private fun Spark(values: List<Int>, modifier: Modifier) {
     val p = LocalPalette.current
     if (values.size < 2) {
-        Box(modifier.clip(RoundedCornerShape(12.dp)).background(p.panel)) {
-            Canvas(Modifier.fillMaxSize()) {
-                val y = size.height * 0.62f
-                drawLine(p.rule, Offset(18f, y), Offset(size.width - 18f, y), strokeWidth = 2f)
-                drawCircle(p.good, 6f, Offset(size.width - 18f, y))
-            }
-            Text(
-                "Up to date at block ${fmtInt(values.lastOrNull() ?: 0)}. The line climbs as new blocks are checked.",
-                style = Type.small, color = p.mute, modifier = Modifier.padding(18.dp),
-            )
-        }
+        Text(
+            "Up to date at block ${fmtInt(values.lastOrNull() ?: 0)}. A line appears here as new blocks are checked.",
+            style = Type.body, color = p.mute,
+        )
         return
     }
     Canvas(modifier.clip(RoundedCornerShape(12.dp)).background(p.panel)) {
