@@ -72,7 +72,7 @@ private suspend fun shots(args: Array<String>) {
     run { m.go(Page.Node) }
     shot("6-node")
     run { m.explore(null) }
-    until("the newest blocks") { m.page == Page.Explorer(null) && m.explored.isNotEmpty() }
+    until("the newest blocks") { m.page == Page.Explorer(null) && m.explored.second.isNotEmpty() }
     shot("8-explorer")
     val withPayment = m.history.firstOrNull { !it.incoming && it.height != null }
     run { m.explore(withPayment?.txid ?: m.info!!.height.toString()) }

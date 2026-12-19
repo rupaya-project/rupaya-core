@@ -67,8 +67,8 @@ class DesktopModel(
     var heights: List<Int> by mutableStateOf(emptyList())
     /** Mining pays the phone's mining key, so this computer never holds what it mines. Null until unlocked. */
     var canMine: Boolean? by mutableStateOf(null)
-    /** What the explorer shows: rupx-cli explore's JSON lines. */
-    var explored: List<org.json.JSONObject> by mutableStateOf(emptyList())
+    /** What the explorer shows: rupx-cli explore's JSON lines, with the query they answer (a late refresh never mixes in). */
+    var explored: Pair<String?, List<org.json.JSONObject>> by mutableStateOf(null to emptyList())
     var mining: org.rupaya.wallet.Mining? by mutableStateOf(null)
     val threads = (Runtime.getRuntime().availableProcessors() / 2).coerceAtLeast(1)
     val network get() = vault.network
@@ -84,7 +84,7 @@ class DesktopModel(
                 if (i != null && (heights.lastOrNull() ?: -1) != i.height) heights = (heights + i.height).takeLast(120)
                 mining = withContext(io) { runCatching { vault.node.mining() }.getOrNull() }
                 pass?.let { p -> refresh(p) }
-                if (page == Page.Explorer(null)) withContext(io) { runCatching { vault.explore(null) }.getOrNull() }?.let { explored = it }
+                if (page == Page.Explorer(null)) withContext(io) { runCatching { vault.explore(null) }.getOrNull() }?.let { if (page == Page.Explorer(null)) explored = null to it }
                 delay(2000)
             }
         }
@@ -153,7 +153,7 @@ class DesktopModel(
     /** Look up a height, block hash or txid on this computer's own node; blank shows the newest blocks. */
     fun explore(query: String?) = act {
         val q = query?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
-        explored = withContext(io) { vault.explore(q) }
+        explored = q to withContext(io) { vault.explore(q) }
         page = Page.Explorer(q)
     }
 

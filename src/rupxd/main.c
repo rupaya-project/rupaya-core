@@ -2,7 +2,7 @@
  *   rupxd [-regtest|-testnet|-mainnet] [-datadir=DIR] [-listen=IP:PORT|-nolisten]
  *         [-connect=ADDR ...] [-rpc=SOCKET] [-filedir=DIR] [-qrdir=DIR] [-sms=DEVICE]
  *         [-proxy=IP:PORT] [-i2psam=IP:PORT] [-pt=EXE [-ptmethod=obfs4]] [-lan] [-bt]
- *         [-peerfile=FILE ...] [-externaladdr=ADDR] [-light] [-par=N]
+ *         [-peerfile=FILE ...] [-externaladdr=ADDR] [-light] [-par=N] [-nosignals]
  * -connect takes any PEERS-format address (IPv4, .onion, .b32.i2p, "ip:port#bridge-args") and
  * dials it over the matching transport. -proxy is a Tor SOCKS5 port; -i2psam an I2P SAM bridge;
  * -pt a pluggable-transport client (obfs4proxy, lyrebird); -lan finds peers by UDP multicast;
@@ -49,7 +49,7 @@ int rupxd_main(int argc, char **argv) {
     static rupx_transport t_tor = {&rupx_tcp_ops, NULL, 0}, t_i2p = {&rupx_tcp_ops, NULL, 0}, t_pt = {&rupx_tcp_ops, NULL, 0},
                           t_lan = {&rupx_lan_ops, NULL, 0}, t_bt = {&rupx_tcp_ops, NULL, 0};
     const char *connects[16], *peerfiles[8], *listen = listen_buf;
-    int n_connect = 0, n_peerfile = 0, i, nolisten = 0, err, light = 0, par = 0;
+    int n_connect = 0, n_peerfile = 0, i, nolisten = 0, err, light = 0, par = 0, nosignals = 0;
     struct sigaction sa;
 
     for (i = 1; i < argc; i++) {
@@ -74,6 +74,7 @@ int rupxd_main(int argc, char **argv) {
         else if (strncmp(a, "-peerfile=", 10) == 0 && n_peerfile < 8) peerfiles[n_peerfile++] = a + 10;
         else if (strncmp(a, "-externaladdr=", 14) == 0) snprintf(ext, sizeof ext, "%s", a + 14);
         else if (strcmp(a, "-light") == 0) light = 1;
+        else if (strcmp(a, "-nosignals") == 0) nosignals = 1; /* inside an app: Ctrl-C and SIGTERM stay the app's */
         else if (strncmp(a, "-par=", 5) == 0) par = (int)strtol(a + 5, NULL, 10);
         else {
             fprintf(stderr, "unknown option: %s\n", a);
@@ -144,8 +145,10 @@ int rupxd_main(int argc, char **argv) {
 
     memset(&sa, 0, sizeof sa);
     sa.sa_handler = on_signal;
-    sigaction(SIGINT, &sa, NULL);
-    sigaction(SIGTERM, &sa, NULL);
+    if (!nosignals) {
+        sigaction(SIGINT, &sa, NULL);
+        sigaction(SIGTERM, &sa, NULL);
+    }
     signal(SIGPIPE, SIG_IGN);
 
     while (!interrupted && !node.stop) {

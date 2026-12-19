@@ -20,6 +20,7 @@ fun main(args: Array<String>) {
     val vault = Vault(NativeBridge, home, network)
     val model = DesktopModel(vault, opt["connect"] ?: network.defaultPeer.replace("10.0.2.2", "127.0.0.1"))
     model.start()
+    Runtime.getRuntime().addShutdownHook(Thread { runCatching { vault.node.stopMining(); vault.stopNode() } }) // Ctrl-C, kill: stop the node first
     application {
         Window(
             onCloseRequest = { model.close(); exitApplication() },

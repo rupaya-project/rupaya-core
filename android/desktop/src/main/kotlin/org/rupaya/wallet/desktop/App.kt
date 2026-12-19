@@ -516,7 +516,7 @@ private fun NodePage(m: DesktopModel) {
 private fun ExplorerPage(m: DesktopModel, pg: Page.Explorer) {
     val p = LocalPalette.current
     var q by remember(pg) { mutableStateOf(pg.query ?: "") }
-    val rows = m.explored
+    val rows = m.explored.takeIf { it.first == pg.query }?.second ?: emptyList()
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         Text("EXPLORER", style = Type.label, color = p.metal)
         Spacer(Modifier.height(10.dp))
