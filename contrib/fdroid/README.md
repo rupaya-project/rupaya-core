@@ -12,8 +12,8 @@ recipe is `org.rupaya.wallet.yml`; the store text and icon are in `android/fastl
 - Store listing: title, short and full description, changelog for versionCode 1, 512 px icon.
 
 ## Still to do, in order
-1. **License.** The project has no LICENSE file. F-Droid takes only free software. Choose one,
-   add `LICENSE` at the root and put its SPDX id in the recipe.
+1. ~~**License.**~~ Done: MIT, in `LICENSE` at the root (the vendored libraries keep their
+   own licenses, listed in `vendor/VENDOR.md`).
 2. **Font license text.** Add the OFL.txt files listed in `android/FONTS.md`.
 3. **Public repo.** Push the code (with this branch merged) to a public git host and fill in
    the URLs. AGENTS.md T134 already plans publishing the code before mainnet.
