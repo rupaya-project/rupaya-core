@@ -453,7 +453,7 @@ int rupx_node_step(rupx_node *n) {
 }
 
 void rupx_node_close(rupx_node *n) {
-    rupx_natpmp_close(&n->map); /* the router forgets the port now, not in two hours */
+    rupx_natpmp_close(&n->map); /* asks the router once to forget the port; not waited for */
     rupx_rpc_close(n);
     rupx_aux_free(n);
     if (n->tcp.ops && n->tcp.impl) n->tcp.ops->close(&n->tcp); /* other transports belong to the caller */
