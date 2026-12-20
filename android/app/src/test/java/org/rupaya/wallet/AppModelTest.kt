@@ -83,6 +83,8 @@ class AppModelTest {
         override var peer = ""
         override var theme = "brass"
         override var network = "regtest"
+        override var notified = ""
+        override var letConnect = true
     }
 
     private fun setup(): Triple<AppModel, FakeBridge, MemPrefs> {
@@ -292,6 +294,50 @@ class AppModelTest {
         assertEquals(Network.REGTEST, Network.named("regtest"))
         assertEquals(Network.TESTNET, Network.named("mainnet")) // no mainnet before its genesis block exists
         assertEquals(listOf("mainnet", "testnet", "regtest"), Network.ALL.map { it.dirName })
+    }
+
+    /** Must not break: a payment notifies once when seen, never for history on the first load, never again after a restart. */
+    @Test fun paymentNotesSurviveARestartWithoutRepeating() = runBlocking {
+        val dir = Files.createTempDirectory("rupx").toFile()
+        val b = FakeBridge(dir)
+        val prefs = MemPrefs()
+        val got = mutableListOf<Pair<Note, String>>()
+        val m = AppModel(Wallet(b, dir), prefs, Dispatchers.Unconfined, onNotes = { l -> got += l.map { it.first to it.second.txid } })
+        m.start()
+        m.restoreWords(words.joinToString(" "))
+        b.payments += "old" // already in the wallet when it first loads
+        m.restore((m.screen as Screen.RestorePass).words, "long enough", "long enough")
+        m.refresh()
+        assertEquals(emptyList<Any>(), got)
+        b.payments += "new"
+        m.refresh()
+        assertEquals(listOf(Note.RECEIVED_SEEN to "new"), got)
+        m.refresh()
+        assertEquals(1, got.size)
+
+        val again = AppModel(Wallet(b, dir), prefs, Dispatchers.Unconfined, onNotes = { l -> got += l.map { it.first to it.second.txid } })
+        again.start()
+        again.unlock("long enough")
+        again.refresh()
+        assertEquals(1, got.size) // the restart says nothing again
+    }
+
+    @Test fun stopEndsMinerAndNodeAndOpeningAgainBringsItBack() = runBlocking {
+        val (m, b, _) = setup()
+        m.start()
+        m.restoreWords(words.joinToString(" "))
+        m.restore((m.screen as Screen.RestorePass).words, "long enough", "long enough")
+        m.startMining()
+        assertTrue(b.mine != null)
+        m.stopAll()
+        assertNull(b.mine)
+        assertFalse(m.mineWanted)
+        assertFalse(m.nodeUp)
+        assertTrue(b.calls.last().last() == "stop")
+        m.serviceTick() // a stopped node is left alone
+        assertFalse(m.nodeUp)
+        m.resumeNode()
+        assertTrue(m.nodeUp)
     }
 
     @Test fun anUnfinishedBackupIsDiscardedOnRestart() = runBlocking {

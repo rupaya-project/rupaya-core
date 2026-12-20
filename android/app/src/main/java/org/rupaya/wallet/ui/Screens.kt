@@ -49,6 +49,7 @@ import androidx.compose.material3.Text
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -909,13 +910,34 @@ fun SettingsScreen(m: AppModel) {
         }
         m.notice?.let { Text(message(it), style = Type.small, color = p.good, modifier = Modifier.padding(top = 8.dp)) }
         Spacer(Modifier.height(20.dp))
+        Row(
+            Modifier.fillMaxWidth().toggleable(value = m.letConnect, role = Role.Switch) { m.chooseLetConnect(it) },
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(stringResource(R.string.let_connect), style = Type.body, color = p.ink)
+                Text(stringResource(R.string.let_connect_body), style = Type.small, color = p.mute)
+            }
+            Spacer(Modifier.width(12.dp))
+            androidx.compose.material3.Switch(checked = m.letConnect, onCheckedChange = null)
+        }
+        Spacer(Modifier.height(20.dp))
         Secondary(stringResource(R.string.pair_computer)) { m.go(Screen.PairComputer) }
         Spacer(Modifier.height(28.dp))
         Text(stringResource(R.string.about).uppercase(), style = Type.label, color = p.mute)
         Spacer(Modifier.height(6.dp))
         val i = m.info
         Text(stringResource(R.string.about_node, m.wallet.network.dirName, i?.height ?: 0), style = Type.body, color = p.ink)
-        Text(androidx.compose.ui.res.pluralStringResource(R.plurals.peers, i?.peers ?: 0, i?.peers ?: 0), style = Type.body, color = p.ink)
+        Text(androidx.compose.ui.res.pluralStringResource(R.plurals.connected_nodes, i?.peers ?: 0, i?.peers ?: 0), style = Type.body, color = p.ink)
+        val r = m.reach
+        Text(
+            when {
+                r?.reachable == true && r.external.isNotEmpty() -> stringResource(R.string.reach_yes_at, r.external)
+                r?.reachable == true -> stringResource(R.string.reach_yes)
+                else -> stringResource(R.string.reach_no)
+            },
+            style = Type.body, color = if (r?.reachable == true) p.good else p.mute,
+        )
         Text("Rupaya 0.1.0 · no analytics, no crash reports", style = Type.small, color = p.mute)
     }
 }

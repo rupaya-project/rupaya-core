@@ -11,7 +11,9 @@ data class SendPreview(val amount: Long, val fee: Long, val total: Long)
 data class Mining(val on: Boolean, val hashes: Long, val threads: Int, val blocks: Long, val problem: Int)
 /** height: the block it is in (confirmed only); fee: what we paid (sent only). */
 data class Payment(val txid: String, val incoming: Boolean, val amount: Long, val state: String, val confirmations: Int,
-                   val height: Int? = null, val fee: Long? = null)
+                   val height: Int? = null, val fee: Long? = null, val mined: Boolean = false)
+/** From the node's getreachability: the router mapping, and whether a peer from outside came in. */
+data class Reach(val mapping: String, val external: String, val reachable: Boolean)
 
 /** Where the node and its peers live. The app runs a node of its own; there is no server. */
 data class Network(val flag: String, val dirName: String, val defaultPeer: String, val ready: Boolean = true) {
@@ -43,11 +45,20 @@ class Wallet(private val bridge: Bridge, filesDir: File, val network: Network = 
      * cannot find incoming payments yet (needs a protocol addition). Until then the app's node is
      * a full node; on regtest and testnet that is small.
      */
-    fun startNode(peer: String, light: Boolean = false): Boolean {
+    fun startNode(peer: String, light: Boolean = false, listen: Boolean = false, gateway: String? = null): Boolean {
         dir.mkdirs()
-        val args = base + "-nolisten" + (if (peer.isNotBlank()) listOf("-connect=$peer") else emptyList()) +
-            (if (light) listOf("-light") else emptyList())
-        return bridge.startNode(args)
+        return bridge.startNode(base + nodeArgs(peer, light, listen, gateway))
+    }
+
+    /** Ask the node to stop and wait (up to 10 s) until its thread has ended. */
+    fun stopNode() {
+        runCatching { bridge.call(base + "stop") }
+        repeat(100) { if (!bridge.nodeRunning()) return; Thread.sleep(100) }
+    }
+
+    fun reach(): Reach {
+        val r = one(listOf("getreachability")).getJSONObject("result")
+        return Reach(r.getString("mapping"), r.getString("external"), r.getBoolean("reachable"))
     }
 
     private fun lines(args: List<String>, pass: String? = null): List<JSONObject> {
@@ -96,6 +107,7 @@ class Wallet(private val bridge: Bridge, filesDir: File, val network: Network = 
             it.getString("txid"), it.getString("direction") == "in", Amount.parse(it.getString("amount")) ?: 0,
             it.getString("state"), it.getInt("confirmations"),
             if (it.has("height")) it.getInt("height") else null, if (it.has("fee")) Amount.parse(it.getString("fee")) else null,
+            it.optBoolean("mined"),
         )
     }.asReversed()
 
@@ -139,3 +151,13 @@ class Wallet(private val bridge: Bridge, filesDir: File, val network: Network = 
         file.renameTo(File(dir, "wallet.dat.unbacked-${System.currentTimeMillis()}"))
     }
 }
+
+/**
+ * rupxd's arguments for the phone. Testnet with no peer set: no -connect, the compiled-in seeds are
+ * dialed. Listening (and the router mapping, with the gateway the phone found, since Android hides
+ * the route table from apps) only when shouldListen said so; otherwise nothing is opened.
+ */
+fun nodeArgs(peer: String, light: Boolean, listen: Boolean, gateway: String?): List<String> =
+    (if (listen) listOf(gateway?.let { "-natgw=$it" } ?: "-natpmp=0") else listOf("-nolisten", "-natpmp=0")) +
+        (if (peer.isNotBlank()) listOf("-connect=$peer") else emptyList()) +
+        (if (light) listOf("-light") else emptyList())

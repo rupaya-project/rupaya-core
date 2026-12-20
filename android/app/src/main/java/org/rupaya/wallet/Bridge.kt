@@ -4,6 +4,8 @@ package org.rupaya.wallet
 interface Bridge {
     fun call(args: List<String>, passphrase: String? = null): String
     fun startNode(args: List<String>): Boolean
+    /** Whether the node thread still runs (it ends after the `stop` call). */
+    fun nodeRunning(): Boolean = false
     fun qr(text: String): QrMatrix?
     fun mineStart(rpc: String, key: String, threads: Int): Boolean
     fun mineStop()
@@ -17,6 +19,7 @@ class QrMatrix(val width: Int, private val modules: ByteArray) {
 object NativeBridge : Bridge {
     override fun call(args: List<String>, passphrase: String?): String = Rupx.call(args.toTypedArray(), passphrase)
     override fun startNode(args: List<String>): Boolean = Rupx.startNode(args.toTypedArray()) == 0
+    override fun nodeRunning() = Rupx.nodeRunning()
     override fun mineStart(rpc: String, key: String, threads: Int) = Rupx.mineStart(rpc, key, threads) == 0
     override fun mineStop() = Rupx.mineStop()
     override fun mineStatus(): LongArray = Rupx.mineStatus()

@@ -195,6 +195,39 @@
         <item quantity="one">%d peer connected</item>
         <item quantity="other">%d peers connected</item>
     </plurals>
+    <plurals name="connected_nodes">
+        <item quantity="one">Connected to %d node</item>
+        <item quantity="other">Connected to %d nodes</item>
+    </plurals>
+    <!-- Whether nodes outside can connect to this phone (getreachability). -->
+    <string name="reach_yes">This phone can be reached</string>
+    <!-- %s is the phone's address as others see it, e.g. 203.0.113.5:17865. -->
+    <string name="reach_yes_at">This phone can be reached at %s</string>
+    <string name="reach_no">Others cannot reach this phone (mobile data or router)</string>
+    <string name="let_connect">Let other nodes connect to this phone</string>
+    <string name="let_connect_body">Only on Wi-Fi while charging, and only if the router allows it (NAT-PMP or PCP). On mobile data a phone cannot be reached.</string>
+    <!-- The ongoing notification while the node runs. -->
+    <string name="status_starting">Rupaya node starting</string>
+    <string name="status_height">Rupaya node at block %d</string>
+    <string name="status_mining">Mining</string>
+    <string name="status_mining_paused">Mining paused</string>
+    <string name="status_stop">Stop</string>
+    <!-- Notification channel names, shown in the phone's settings. -->
+    <string name="channel_node">Node running</string>
+    <string name="channel_received">Coins arriving</string>
+    <string name="channel_received_confirmed">Coins confirmed</string>
+    <string name="channel_sent">Payments sent</string>
+    <string name="channel_block">Blocks found</string>
+    <!-- %s is an amount with its unit, e.g. 12.5 RUPX. -->
+    <string name="note_received">Coins arriving</string>
+    <string name="note_received_body">%s on its way to you. Wait for 6 blocks before you count on it.</string>
+    <string name="note_received_confirmed">Coins received</string>
+    <string name="note_received_confirmed_body">%s is now yours: 6 blocks deep.</string>
+    <string name="note_sent">Payment sent</string>
+    <string name="note_sent_body">Your payment of %s is in a block.</string>
+    <!-- %d is the block height. -->
+    <string name="note_block">Your phone found block %d</string>
+    <string name="note_block_body">%s mined, spendable after 180 blocks.</string>
     <string name="back">Back</string>
     <string name="error_generic">Something went wrong (%1$s).</string>
 </resources>

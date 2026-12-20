@@ -38,6 +38,10 @@ interface Prefs {
     var theme: String
     /** "testnet" or "regtest"; read once at start, so a change applies on the next start. */
     var network: String
+    /** PaymentNotes.saved for this network's wallet: what was already notified. */
+    var notified: String
+    /** "Let other nodes connect to this phone" (only ever on Wi-Fi while charging). */
+    var letConnect: Boolean
 }
 
 /** The phone's power, read from the system's battery broadcast. */
@@ -86,6 +90,12 @@ class AndroidPrefs(context: Context) : Prefs {
     override var theme: String
         get() = p.getString("theme", "indigo") ?: "indigo"
         set(v) = p.edit().putString("theme", v).apply()
+    override var notified: String
+        get() = p.getString("notified.${net.dirName}", "") ?: ""
+        set(v) { p.edit().putString("notified.${net.dirName}", v).commit() } // on disk before anything is posted
+    override var letConnect: Boolean
+        get() = p.getBoolean("let_connect", true)
+        set(v) = p.edit().putBoolean("let_connect", v).apply()
 }
 
 /**
@@ -97,7 +107,11 @@ class AppModel(
     val mnemonic: Mnemonic? = null, // null in tests that use made-up words; the core checks again on restore
     private val power: () -> PowerState? = { null },
     /** Lives as long as the process: the mining guard keeps checking with the app in the background. */
-    private val background: CoroutineScope? = null,
+    val background: CoroutineScope? = null,
+    /** Posts system notifications (NodeService); tests collect them. */
+    private val onNotes: (List<Pair<Note, Payment>>) -> Unit = {},
+    /** Should the node listen now (shouldListen), and the Wi-Fi gateway for the router mapping. */
+    private val conditions: () -> Pair<Boolean, String?> = { false to null },
 ) {
     var screen by mutableStateOf<Screen>(Screen.Welcome)
         private set
@@ -112,6 +126,14 @@ class AppModel(
         private set
     var nodeUp by mutableStateOf(false)
         private set
+    /** null: the node did not say (older node, or not running). */
+    var reach by mutableStateOf<Reach?>(null)
+        private set
+    /** The node was started listening (and mapping), see shouldListen. */
+    var listening = false
+        private set
+    private val listenSwitch = ListenSwitch()
+    private var notes: PaymentNotes? = null
     var balance by mutableStateOf<Balance?>(null)
         private set
     var history by mutableStateOf<List<Payment>>(emptyList())
@@ -147,7 +169,7 @@ class AppModel(
     fun start() {
         if (started) return
         started = true
-        nodeUp = wallet.startNode(prefs.peer)
+        startNode()
         screen = when {
             wallet.exists() && !prefs.backedUp -> {
                 wallet.discardUnbacked() // its address was never shown, so it holds nothing
@@ -156,6 +178,50 @@ class AppModel(
             }
             wallet.exists() -> Screen.Unlock
             else -> Screen.Welcome
+        }
+    }
+
+    private fun startNode() {
+        val (want, gateway) = conditions()
+        listening = want
+        nodeUp = wallet.startNode(prefs.peer, listen = want, gateway = gateway)
+    }
+
+    /** The app was opened again after Stop: the node comes back. */
+    suspend fun resumeNode() {
+        if (started && !nodeUp) withContext(io) { startNode() }
+    }
+
+    /** The notification's Stop: miner, then node. The app starts them again when it is opened. */
+    suspend fun stopAll() {
+        if (mineWanted || mining?.on == true) stopMining()
+        withContext(io) { wallet.stopNode() }
+        nodeUp = false
+        info = null
+        reach = null
+    }
+
+    /**
+     * NodeService calls this every few seconds while the app is in the background: node state,
+     * the wallet (and so notifications) when unlocked, and switching listening on or off when the
+     * phone's Wi-Fi and charging have changed for good (ListenSwitch).
+     */
+    suspend fun serviceTick(nowMs: Long = System.currentTimeMillis()) {
+        if (!nodeUp) return
+        if (pass != null) refresh()
+        else {
+            info = runCatching { withContext(io) { wallet.info() } }.getOrNull()
+            reach = runCatching { withContext(io) { wallet.reach() } }.getOrNull()
+        }
+        val (want, gateway) = conditions()
+        if (listenSwitch.due(want, listening, nowMs)) {
+            val wasMining = mining?.on == true
+            withContext(io) {
+                if (wasMining) wallet.stopMining() // the guard starts it again on the new node
+                wallet.stopNode()
+                listening = want
+                nodeUp = wallet.startNode(prefs.peer, listen = want, gateway = gateway)
+            }
         }
     }
 
@@ -200,6 +266,8 @@ class AppModel(
         if (busy) return // a second tap while the keys are made must not leave a stale error behind
         if (!passOk(p1, p2)) return
         val w = work { wallet.create(p1) } ?: return
+        prefs.notified = "" // a new wallet: its first load notifies nothing
+        notes = null
         pass = p1
         words = w
         prefs.backedUp = false
@@ -241,6 +309,8 @@ class AppModel(
         if (busy) return
         if (!passOk(p1, p2)) return
         work { wallet.restore(w, p1) } ?: return
+        prefs.notified = "" // what the words bring back is old news
+        notes = null
         pass = p1
         address = null // a forgotten-passphrase restore replaces the wallet that was open
         prefs.backedUp = true // the words came from the user's own paper
@@ -266,6 +336,15 @@ class AppModel(
     /** One refresh of node and wallet state; the home screen calls it every few seconds. */
     suspend fun refresh() {
         val p = pass ?: return
+        if (refreshing) return // the home screen and the service both poll; one at a time
+        refreshing = true
+        try { refreshNow(p) } finally { refreshing = false }
+    }
+
+    private var refreshing = false
+
+    private suspend fun refreshNow(p: String) {
+        reach = runCatching { withContext(io) { wallet.reach() } }.getOrNull()
         // Each wallet call decrypts the file (PBKDF2), so only read it again when a block arrived,
         // or every 8th poll (about 30 s) to catch payments still waiting for a block.
         val now = runCatching { withContext(io) { wallet.info() } }.getOrNull()
@@ -290,6 +369,10 @@ class AppModel(
             if (fresh != null && balance != null) justReceived = fresh // not on the first load
             balance = b
             history = h
+            val n = notes ?: PaymentNotes(prefs.notified).also { notes = it }
+            val due = n.update(h)
+            prefs.notified = n.saved // stored before posting: a crash loses a note, never doubles one
+            if (due.isNotEmpty()) onNotes(due)
             walletHeight = b.height
         } catch (e: Exception) { // WalletError or unreadable output: keep the last good screen
             if (e !is WalletError && e !is org.json.JSONException) throw e
@@ -426,6 +509,15 @@ class AppModel(
     fun setPeer(peer: String) {
         prefs.peer = peer.trim()
         notice = "peer_restart"
+    }
+
+    var letConnect by mutableStateOf(prefs.letConnect)
+        private set
+
+    /** Takes effect within a few minutes: the service restarts the node when it should listen (ListenSwitch). */
+    fun chooseLetConnect(v: Boolean) {
+        prefs.letConnect = v
+        letConnect = v
     }
 
     fun chooseTheme(t: String) {

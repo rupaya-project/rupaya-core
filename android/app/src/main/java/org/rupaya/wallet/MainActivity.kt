@@ -7,6 +7,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.launch
 import org.rupaya.wallet.ui.App
 
 class MainActivity : ComponentActivity() {
@@ -19,7 +20,16 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         val m = model(this)
         m.start()
+        NodeService.start(this)
         setContent {
+            // Ask to notify once the wallet is open, when "coins received" means something (Android 13+).
+            LaunchedEffect(m.screen == Screen.Home) {
+                if (m.screen == Screen.Home && android.os.Build.VERSION.SDK_INT >= 33 && !askedNotify &&
+                    checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                    askedNotify = true
+                    requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 1)
+                }
+            }
             // The 24 words and the quiz never appear in screenshots or the app switcher (FLAG_SECURE).
             LaunchedEffect(Unit) {
                 snapshotFlow { m.screen }.collect { s ->
@@ -47,8 +57,21 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /** Opened again after the notification's Stop: node and service come back. */
+    override fun onStart() {
+        super.onStart()
+        val m = shared ?: return
+        m.background?.launch {
+            m.resumeNode()
+            NodeService.start(this@MainActivity)
+        }
+    }
+
     companion object {
-        private var shared: AppModel? = null
+        private var askedNotify = false
+        /** The process's one model; NodeService drives it in the background. */
+        var shared: AppModel? = null
+            private set
 
         /** One model per process: the node, the unlocked wallet and the screen survive the activity. */
         fun model(a: ComponentActivity): AppModel = shared ?: run {
@@ -60,11 +83,13 @@ class MainActivity : ComponentActivity() {
                 mnemonic = Mnemonic(a.assets.open("bip39_english.txt").bufferedReader().readLines()),
                 power = { power(ctx) },
                 background = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Main),
+                onNotes = { NodeService.post(ctx, it) },
+                conditions = { NodeService.conditions(ctx, net, prefs.letConnect) },
             )
         }.also { shared = it }
 
         /** The sticky battery broadcast: plugged in, level, temperature (tenths of °C). */
-        private fun power(ctx: android.content.Context): PowerState? {
+        fun power(ctx: android.content.Context): PowerState? {
             val i = ctx.registerReceiver(null, android.content.IntentFilter(android.content.Intent.ACTION_BATTERY_CHANGED)) ?: return null
             val level = i.getIntExtra(android.os.BatteryManager.EXTRA_LEVEL, -1)
             val scale = i.getIntExtra(android.os.BatteryManager.EXTRA_SCALE, 100)
