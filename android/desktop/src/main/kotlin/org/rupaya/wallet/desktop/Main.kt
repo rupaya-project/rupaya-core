@@ -22,10 +22,12 @@ import kotlin.system.exitProcess
 
 /**
  * The desktop wallet: a full node on this computer and a watch-only savings vault. Arguments:
- * --datadir=DIR (default ~/.rupaya-desktop), --connect=HOST:PORT (a peer), --network=regtest|testnet.
+ * --datadir=DIR (default ~/.rupaya-desktop), --connect=HOST:PORT (a peer), --network=regtest|testnet,
+ * --selftest[=LOGFILE] (check the native core without a window, see selfTest; exit 0 when it works).
  */
 @OptIn(ExperimentalComposeUiApi::class)
 fun main(args: Array<String>) {
+    args.firstOrNull { it == "--selftest" || it.startsWith("--selftest=") }?.let { exitProcess(selfTest(it.substringAfter('=', ""))) }
     val opt = args.mapNotNull { a -> a.removePrefix("--").split("=", limit = 2).takeIf { it.size == 2 }?.let { it[0] to it[1] } }.toMap()
     val home = File(opt["datadir"] ?: File(System.getProperty("user.home"), ".rupaya-desktop").path)
     val chosen = File(home, "network")
@@ -58,10 +60,47 @@ fun main(args: Array<String>) {
         val recover = WindowExceptionHandlerFactory { WindowExceptionHandler { e -> model.recover(e); generation++ } }
         key(generation) {
             CompositionLocalProvider(LocalWindowExceptionHandlerFactory provides recover) {
-                Window(onCloseRequest = { model.close(); exitApplication() }, title = "Rupaya — developer preview", state = size) { App(model) }
+                Window(onCloseRequest = { model.close(); exitApplication() }, title = listOfNotNull("Rupaya", System.getProperty("rupx.version")).joinToString(" ") + " — developer preview", state = size) { App(model) }
             }
         }
     }
+}
+
+/**
+ * What the release workflow runs on each packaged app: librupx and libqrencode load (a QR code), a regtest
+ * node starts in a temporary folder and answers over its RPC socket, a wallet is made and saved twice (OS
+ * randomness, atomic file replace), and the node stops. Returns the exit code.
+ */
+fun selfTest(logFile: String): Int {
+    val log = StringBuilder()
+    fun say(s: String) { println(s); log.appendLine(s) }
+    val tmp = java.nio.file.Files.createTempDirectory("rupx-selftest").toFile()
+    val base = listOf("-regtest", "-datadir=${tmp.path}")
+    var ok = false
+    try {
+        val qr = NativeBridge.qr("rupx:selftest")
+        say("qr: ${qr?.width ?: "none"} modules wide")
+        check(qr != null && qr.width > 0) { "no QR code" }
+        check(NativeBridge.startNode(base + "-nolisten")) { "the node did not start" }
+        val info = (1..300).firstNotNullOfOrNull { NativeBridge.call(base + "getinfo").takeIf { "\"result\"" in it } ?: run { Thread.sleep(100); null } }
+        say("getinfo: ${info?.trim()}")
+        checkNotNull(info) { "no answer over the RPC socket" }
+        val pass = "selftest"
+        check("\"error\"" !in NativeBridge.call(base + listOf("wallet", "create"), pass)) { "wallet create failed" }
+        // Each savings address is saved before it is shown, so two different ones mean the file was replaced and reread.
+        val (a1, a2) = List(2) { NativeBridge.call(base + listOf("wallet", "savingsaddress"), pass).trim().also { say("savings address: $it") } }
+        check("\"address\"" in a1 && "\"address\"" in a2 && a1 != a2) { "the wallet was not saved and reopened" }
+        ok = true
+    } catch (e: Throwable) {
+        say("selftest failed: $e")
+    } finally {
+        runCatching { NativeBridge.call(base + "stop") }
+        repeat(100) { if (NativeBridge.nodeRunning()) Thread.sleep(100) }
+        say(if (ok) "selftest ok (rupx ${System.getProperty("rupx.version")}, ${System.getProperty("os.name")} ${System.getProperty("os.arch")})" else "selftest FAILED")
+        if (logFile.isNotEmpty()) runCatching { File(logFile).writeText(log.toString()) }
+        tmp.deleteRecursively()
+    }
+    return if (ok) 0 else 1
 }
 
 /** The same command line without the network and peer, which the new run reads from its saved files. */

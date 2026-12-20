@@ -2,7 +2,16 @@ package org.rupaya.wallet
 
 /** The native core (librupx.so): rupx-cli's commands and JSON, and the node on a thread. */
 object Rupx {
-    init { System.loadLibrary("rupx") }
+    init {
+        // The installed desktop app keeps librupx and libqrencode in its resources folder; libqrencode is
+        // loaded first because Windows does not look next to librupx for it. Elsewhere: java.library.path.
+        val lib = System.getProperty("compose.application.resources.dir")
+            ?.let { java.io.File(it, System.mapLibraryName("rupx")) }?.takeIf { it.isFile }
+        if (lib != null) {
+            lib.parentFile.listFiles { f -> "qrencode" in f.name }?.forEach { System.load(it.path) }
+            System.load(lib.path)
+        } else System.loadLibrary("rupx")
+    }
 
     /** One rupx-cli command line, without the program name. Returns its JSON lines. */
     @JvmStatic external fun call(args: Array<String>, passphrase: String?): String

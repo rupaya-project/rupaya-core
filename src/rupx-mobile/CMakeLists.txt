@@ -30,4 +30,12 @@ if(RUPX_DESKTOP_JNI AND NOT ANDROID)
   target_include_directories(rupx PRIVATE ${JNI_INCLUDE_DIRS} ${CMAKE_SOURCE_DIR}/vendor/qrencode ${CMAKE_SOURCE_DIR}/vendor/randomx/src)
   target_link_libraries(rupx PRIVATE rupx-mobile qrencode rupx_warnings)
   set_target_properties(rupx PROPERTIES LINKER_LANGUAGE CXX)
+  # Installed, librupx sits next to libqrencode in the app's resources folder (android/desktop).
+  if(APPLE)
+    set_target_properties(rupx PROPERTIES BUILD_RPATH "@loader_path")
+  elseif(WIN32)
+    set_target_properties(rupx PROPERTIES PREFIX "") # rupx.dll, the name System.loadLibrary("rupx") looks for
+  else()
+    set_target_properties(rupx PROPERTIES BUILD_RPATH "$ORIGIN")
+  endif()
 endif()

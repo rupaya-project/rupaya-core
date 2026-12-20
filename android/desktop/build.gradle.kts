@@ -25,17 +25,55 @@ dependencies {
 
 kotlin { jvmToolchain(17) }
 
-// librupx (src/rupx-mobile, -DRUPX_DESKTOP_JNI=ON), built by desktop-demo.sh into build-desktop/.
-val nativeDir = (findProperty("rupx.native") as String?) ?: rootDir.resolve("../build-desktop/src/rupx-mobile").canonicalPath
+// librupx (src/rupx-mobile, -DRUPX_DESKTOP_JNI=ON) and the libqrencode it links, built by desktop-demo.sh
+// (or the release workflow) into build-desktop/. -Prupx.build=DIR names another CMake build folder.
+val nativeBuild = file((findProperty("rupx.build") as String?) ?: rootDir.resolve("../build-desktop").path)
+val nativeDir = nativeBuild.resolve("src/rupx-mobile").canonicalPath
+
+val appVersion = "0.2.0" // with CMakeLists.txt and android/app
+
+// The two native libraries go into the app's resources folder, where Rupx.kt loads them from.
+val nativeResources = tasks.register<Sync>("nativeResources") {
+    from(nativeBuild) {
+        include("src/rupx-mobile/librupx.dylib", "src/rupx-mobile/librupx.so", "src/rupx-mobile/rupx.dll")
+        include("vendor/qrencode/libqrencode.4.dylib", "vendor/qrencode/libqrencode.so.4", "vendor/qrencode/libqrencode.dll")
+        eachFile { path = name }
+    }
+    includeEmptyDirs = false
+    into(layout.buildDirectory.dir("native/common"))
+    doLast {
+        val names = destinationDir.list().orEmpty()
+        check(names.any { "rupx" in it } && names.any { "qrencode" in it }) {
+            "librupx or libqrencode missing in $nativeBuild: build it with -DRUPX_DESKTOP_JNI=ON (android/desktop-demo.sh)"
+        }
+    }
+}
+tasks.matching { it.name == "prepareAppResources" }.configureEach { dependsOn(nativeResources) }
 
 compose.desktop {
     application {
         mainClass = "org.rupaya.wallet.desktop.MainKt"
-        jvmArgs += "-Djava.library.path=$nativeDir"
+        jvmArgs += "-Drupx.version=$appVersion"
         nativeDistributions {
             targetFormats(TargetFormat.Dmg, TargetFormat.Deb, TargetFormat.Msi)
             packageName = "Rupaya"
-            packageVersion = "1.0.0"
+            packageVersion = appVersion
+            description = "Rupaya desktop wallet"
+            vendor = "Rupaya"
+            appResourcesRootDir.set(layout.buildDirectory.dir("native"))
+            // jpackage refuses a macOS version whose first number is 0, so the app bundle says 1.x.y for 0.x.y.
+            // Only the bundle's own version field: the file name and the app itself say 0.x.y.
+            macOS {
+                bundleID = "org.rupaya.wallet.desktop"
+                packageVersion = "1." + appVersion.substringAfter('.')
+                dmgPackageVersion = packageVersion
+            }
+            windows {
+                menu = true
+                shortcut = true
+                upgradeUuid = "954dc479-af14-4893-8ac6-8bc6617bf32f" // fixed forever: lets a newer MSI replace an older one
+            }
+            linux { shortcut = true }
         }
     }
 }
