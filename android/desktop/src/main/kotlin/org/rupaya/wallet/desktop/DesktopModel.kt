@@ -58,10 +58,21 @@ fun requestAddressOk(a: String, net: org.rupaya.wallet.Network): Boolean {
     return Regex("^${hrp}1[a-z0-9]{20,80}$").matches(a)
 }
 
+/**
+ * The explorer's view of the candidate payment pays the request: an output to its address of exactly its amount.
+ * The wallet history alone only says "savings went out", not to whom.
+ */
+fun paysRequest(rows: List<org.json.JSONObject>, txid: String, r: Page.Request): Boolean =
+    rows.filter { it.optString("txid") == txid }.any { tx ->
+        val outs = tx.optJSONArray("outputs") ?: return@any false
+        (0 until outs.length()).map { outs.getJSONObject(it) }
+            .any { it.optString("to") == r.address && org.rupaya.wallet.Amount.parse(it.optString("amount")) == r.paisa }
+    }
+
 /** Screen state and the calls behind it. Native calls run on `io`, never on the UI thread. */
 class DesktopModel(
     private val vault: Vault,
-    private val peer: String,
+    private val peerAddr: String,
     private val io: CoroutineDispatcher = Dispatchers.IO,
     // Compose state is safe to write from any thread (snapshots), so no Swing main dispatcher is needed.
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
@@ -82,13 +93,16 @@ class DesktopModel(
     var explored: Pair<String?, List<org.json.JSONObject>> by mutableStateOf(null to emptyList())
     var mining: org.rupaya.wallet.Mining? by mutableStateOf(null)
     var peers: List<Peer> by mutableStateOf(emptyList())
+    /** The txid whose outputs this computer read and found paying the open request. */
+    var paidTx: String? by mutableStateOf(null)
+    private val notPaying = mutableSetOf<String>()
     val threads = (Runtime.getRuntime().availableProcessors() / 2).coerceAtLeast(1)
     val network get() = vault.network
     val trust get() = trustOf(info)
     private var pass: String? = null
 
     fun start() {
-        scope.launch(io) { vault.node.startNode(peer) }
+        scope.launch(io) { vault.node.startNode(peerAddr) }
         scope.launch {
             while (true) {
                 val i = withContext(io) { runCatching { vault.node.info() }.getOrNull() }
@@ -96,6 +110,13 @@ class DesktopModel(
                 if (i != null && (heights.lastOrNull() ?: -1) != i.height) heights = (heights + i.height).takeLast(120)
                 mining = withContext(io) { runCatching { vault.node.mining() }.getOrNull() }
                 pass?.let { p -> refresh(p) }
+                (page as? Page.Request)?.let { r ->
+                    val c = if (paidTx != null) null else approvedFor(r.copy(seen = r.seen + notPaying), history)
+                    if (c != null) {
+                        val rows = withContext(io) { runCatching { vault.explore(c.txid) }.getOrNull() }
+                        if (rows != null) { if (paysRequest(rows, c.txid, r)) paidTx = c.txid else notPaying += c.txid }
+                    }
+                }
                 if (page == Page.Node) peers = withContext(io) { runCatching { vault.peers() }.getOrDefault(emptyList()) }
                 if (page == Page.Explorer(null)) withContext(io) { runCatching { vault.explore(null) }.getOrNull() }?.let { if (page == Page.Explorer(null)) explored = null to it }
                 delay(2000)
@@ -152,7 +173,7 @@ class DesktopModel(
             paisa > (savings?.spendable ?: 0) -> "INSUFFICIENT_FUNDS"
             else -> null
         }
-        if (error == null) page = Page.Request(a, paisa!!, history.map { it.txid }.toSet())
+        if (error == null) { paidTx = null; notPaying.clear(); page = Page.Request(a, paisa!!, history.map { it.txid }.toSet()) }
     }
 
     /** Test networks only: mainnet has no genesis block until launch day, and the node refuses it before. */
@@ -195,6 +216,9 @@ class DesktopModel(
 
     /** Set by main: saves the choice and reopens the app on that network (the node runs once per process, as on the phone). */
     var switchTo: (org.rupaya.wallet.Network) -> Unit = {}
+    /** Set by main: saves a peer for this network and reopens the app to use it. */
+    var usePeer: (String) -> Unit = {}
+    val peer get() = peerAddr
 
     fun lock() { pass = null; savings = null; history = emptyList(); receive = null; canMine = null; page = Page.Unlock }
 

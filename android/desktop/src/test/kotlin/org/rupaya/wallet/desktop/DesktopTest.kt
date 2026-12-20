@@ -45,6 +45,24 @@ class DesktopTest {
         assert(!requestAddressOk("trupx1qdfde705ldf2d34x69yrdnsppsw08d72qtcwj66dcx86ymhtdex5wup6jpq", n)) // another network
     }
 
+    @Test fun aRequestIsPaidOnlyByAnOutputToItsAddressOfItsAmount() {
+        val r = Page.Request("rrupx1qshop", 250_000_000, emptySet())
+        fun tx(to: String, amt: String) = listOf(org.json.JSONObject("""{"txid":"t1","outputs":[{"type":"savings","amount":"17.49","to":"rrupx1qchange"},{"type":"savings","amount":"$amt","to":"$to"}]}"""))
+        assert(paysRequest(tx("rrupx1qshop", "2.50000000"), "t1", r))
+        assert(!paysRequest(tx("rrupx1qother", "2.50000000"), "t1", r)) // same amount, someone else
+        assert(!paysRequest(tx("rrupx1qshop", "2.4"), "t1", r))
+        assert(!paysRequest(tx("rrupx1qshop", "2.50000000"), "t2", r))
+    }
+
+    @Test fun aPairingCodeThatChangedOnTheWayIsRefused() {
+        val code = "rupxwatch1:regtest:0:0:" + "ab".repeat(64)
+        val copied = org.rupaya.wallet.PairingCode.withCheck(code)
+        assertEquals(code, org.rupaya.wallet.PairingCode.verified(copied))
+        assertNull(org.rupaya.wallet.PairingCode.verified(copied.replaceFirst("ab", "ac")))
+        assertNull(org.rupaya.wallet.PairingCode.verified(copied.dropLast(1) + "0".takeIf { !copied.endsWith("0") }.orEmpty().ifEmpty { "1" }))
+        assertEquals(code, org.rupaya.wallet.PairingCode.verified(code)) // from rupx-cli, no check: taken as is
+    }
+
     @Test fun addressLinesNeverEndInALoneCharacter() {
         for (len in 20..70) {
             val a = "x".repeat(len)

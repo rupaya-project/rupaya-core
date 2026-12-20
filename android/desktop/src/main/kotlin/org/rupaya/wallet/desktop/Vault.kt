@@ -33,7 +33,8 @@ class Vault(private val bridge: Bridge, home: File, val network: Network) {
     private fun one(args: List<String>, pass: String?) = lines(args, pass).firstOrNull() ?: throw WalletError("EMPTY")
 
     /** Make the watch-only wallet from the phone's pairing code. Returns how many savings keys it holds. */
-    fun pair(code: String, pass: String): Int = one(listOf("wallet", "watch", code.trim()), pass).getInt("keys")
+    fun pair(code: String, pass: String): Int =
+        one(listOf("wallet", "watch", org.rupaya.wallet.PairingCode.verified(code) ?: throw WalletError("BAD_CHECK")), pass).getInt("keys")
 
     fun savings(pass: String): Savings = one(listOf("wallet", "savings"), pass).let {
         Savings(Amount.parse(it.getString("savings")) ?: 0, Amount.parse(it.getString("spendable")) ?: 0,

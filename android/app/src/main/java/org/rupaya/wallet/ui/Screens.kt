@@ -940,7 +940,7 @@ fun PairComputerScreen(m: AppModel) {
                     modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(4.dp)).background(p.panel).padding(12.dp))
             }
             Spacer(Modifier.height(16.dp))
-            Primary(stringResource(if (copied) R.string.copied else R.string.copy_code)) { clip.setText(AnnotatedString(code)); copied = true }
+            Primary(stringResource(if (copied) R.string.copied else R.string.copy_code)) { clip.setText(AnnotatedString(org.rupaya.wallet.PairingCode.withCheck(code))); copied = true }
         }
         ErrorLine(m.error, reserve = true)
         Spacer(Modifier.height(12.dp))

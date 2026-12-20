@@ -36,6 +36,7 @@ fun main(args: Array<String>) {
     val peer = opt["connect"] ?: peerFile.takeIf { it.exists() }?.readText()?.trim() ?: network.defaultPeer.replace("10.0.2.2", "127.0.0.1")
     val vault = Vault(NativeBridge, home, network)
     val model = DesktopModel(vault, peer)
+    model.usePeer = { p -> home.mkdirs(); peerFile.writeText(p.trim()); model.switchTo(network) }
     model.switchTo = { net ->
         home.mkdirs(); chosen.writeText(net.dirName)
         val me = ProcessHandle.current().info()

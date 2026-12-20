@@ -426,7 +426,7 @@ private fun SpendPage(m: DesktopModel) {
 private fun RequestPage(m: DesktopModel, r: Page.Request) {
     val p = LocalPalette.current
     val text = SpendRequest.encode(r.address, r.paisa)
-    val done = approvedFor(r, m.history)
+    val done = m.paidTx?.let { t -> approvedFor(r, m.history.filter { it.txid == t }) } // its outputs, read here, pay this address
     if (done != null) { ApprovedPage(m, r, done); return }
     Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
         Qr(m.qr(text), if (LocalCompact.current) 220.dp else 270.dp)
@@ -447,8 +447,8 @@ private fun RequestPage(m: DesktopModel, r: Page.Request) {
                 Text("from savings · the phone adds the fee", style = Type.small, color = p.mute)
             }
             Spacer(Modifier.height(20.dp))
-            Step(1, "On your phone, open Send and paste this request (Copy text, below), or scan it.")
-            Step(2, "Check the amount and address there. Trust the phone.")
+            Step(1, "On your phone, open Send and paste this request (Copy text, below).")
+            Step(2, "Check the amount and address there. If they differ from this screen, believe the phone.")
             Step(3, "Approve. It shows here once a block holds it.")
             Spacer(Modifier.height(20.dp))
             var showText by remember { mutableStateOf(false) }
@@ -536,6 +536,17 @@ private fun NodePage(m: DesktopModel) {
             Text("NETWORK", style = Type.label, color = p.metal)
             Spacer(Modifier.height(6.dp))
             NetworkPicker(m)
+            if ((i?.peers ?: 0) == 0 && m.network != org.rupaya.wallet.Network.REGTEST) Text(
+                "No peers yet. The public ${m.network.dirName} has no seed node until it opens; enter the address of a node you know, or try Regtest on this computer.",
+                style = Type.small, color = p.ink, modifier = Modifier.padding(top = 10.dp).widthIn(max = 620.dp),
+            )
+            Spacer(Modifier.height(12.dp))
+            var peerText by remember { mutableStateOf(m.peer) }
+            Row(Modifier.widthIn(max = 620.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.weight(1f)) { Field(peerText, { peerText = it }, "Peer (host:port), optional", mono = true) }
+                Spacer(Modifier.width(12.dp))
+                Secondary("Use peer", enabled = peerText.trim() != m.peer && Regex("^[A-Za-z0-9.\\-]+:[0-9]{1,5}$").matches(peerText.trim())) { m.usePeer(peerText) }
+            }
         } }
         Spacer(Modifier.height(28.dp))
         val h = i?.height ?: 0
@@ -866,7 +877,8 @@ private fun ErrorLine(text: String?) {
         when (text) {
             "BAD_PASSPHRASE" -> "That passphrase does not open this strong box."
             "SHORT_PASSPHRASE" -> "Use at least 8 characters."
-            "BAD_CONFIG" -> "That is not a pairing code for this network."
+            "BAD_CONFIG" -> "That is not a whole pairing code for this network. Copy it again on the phone."
+            "BAD_CHECK" -> "This code changed on the way: a character is missing or different. Copy it again on the phone."
             "ALREADY_KNOWN" -> "This computer is already paired."
             else -> if (Regex("^[A-Z_]+$").matches(text)) "That did not work (${text.lowercase().replace('_', ' ')}). Nothing was sent." else text
         },
