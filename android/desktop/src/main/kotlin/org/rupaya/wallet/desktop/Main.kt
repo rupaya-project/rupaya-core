@@ -58,7 +58,7 @@ fun main(args: Array<String>) {
         val recover = WindowExceptionHandlerFactory { WindowExceptionHandler { e -> model.recover(e); generation++ } }
         key(generation) {
             CompositionLocalProvider(LocalWindowExceptionHandlerFactory provides recover) {
-                Window(onCloseRequest = { model.close(); exitApplication() }, title = "Rupaya", state = size) { App(model) }
+                Window(onCloseRequest = { model.close(); exitApplication() }, title = "Rupaya — developer preview", state = size) { App(model) }
             }
         }
     }

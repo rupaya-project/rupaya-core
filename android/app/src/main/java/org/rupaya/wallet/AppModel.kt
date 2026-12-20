@@ -378,7 +378,11 @@ class AppModel(
             return
         }
         val to = sendTo.trim()
-        val pv = work { wallet.previewSend(to, paisa, p, sendFromSavings) } ?: return
+        val pv = work { wallet.previewSend(to, paisa, p, sendFromSavings) }
+        if (pv == null) {
+            if (sendFromSavings && error in setOf("INSUFFICIENT_FUNDS", "BAD_ADDRESS")) error = "SAVINGS_$error"
+            return
+        }
         go(Screen.ConfirmSend(to, pv.amount, pv.fee, pv.total, sendFromSavings))
     }
 

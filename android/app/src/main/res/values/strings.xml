@@ -96,6 +96,8 @@
     <string name="sent_notice">Payment sent. It shows below once the network has it.</string>
     <string name="BAD_ADDRESS">That is not a Rupaya address for this network. Check it, or ask for it again.</string>
     <string name="AMOUNT_RANGE">Enter an amount, like 1.5, with at most 8 decimals.</string>
+    <string name="SAVINGS_INSUFFICIENT_FUNDS">Not enough in savings for this amount and its fee.</string>
+    <string name="SAVINGS_BAD_ADDRESS">Savings cannot pay this address. Ask your computer for a new request.</string>
     <string name="INSUFFICIENT_FUNDS">Not enough RUPX ready to spend for this amount and its fee.</string>
     <string name="FEE_TOO_LOW">The network asked for a higher fee. Try again in a moment.</string>
     <string name="MEMPOOL_CONFLICT">These coins are already in another payment that is waiting. Wait for a block, then try again.</string>

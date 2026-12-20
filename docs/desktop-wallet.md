@@ -4,7 +4,7 @@ A wallet for Mac, Linux and Windows that runs a full node and watches your post-
 It never holds your 24 words, so it cannot spend. The phone (or any `rupx-cli` wallet with the
 words) approves every payment out of savings.
 
-Status: prototype on regtest. It is not packaged yet and has not been run on Linux or Windows.
+Status: developer preview, tried on regtest only. It is not packaged yet, has not been run on Linux or Windows, and testnet has no seed peer yet (enter one on the Node page). It has not been run against the phone app on a real device.
 
 ## How it is built
 

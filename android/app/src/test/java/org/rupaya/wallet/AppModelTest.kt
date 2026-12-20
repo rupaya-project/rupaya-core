@@ -204,6 +204,9 @@ class AppModelTest {
         assertFalse(m.sendFromSavings)
         m.enterSendTo("rupr1qfriend") // a plain address is a plain payment from spending
         assertFalse(m.sendFromSavings)
+        m.enterSendTo("rupx:rupr1qshop?amount=9999.00000000&from=savings")
+        m.reviewSend()
+        assertEquals("SAVINGS_INSUFFICIENT_FUNDS", m.error) // says savings, not "ready to spend"
     }
 
     @Test fun sendRefusesBadAddressesAndTooMuch() = runBlocking {
