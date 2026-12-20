@@ -2,7 +2,9 @@
  * those of the RFCs' packet diagrams; every multi-byte field is big-endian. */
 #define _POSIX_C_SOURCE 200809L
 #define _DARWIN_C_SOURCE /* sysctl and sa_len for the macOS route table */
+#ifndef _DEFAULT_SOURCE /* the build defines it on Linux */
 #define _DEFAULT_SOURCE
+#endif
 #include "natpmp.h"
 
 #include <stdio.h>
