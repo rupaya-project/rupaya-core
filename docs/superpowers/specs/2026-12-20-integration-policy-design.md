@@ -458,9 +458,9 @@ script and sighash, ECDSA or P2WPKH-style 20-byte key hashes, `OP_HASH160`. We d
    outputs (§2.1 `PAY_PQ`), Schnorr-only keys with no signature malleability, typed outputs that a
    microcontroller can check (§2.1), and a sighash that lets an offline signer verify the fee (§2.6).
    Adding ECDSA and hash-of-key outputs adds attack surface and code that must build for MCUs.
-5. **BasicSwap showed the edge works.** The integrator whose core hard-codes Bitcoin script got four
-   node calls, per-swap keys and a Python library, with no consensus change. What remains there is
-   their side (basicswap/basicswap#948).
+5. **BasicSwap needed no consensus change.** The RUPX side (four node calls, per-swap keys and a
+   Python library) is built and tested on regtest. No BasicSwap swap has run yet: the rest is a change
+   in BasicSwap's core, which hard-codes Bitcoin script (basicswap/basicswap#948, unanswered).
 
 What we offer instead: tier 1 for software that only calls a wallet, tier 2 libraries and vectors
 for software that builds transactions.
