@@ -59,8 +59,8 @@ Dropped from the list below, on purpose:
   refund pays the same swap key, which the wallet scans for and can spend (coin kind `swap`). A
   restored wallet looks 20 keys ahead, so re-adding a swap's script finds it again. Swaps made
   before this keep working on the arrangement key.
-- `--locktime`: still open. `swap lock` takes blocks from the tip, so a block found between
-  BasicSwap's height read and the lock moves the refund by one block.
+- Exact refund height: **done 2026-12-20**. `swap lock <hash> <key> @<height> <amount>` locks to the
+  height BasicSwap agreed on (refused if already reached or more than 100,000 blocks away).
 
 Original list:
 1. `rupxd` RPC, all read-only except `sendrawtransaction` (exists):

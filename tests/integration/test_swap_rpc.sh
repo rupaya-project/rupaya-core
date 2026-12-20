@@ -68,7 +68,9 @@ wallet b2 arrange add "$SCRIPT1" | grep -q '"role":"recipient"' || fail "a resto
 
 # --- A second lock times out and is refunded: the watcher sees a spend with no preimage. ---------
 H1=$(height)
-S2=$(wallet a swap lock "$(wallet b swap secret | field hash)" "$KB2" 3 1 | tail -1); S2ID=$(echo "$S2" | field id)
+expect_err "a refund height already reached" wallet a swap lock "$HASH" "$KB2" "@$H1" 1
+S2=$(wallet a swap lock "$(wallet b swap secret | field hash)" "$KB2" "@$((H1 + 3))" 1 | tail -1); S2ID=$(echo "$S2" | field id)
+echo "$S2" | grep -q "\"refund_from_height\":$((H1 + 3))," || fail "the lock should refund at exactly $((H1 + 3)): $S2"
 REF1=$(echo "$SCRIPT1" | sed 's/.*b17520\([0-9a-f]\{64\}\)ac68$/\1/'); REF2=$(echo "$S2" | field script | sed 's/.*b17520\([0-9a-f]\{64\}\)ac68$/\1/')
 [ ${#REF1} = 64 ] && [ "$REF1" != "$REF2" ] || fail "each lock needs its own refund key: $REF1 $REF2"
 mined 3
