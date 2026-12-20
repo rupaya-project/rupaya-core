@@ -53,9 +53,8 @@ fun approvedFor(r: Page.Request, history: List<Payment>): Payment? =
  * carries two keys (about twice as long), and savings cannot pay one, so the phone would refuse the request.
  * The node checks the address fully; this only stops a request the phone must turn down.
  */
-/** A public network with no one to talk to: say so on the first screen instead of letting a stranger wait forever. */
-fun nothingToJoin(net: org.rupaya.wallet.Network, info: org.rupaya.wallet.NodeInfo?): Boolean =
-    net != org.rupaya.wallet.Network.REGTEST && info != null && info.peers == 0
+/** No one to talk to (no public network yet, or no practice chain running here): say so instead of letting a stranger wait forever. */
+fun nothingToJoin(info: org.rupaya.wallet.NodeInfo?): Boolean = info != null && info.peers == 0
 
 fun requestAddressOk(a: String, net: org.rupaya.wallet.Network): Boolean {
     val hrp = when (net) { org.rupaya.wallet.Network.MAINNET -> "rupx"; org.rupaya.wallet.Network.TESTNET -> "trupx"; else -> "rrupx" }

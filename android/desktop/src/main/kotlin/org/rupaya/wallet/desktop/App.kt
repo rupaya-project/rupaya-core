@@ -158,7 +158,7 @@ private fun TrustBadge(m: DesktopModel) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(9.dp).clip(RoundedCornerShape(5.dp)).background(if (t == Trust.VERIFIED) p.good else p.metal))
             Spacer(Modifier.width(10.dp))
-            Text(trustWords(t, m), style = Type.small, color = p.ink, maxLines = 1, softWrap = false)
+            Text(trustWords(t, m), style = Type.small, color = p.ink, maxLines = 2)
         }
         Text(
             "Full node · block ${fmtInt(m.info?.height ?: 0)}",
@@ -226,7 +226,11 @@ private fun PairPage(m: DesktopModel) {
             Text("Not paired yet", style = Type.small, color = p.mute)
         }
         Spacer(Modifier.width(if (LocalCompact.current) 36.dp else 56.dp))
-        Column(Modifier.weight(1.1f).widthIn(max = 560.dp).verticalScroll(rememberScrollState()).padding(vertical = 24.dp)) {
+        val scroll = rememberScrollState()
+        Box(Modifier.weight(1.1f).widthIn(max = 580.dp)) { // the bar says there is more below on a short window
+        androidx.compose.foundation.VerticalScrollbar(androidx.compose.foundation.rememberScrollbarAdapter(scroll), Modifier.align(Alignment.CenterEnd).fillMaxHeight(),
+            style = androidx.compose.foundation.ScrollbarStyle(16.dp, 6.dp, RoundedCornerShape(3.dp), 300, p.mute.copy(alpha = 0.55f), p.mute))
+        Column(Modifier.padding(end = 20.dp).verticalScroll(scroll).padding(vertical = 24.dp)) {
             Text("STRONG BOX", style = Type.label, color = p.metal)
             Spacer(Modifier.height(10.dp))
             Text("Keep your savings where you can see them, and the keys where no one can reach them.", style = display(), color = p.ink)
@@ -236,15 +240,19 @@ private fun PairPage(m: DesktopModel) {
                     "so it can never spend. Your phone does that.",
                 style = Type.body, color = p.mute,
             )
-            if (nothingToJoin(m.network, m.info)) {
+            if (nothingToJoin(m.info)) {
                 Spacer(Modifier.height(20.dp))
                 Card {
                     Text("Nothing to join yet", style = Type.title.copy(fontSize = 21.sp, lineHeight = 26.sp), color = p.ink)
                     Spacer(Modifier.height(6.dp))
-                    Text("No public ${m.network.dirName} is open yet, so this computer has no one to talk to. " +
-                        "To try it today, use the practice chain on this computer.", style = Type.small, color = p.mute)
-                    Spacer(Modifier.height(10.dp))
-                    Secondary("Use the practice chain") { m.switchTo(org.rupaya.wallet.Network.REGTEST) }
+                    Text(
+                        if (m.network == org.rupaya.wallet.Network.REGTEST)
+                            "The practice chain runs only when the demo runs on this computer (android/desktop-demo.sh, for developers). " +
+                                "It is not running, so there is no one to talk to."
+                        else "No public ${m.network.dirName} is open yet, so this computer has no one to talk to. " +
+                            "When one opens, this computer joins it by itself. This is a developer preview.",
+                        style = Type.small, color = p.mute,
+                    )
                 }
             }
             Spacer(Modifier.height(28.dp))
@@ -257,9 +265,13 @@ private fun PairPage(m: DesktopModel) {
             Text("It locks this window and the keys file on this computer. It cannot unlock any money.", style = Type.small, color = p.mute, modifier = Modifier.padding(top = 6.dp))
             Spacer(Modifier.height(20.dp))
             Primary("Pair", enabled = !m.busy && code.isNotBlank() && pass.length >= 8) { m.pair(code, pass) }
+            if (!m.busy && (code.isBlank() || pass.length < 8))
+                Text(if (code.isBlank()) "Paste the code from your phone to pair." else "The passphrase needs 8 characters or more.",
+                    style = Type.small, color = p.mute, modifier = Modifier.padding(top = 6.dp))
             ErrorLine(m.error)
             Spacer(Modifier.height(14.dp))
             NetworkLine(m)
+        }
         }
     }
 }
@@ -479,7 +491,7 @@ private fun RequestPage(m: DesktopModel, r: Page.Request) {
             val clip = androidx.compose.ui.platform.LocalClipboardManager.current
             Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
                 Primary(if (showText) "Copied" else "Copy request") { clip.setText(androidx.compose.ui.text.AnnotatedString(text)); showText = true }
-                Secondary("Done") { m.go(Page.Vault) }
+                Secondary("Stop watching") { m.go(Page.Vault) }
             }
             if (showText) {
                 Spacer(Modifier.height(12.dp))
@@ -504,9 +516,9 @@ private fun WaitingLine(m: DesktopModel, r: Page.Request) {
         Box(Modifier.size(8.dp).clip(RoundedCornerShape(4.dp)).background(p.metal))
         Spacer(Modifier.width(10.dp))
         Text(
-            "Waiting for your phone. This computer checks each new block (now ${fmtInt(m.info?.height ?: 0)})" +
-                if (min > 0) " · shown $min min ago." else ".",
-            style = Type.small, color = p.mute,
+            "Waiting for your phone. This page checks each new block (now ${fmtInt(m.info?.height ?: 0)})" +
+                (if (min > 0) " · shown $min min ago." else ".") + " Stay on it to see the approval.",
+            style = Type.body, color = p.ink,
         )
     }
     if (m.sawOtherPayment) Text("A payment left savings that does not match this request. If you meant this one, check the amount and address on the phone.",
@@ -795,9 +807,9 @@ private fun NetworkPicker(m: DesktopModel) {
     val p = LocalPalette.current
     var pick by remember { mutableStateOf<org.rupaya.wallet.Network?>(null) }
     val words = mapOf(
-        "testnet" to "Testnet · the public test network, test coins",
-        "regtest" to "Regtest · a private test chain on this computer",
-        "mainnet" to "Mainnet · real coins",
+        "testnet" to "Public test network · test coins",
+        "regtest" to "Practice chain on this computer · for developers",
+        "mainnet" to "Main network · real coins",
     )
     Column {
         org.rupaya.wallet.Network.ALL.forEach { net ->
@@ -833,7 +845,7 @@ private fun NetworkLine(m: DesktopModel) {
     val p = LocalPalette.current
     var open by remember { mutableStateOf(false) }
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        val name = mapOf("regtest" to "practice chain on this computer", "testnet" to "public test network", "mainnet" to "main network")
+        val name = mapOf("regtest" to "practice chain on this computer", "testnet" to "public test network", "mainnet" to "main network") // same words as NetworkPicker
         Text("Network: ${name[m.network.dirName] ?: m.network.dirName}  ${if (open) "▴" else "▾"}", style = Type.small, color = p.accent,
             modifier = Modifier.clickable { open = !open }.padding(8.dp))
         if (open) NetworkPicker(m)
