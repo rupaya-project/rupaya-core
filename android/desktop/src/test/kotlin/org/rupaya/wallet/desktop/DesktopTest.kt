@@ -3,6 +3,7 @@ package org.rupaya.wallet.desktop
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
+import org.rupaya.wallet.SpendRequest
 import org.rupaya.wallet.NodeInfo
 
 class DesktopTest {

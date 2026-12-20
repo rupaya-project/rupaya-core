@@ -1,5 +1,7 @@
 package org.rupaya.wallet.desktop
 
+import org.rupaya.wallet.SpendRequest
+
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.unit.Density
 import kotlinx.coroutines.delay

@@ -11,7 +11,7 @@ plugins {
 val phone = "../app/src/main/java/org/rupaya/wallet"
 sourceSets {
     main {
-        kotlin.srcDir(phone).include("org/rupaya/wallet/desktop/**", "Wallet.kt", "Amount.kt", "Bridge.kt", "Rupx.kt", "ui/Art.kt")
+        kotlin.srcDir(phone).include("org/rupaya/wallet/desktop/**", "Wallet.kt", "Amount.kt", "Bridge.kt", "Rupx.kt", "SpendRequest.kt", "ui/Art.kt")
         resources.srcDir("../app/src/main/res/font") // the brand fonts, shared with the phone
     }
 }

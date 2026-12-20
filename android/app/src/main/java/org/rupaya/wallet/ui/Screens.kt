@@ -773,10 +773,10 @@ fun SendScreen(m: AppModel) {
     Page {
         BackRow({ m.back() }, stringResource(R.string.send_title))
         Ltr {
-            Field(m.sendTo, { m.sendTo = it }, stringResource(R.string.send_to), mono = true, minLines = 2,
+            Field(m.sendTo, { m.enterSendTo(it) }, stringResource(R.string.send_to), mono = true, minLines = 2,
                 isError = m.error == "BAD_ADDRESS",
                 trailing = {
-                    TextButton(onClick = { clip.getText()?.text?.let { m.sendTo = it.trim() } }) {
+                    TextButton(onClick = { clip.getText()?.text?.let { m.enterSendTo(it.trim()) } }) {
                         Text(stringResource(R.string.paste), color = p.accent)
                     }
                 })
@@ -786,7 +786,14 @@ fun SendScreen(m: AppModel) {
             Field(m.sendAmount, { m.sendAmount = it }, stringResource(R.string.send_amount), last = true, onDone = submit,
                 keyboard = KeyboardType.Decimal, isError = m.error == "AMOUNT_RANGE" || m.error == "INSUFFICIENT_FUNDS")
         }
-        m.balance?.let {
+        if (m.sendFromSavings) {
+            LaunchedEffect(Unit) { m.loadSavings() }
+            Text(stringResource(R.string.from_savings).uppercase(), style = Type.label, color = p.accent, modifier = Modifier.padding(top = 10.dp))
+            m.savings?.let { Text(stringResource(R.string.savings_ready, Amount.format(it)), style = Type.small, color = p.mute, modifier = Modifier.padding(top = 4.dp)) }
+            TextButton(onClick = { m.sendFromSavings = false }, contentPadding = PaddingValues(0.dp)) {
+                Text(stringResource(R.string.pay_from_spending), style = Type.small, color = p.accent)
+            }
+        } else m.balance?.let {
             Text(stringResource(R.string.send_available, Amount.format(it.spendable)), style = Type.small, color = p.mute,
                 modifier = Modifier.padding(top = 6.dp))
         }
@@ -816,6 +823,7 @@ fun ConfirmSendScreen(m: AppModel, c: Screen.ConfirmSend) {
             Ltr { Text(Amount.format(value) + " RUPX", style = Type.body.copy(fontFeatureSettings = "tnum"), color = p.ink) }
         }
         line(R.string.send_fee, c.fee)
+        if (c.fromSavings) Text(stringResource(R.string.confirm_from_savings), style = Type.small, color = p.accent, modifier = Modifier.padding(bottom = 6.dp))
         Canvas(Modifier.fillMaxWidth().height(1.dp)) { drawRect(p.rule) }
         line(R.string.send_total, c.total, strong = true)
         Spacer(Modifier.height(20.dp))
@@ -902,6 +910,8 @@ fun SettingsScreen(m: AppModel) {
             Secondary(stringResource(R.string.save)) { m.setPeer(peer) }
         }
         m.notice?.let { Text(message(it), style = Type.small, color = p.good, modifier = Modifier.padding(top = 8.dp)) }
+        Spacer(Modifier.height(20.dp))
+        Secondary(stringResource(R.string.pair_computer)) { m.go(Screen.PairComputer) }
         Spacer(Modifier.height(28.dp))
         Text(stringResource(R.string.about).uppercase(), style = Type.label, color = p.mute)
         Spacer(Modifier.height(6.dp))
@@ -909,6 +919,32 @@ fun SettingsScreen(m: AppModel) {
         Text(stringResource(R.string.about_node, m.wallet.network.dirName, i?.height ?: 0), style = Type.body, color = p.ink)
         Text(androidx.compose.ui.res.pluralStringResource(R.plurals.peers, i?.peers ?: 0, i?.peers ?: 0), style = Type.body, color = p.ink)
         Text("Rupaya 0.1.0 · no analytics, no crash reports", style = Type.small, color = p.mute)
+    }
+}
+
+/** The code the desktop strong box pastes: public savings keys and the mining key, never a secret. */
+@Composable
+fun PairComputerScreen(m: AppModel) {
+    val p = pal()
+    val clip = LocalClipboardManager.current
+    var copied by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { m.loadPairing() }
+    Page {
+        BackRow({ m.back() }, stringResource(R.string.pair_computer))
+        Text(stringResource(R.string.pair_computer_body), style = Type.body, color = p.ink)
+        Spacer(Modifier.height(16.dp))
+        m.pairing?.let { code ->
+            Ltr {
+                // About 2,700 characters: the ends are enough to recognise it; Copy takes all of it.
+                Text(code.take(40) + " … " + code.takeLast(16), style = Type.mono.copy(fontSize = 13.sp, lineHeight = 19.sp), color = p.mute,
+                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(4.dp)).background(p.panel).padding(12.dp))
+            }
+            Spacer(Modifier.height(16.dp))
+            Primary(stringResource(if (copied) R.string.copied else R.string.copy_code)) { clip.setText(AnnotatedString(code)); copied = true }
+        }
+        ErrorLine(m.error, reserve = true)
+        Spacer(Modifier.height(12.dp))
+        Text(stringResource(R.string.pair_computer_safe), style = Type.small, color = p.mute)
     }
 }
 
@@ -931,6 +967,7 @@ fun App(m: AppModel) {
             is Screen.PaymentDetail -> PaymentDetailScreen(m, s.txid)
             is Screen.ConfirmSend -> ConfirmSendScreen(m, s)
             Screen.Settings -> SettingsScreen(m)
+            Screen.PairComputer -> PairComputerScreen(m)
         }
     }
 }

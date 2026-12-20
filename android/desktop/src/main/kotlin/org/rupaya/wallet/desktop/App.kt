@@ -1,5 +1,7 @@
 package org.rupaya.wallet.desktop
 
+import org.rupaya.wallet.SpendRequest
+
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween

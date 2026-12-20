@@ -25,8 +25,10 @@ sealed interface Screen {
     data object Send : Screen
     data class PaymentDetail(val txid: String) : Screen
     /** The last look before money moves: amount, fee, total and the address. */
-    data class ConfirmSend(val to: String, val amount: Long, val fee: Long, val total: Long) : Screen
+    data class ConfirmSend(val to: String, val amount: Long, val fee: Long, val total: Long, val fromSavings: Boolean = false) : Screen
     data object Settings : Screen
+    /** The pairing code a desktop strong box needs to watch savings: public keys only. */
+    data object PairComputer : Screen
 }
 
 /** What the app remembers between runs. Never the words or the passphrase. */
@@ -158,7 +160,8 @@ class AppModel(
     }
 
     fun go(s: Screen) {
-        val gated = s == Screen.Receive || s == Screen.Home || s == Screen.Send || s is Screen.ConfirmSend || s is Screen.PaymentDetail
+        val gated = s == Screen.Receive || s == Screen.Home || s == Screen.Send || s is Screen.ConfirmSend || s is Screen.PaymentDetail ||
+            s == Screen.PairComputer
         if (gated && (!prefs.backedUp || pass == null)) return // never show an address before the backup
         error = null
         screen = s
@@ -168,6 +171,7 @@ class AppModel(
         when (screen) {
             Screen.Receive, Screen.Settings, Screen.Send, is Screen.PaymentDetail -> go(Screen.Home)
             is Screen.ConfirmSend -> go(Screen.Send)
+            Screen.PairComputer -> go(Screen.Settings)
             Screen.CreatePass -> go(Screen.Welcome)
             Screen.RestoreWords -> go(if (wallet.exists()) Screen.Unlock else Screen.Welcome)
             is Screen.RestorePass -> go(Screen.RestoreWords)
@@ -340,6 +344,31 @@ class AppModel(
     /** The send form, kept while the user goes to the confirm screen and back. */
     var sendTo by mutableStateOf("")
     var sendAmount by mutableStateOf("")
+    /** Set by a desktop spend request: the payment comes out of savings, which only this phone can sign. */
+    var sendFromSavings by mutableStateOf(false)
+    var savings by mutableStateOf<Long?>(null)
+        private set
+    var pairing by mutableStateOf<String?>(null)
+        private set
+
+    /** Typed or pasted into "To": a desktop spend request (rupx:…&from=savings) fills the whole form. */
+    fun enterSendTo(text: String) {
+        val r = SpendRequest.decode(text)
+        if (r == null) { sendTo = text; return }
+        sendTo = r.first
+        sendAmount = Amount.cli(r.second).trimEnd('0').trimEnd('.')
+        sendFromSavings = true
+    }
+
+    suspend fun loadSavings() {
+        val p = pass ?: return
+        savings = work { wallet.savings(p) }
+    }
+
+    suspend fun loadPairing() {
+        val p = pass ?: return
+        if (pairing == null) pairing = work { wallet.pairingCode(p) }
+    }
 
     suspend fun reviewSend() {
         val p = pass ?: return
@@ -349,15 +378,17 @@ class AppModel(
             return
         }
         val to = sendTo.trim()
-        val pv = work { wallet.previewSend(to, paisa, p) } ?: return
-        go(Screen.ConfirmSend(to, pv.amount, pv.fee, pv.total))
+        val pv = work { wallet.previewSend(to, paisa, p, sendFromSavings) } ?: return
+        go(Screen.ConfirmSend(to, pv.amount, pv.fee, pv.total, sendFromSavings))
     }
 
     suspend fun confirmSend(c: Screen.ConfirmSend) {
         val p = pass ?: return
-        work { wallet.send(c.to, c.amount, p) } ?: return
+        work { wallet.send(c.to, c.amount, p, c.fromSavings) } ?: return
         sendTo = ""
         sendAmount = ""
+        sendFromSavings = false
+        savings = null
         notice = "sent"
         walletHeight = -1 // read balance and history again at the next refresh
         go(Screen.Home)
