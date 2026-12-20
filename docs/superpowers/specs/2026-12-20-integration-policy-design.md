@@ -1,7 +1,7 @@
 # Cheap integration at the edges: design
 
-Date: 2026-12-20. Status: **proposal, not approved, nothing built.** Building starts only when the
-owner approves this document.
+Date: 2026-12-20. Status: **decided** (owner, 2026-12-20; see "Decisions" at the end). Piece 1
+(deposit keys) is being built first; the other pieces wait for the triggers in "Order of work".
 
 **Base.** This spec assumes this week's swap work on branch `100x/desktop-wallet` is merged:
 2f017e1 and a851c2b (per-swap keys, SPEC §7.2; already on this branch), and ea38ffe (`swap lock
@@ -205,11 +205,15 @@ touched.
 ### Auth and exposure
 
 - **Cookie**, as Core: at start it writes `<datadir>/walletd.cookie` (mode 0600) holding
-  `__cookie__:<64 hex random>`, and accepts HTTP Basic auth with it. Optional `-rpcuser`/`-rpcpassword`
-  in the config file for software that cannot read a cookie.
-- **Loopback only.** It binds `127.0.0.1` and `::1`; any other `-rpcbind` is refused at start.
-  Remote access is an SSH tunnel or the operator's own TLS proxy (stated in the guide). No TLS in
-  the service.
+  `__cookie__:<64 hex random>`, and accepts HTTP Basic auth with it.
+- **Hashed credentials**, as Core's `rpcauth`: `-rpcauth=<user>:<salt>$<HMAC-SHA256(salt, password)>`
+  in the config file, for software that cannot read a cookie. No plain-text password option.
+- **Localhost by default.** It binds `127.0.0.1` and `::1`. It listens on another address only when
+  **both** `-rpcbind=<addr>` and `-rpcallowip=<range>` are given and at least one `-rpcauth` is set;
+  any one alone is refused at start. Connections from outside the allowed ranges are closed before
+  any byte is read. A remote bind prints a warning at start and in `getnetworkinfo` `warnings`.
+- **No TLS in the C code.** The guide recommends an SSH or WireGuard tunnel in front of any remote
+  use.
 - Default ports: 7866 mainnet, 17866 testnet, 27866 regtest (P2P port + 1).
 
 ### Keys in memory: locked and unlocked
@@ -314,9 +318,13 @@ rejected by the node, `-28` warming up, `-32601` unknown method, `-32700` parse 
 
 ### Risks
 
-- **New network-facing code holding a hot wallet.** Loopback-only, cookie auth, fuzzing and locked
-  mode reduce it; it still belongs in an outside review. It is not in the T133 audit scope today
-  (open question).
+- **New network-facing code holding a hot wallet.** Localhost by default, cookie or hashed
+  credentials, fuzzing and locked mode reduce it. It is in the outside-audit scope (T133), but there
+  is no audit budget now, so the guide and every release note call it **unaudited** until it is
+  audited. (Whether mainnet may launch without T133 at all is an owner decision about mainnet, outside
+  this spec.)
+- **Remote binding.** Plain HTTP across a network leaks credentials and amounts; the two-flag rule,
+  the start warning and the tunnel advice are the mitigation.
 - **A hand-written HTTP and JSON stack in C.** Kept to one request per connection and a 4 MB cap;
   fuzzed. A vendored parser (e.g. jsmn) would need a download and owner approval.
 - **Behaviour drift from Core.** Exchanges test against Core's exact behaviour in edge cases
@@ -331,7 +339,7 @@ rejected by the node, `-28` warming up, `-32601` unknown method, `-32700` parse 
 
 ### Scope
 
-`@rupaya/rupx` (name to confirm), in `contrib/js/`. Same scope as `contrib/basicswap/rupx_swap.py`,
+In `contrib/js/`; the package name is chosen when it is published (not before testnet has run). Same scope as `contrib/basicswap/rupx_swap.py`,
 plus what a withdrawal service needs: build payments to any address type and sign them, with the
 signing passed in or done by the library.
 
@@ -356,8 +364,8 @@ signing passed in or done by the library.
   helper can come later if asked).
 - **Dependencies:** `@noble/curves` and `@noble/hashes`, pinned to exact versions with a lockfile
   and integrity hashes. They are zero-dependency and externally audited; the Python library could
-  use stdlib only, but JavaScript has no synchronous SHA-256 in browsers and no secp256k1. Adding
-  them is a download: owner approval first.
+  use stdlib only, but JavaScript has no synchronous SHA-256 in browsers and no secp256k1. Approved
+  by the owner (2026-12-20).
 - ESM, TypeScript, Node 20+ and browsers, BigInt for amounts.
 
 ### Tests that would prove it
@@ -380,8 +388,8 @@ signing passed in or done by the library.
 - **A second implementation can drift.** The vectors and the differential test are what keep it
   honest; it has no other authority. SPEC.md stays the source.
 - **Node.js in CI.** A new toolchain on CI and on the owner's machine.
-- **Supply chain.** Two npm packages, pinned and integrity-checked. Publishing to npm needs an account
-  the owner controls (open question).
+- **Supply chain.** Two npm packages, pinned and integrity-checked. Not published to npm until the
+  testnet has run; account and name are settled then.
 - **Silent-payment sending with HSM keys** is not possible; the error and the guide must make that
   plain so nobody builds a payment that cannot be paid.
 
@@ -402,10 +410,11 @@ into a tier in its first screen and then gives each tier exactly what it needs.
 2. **Network facts** in one table: decimals 8 (1 RUPX = 10⁸ paisa), 2-minute blocks, coinbase
    maturity 180, address hrps and versions, ports (P2P 7865/17865/27865, `rupx-walletd`
    7866/17866/27866), fee per plain byte, minimum relay fee 10 paisa/byte, txid byte order,
-   recommended deposit confirmations (owner to set), supply and end of issuance.
+   recommended deposit confirmations (**30**, one hour, for now), supply and end of issuance.
 3. **Tier 1.** Run `rupxd` and `rupx-walletd`; the method table above; every difference from Core;
    deposit addresses and the look-ahead rule; backup (24 words plus your highest deposit index);
-   notifications; locked mode; remote access only through a tunnel.
+   notifications; locked mode; remote access (both `-rpcbind` and `-rpcallowip`, hashed credentials,
+   behind an SSH or WireGuard tunnel); `rupx-walletd` is **unaudited** until audited.
 4. **Tier 2.** SPEC.md (§2, §7, §9), the vectors and how to run them, `rupx_ref.py`, the TS library,
    `rupx_swap.py`, the `rupxd` socket RPC (`findoutputs`, `gettxout`, `getrawtransaction`,
    `sendrawtransaction`, `estimatefee`). Pitfalls: do not reverse txids; sighash commits to every
@@ -460,17 +469,19 @@ for software that builds transactions.
 
 ## Order of work and rough size
 
-| # | Piece | Depends on | Size (agent days, rough) |
-|---|---|---|---|
-| 1 | §7.5 deposit keys: SPEC text, vectors, wallet, `rupx-cli` commands, tests | owner approval of §7.5 | 2–3 |
-| 2 | Wallet groundwork: fork-point reorg rewind, file lock, locked state, `rupxd getinfo` fields | — | 2–3 |
-| 3 | `rupx-walletd`: HTTP + JSON + auth, ~25 methods, notifications, fuzz target, tests | 1, 2 | 8–10 |
-| 4 | TypeScript library and its three test layers | owner approval of the two npm dependencies; §7.5 vectors for its last test | 5–7 |
-| 5 | Integrator guide and its doc check | drafted after 1, finished after 3 and 4 | 1 |
+BasicSwap is the first DEX, so it comes before any tier-1 work (owner, 2026-12-20).
 
-Pieces 1 and 2 can run in parallel; 3 and 4 can run in parallel after that. About 4–5 weeks of agent
-time in all, before reviews. None of it touches consensus, so none of it moves T132–T134; but if the
-owner puts `rupx-walletd` in the audit scope, piece 3 must land before the audit starts.
+| # | Work | Starts when | Size (agent days, rough) |
+|---|---|---|---|
+| 1 | §7.5 deposit keys: SPEC text, vectors, wallet, `rupx-cli` commands, tests | now | 2–3 |
+| 2 | BasicSwap adaptor-signature route: BIP340 Schnorr adaptor signatures behind BasicSwap's `signTxOtVES` / `verifyTxOtVES` / `decryptOtVES` / `recoverEncKey` coin-interface methods (its core treats those signatures as opaque); the lock is a RUPX 2-of-2 (`k-of-n(2, A, B)`) with a CSV refund path. Own spec first; new crypto, so it joins the audit scope | the maintainers answer basicswap/basicswap#948 | to be sized in its spec |
+| 3 | `rupx-walletd` (piece 2), with its wallet groundwork (fork-point reorg rewind, file lock, locked state, `rupxd getinfo` fields, unconfirmed incoming payments) | a tier-1 exchange or processor is in view | 10–13 |
+| 4 | TypeScript library (piece 3) | a consumer appears | 5–7 |
+| 5 | Integrator guide (piece 4) | drafted after 1; each tier's section when its piece lands | 1 |
+
+The Python library (`contrib/basicswap/rupx_swap.py`) already covers BasicSwap's language, so the
+TypeScript library is not on the BasicSwap path. None of this touches consensus, so none of it moves
+T132–T134.
 
 ## Facts this spec relies on (checked 2026-12-20)
 
@@ -487,16 +498,21 @@ owner puts `rupx-walletd` in the audit scope, piece 3 must land before the audit
   (`atomic_swap_1.buildContractScript`, `basicswap.py:13436`), read at their commit `ba9db2e` and
   recorded in the BasicSwap plan on `100x/desktop-wallet`. This is the tier-3 pressure in practice.
 
-## Open questions only the owner can answer
+## Decisions (owner, 2026-12-20)
 
-1. **Deposit keys over silent-payment labels, with a 1,000-key look-ahead?** My guess: yes to both.
-2. **May `rupx-walletd` ever listen beyond localhost?** My guess: no; operators tunnel.
-3. **Does `rupx-walletd` (and the TS library) join the T133 audit scope?** My guess: `rupx-walletd`
-   yes, the TS library no (it has the vectors and the differential test).
-4. **npm:** publish the TS library? Under what name and whose account? And do you approve the two
-   `@noble` packages as dependencies (a download)? My guess: publish as `@rupaya/rupx` from a
-   project account, after testnet use.
-5. **Deposit confirmations to recommend in the guide** while hash power is small. My guess:
-   30 blocks (1 hour), lowered later.
-6. **Is there a first tier-1 exchange or processor in view?** Its method list would trim or extend
-   the table in piece 2.
+1. **Deposit keys, not silent-payment labels**, with a 1,000-key look-ahead past the highest paid
+   deposit key. The owner delegated the call. Reason: exchanges hand out addresses in bulk before
+   deposits arrive, and Bitcoin Core keeps a 1,000-key pool.
+2. **`rupx-walletd` listens on localhost by default.** Remote access only when both `-rpcbind=<addr>`
+   and `-rpcallowip=<range>` are given, with hashed credentials (Core `rpcauth` style), and a warning
+   at start. No TLS in C; the guide recommends an SSH or WireGuard tunnel in front.
+3. **`rupx-walletd` is in the outside-audit scope**, but there is no audit budget now: the guide and
+   release notes label it "unaudited" until it is audited. Skipping T133 entirely would be an owner
+   decision about mainnet, outside this spec.
+4. **TypeScript library:** use `@noble/curves` and `@noble/hashes`; do not publish to npm until the
+   testnet has run; choose the package name then.
+5. **Deposits:** the guide recommends 30 confirmations for now.
+6. **BasicSwap is the first DEX.** Order of work: deposit keys (§7.5); then the BasicSwap
+   adaptor-signature route, after the maintainers answer basicswap/basicswap#948; then
+   `rupx-walletd` when a tier-1 exchange is in view; then the TypeScript library when a consumer
+   appears.
