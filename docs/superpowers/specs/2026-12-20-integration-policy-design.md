@@ -3,6 +3,12 @@
 Date: 2026-12-20. Status: **proposal, not approved, nothing built.** Building starts only when the
 owner approves this document.
 
+**Base.** This spec assumes this week's swap work on branch `100x/desktop-wallet` is merged:
+2f017e1 and a851c2b (per-swap keys, SPEC §7.2; already on this branch), and ea38ffe (`swap lock
+@<height>`), 990d3f5 (`docs/basicswap.md`), 878afbf (`contrib/basicswap/rupx_swap.py`,
+`test_swap_python.sh`) and 0747948 (basicswap/basicswap#948), which are not. SPEC.md and the code
+cited below are identical on both branches; the four missing commits add only the files named.
+
 ## The policy
 
 The owner adopted it on 2026-12-20: **"RUPX adapts at the edges, never in consensus."**
@@ -475,8 +481,11 @@ owner puts `rupx-walletd` in the audit scope, piece 3 must land before the audit
 - `rupxd` RPC methods: `getinfo`, `getblockhash`, `getblock`, `gettweaks`, `getrawmempool`,
   `getmempooltweaks`, `gettxout`, `getrawtransaction`, `findoutputs`, `sendrawtransaction`,
   `estimatefee` (fixed at `RUPX_MIN_RELAY_FEERATE` = 10 paisa/byte), and others (`rpc.c`).
-- `contrib/basicswap/rupx_swap.py` and `docs/basicswap.md` are on branch `100x/desktop-wallet`
-  (commit 878afbf), not yet on `main`.
+- `contrib/basicswap/rupx_swap.py` and `docs/basicswap.md`: read from `100x/desktop-wallet`
+  (878afbf, 990d3f5); see "Base" above.
+- BasicSwap's core builds the swap script as Bitcoin script with 20-byte key hashes
+  (`atomic_swap_1.buildContractScript`, `basicswap.py:13436`), read at their commit `ba9db2e` and
+  recorded in the BasicSwap plan on `100x/desktop-wallet`. This is the tier-3 pressure in practice.
 
 ## Open questions only the owner can answer
 
