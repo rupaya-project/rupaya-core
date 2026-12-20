@@ -249,14 +249,14 @@ private fun PairPage(m: DesktopModel) {
                         if (m.network == org.rupaya.wallet.Network.REGTEST)
                             "The practice chain runs only when the demo runs on this computer (android/desktop-demo.sh, for developers). " +
                                 "It is not running, so there is no one to talk to."
-                        else "No public ${m.network.dirName} is open yet, so this computer has no one to talk to. " +
+                        else "The ${netName(m.network)} is not open yet, so this computer has no one to talk to. " +
                             "When one opens, this computer joins it by itself. This is a developer preview.",
                         style = Type.small, color = p.mute,
                     )
                 }
             }
             Spacer(Modifier.height(28.dp))
-            Step(1, "On your phone: Settings, then Pair a computer, then Copy code.")
+            Step(1, "On your phone: Settings, then Pair a computer, then Copy code. Get it to this computer, for example in a message to yourself.")
             Step(2, "Paste it here. It holds only public keys: whoever reads it can see your savings, never spend them.")
             Spacer(Modifier.height(16.dp))
             Field(code, { code = it }, "Pairing code (rupxwatch1:…)", mono = true, lines = 3)
@@ -443,7 +443,7 @@ private fun SpendPage(m: DesktopModel) {
         Primary("Show the request for my phone") { m.request(to, amount) }
         ErrorLine(m.error?.let {
             when (it) {
-                "BAD_ADDRESS" -> "That does not look like a Rupaya address for this network (${m.network.dirName})."
+                "BAD_ADDRESS" -> "That does not look like a Rupaya address for this network (${netName(m.network)})."
                 "SILENT_PAYMENT" -> "Savings cannot pay a private (silent-payment) address. Ask for a key or savings address instead."
                 "AMOUNT_RANGE" -> "Type an amount, like 12.5."
                 "INSUFFICIENT_FUNDS" -> "That is more than your savings hold."
@@ -483,7 +483,7 @@ private fun RequestPage(m: DesktopModel, r: Page.Request) {
                 Text("from savings · the phone adds the fee", style = Type.small, color = p.mute)
             }
             Spacer(Modifier.height(20.dp))
-            Step(1, "Copy the request, carry it to your phone, and paste it into Send.")
+            Step(1, "Copy the request and get it to your phone, for example in a message to yourself. Paste it into Send there.")
             Step(2, "Check the amount and address there. If they differ from this screen, believe the phone.")
             Step(3, "Approve. It shows here once a block holds it.")
             Spacer(Modifier.height(20.dp))
@@ -523,7 +523,7 @@ private fun WaitingLine(m: DesktopModel, r: Page.Request) {
     }
     if (m.sawOtherPayment) Text("A payment left savings that does not match this request. If you meant this one, check the amount and address on the phone.",
         style = Type.small, color = p.danger, modifier = Modifier.padding(top = 6.dp))
-    else if (min >= 10) Text("Nothing yet. Is the phone on the same network (${m.network.dirName}) and connected?",
+    else if (min >= 10) Text("Nothing yet. Is the phone on the same network (${netName(m.network)}) and connected?",
         style = Type.small, color = p.mute, modifier = Modifier.padding(top = 6.dp))
 }
 
@@ -571,7 +571,7 @@ private fun NodePage(m: DesktopModel) {
             Stat("Blocks checked", fmtInt(i?.height ?: 0))
             Stat("Headers known", fmtInt(i?.headers ?: 0))
             Stat("Peers", (i?.peers ?: 0).toString())
-            Stat("Network", m.network.dirName)
+            Stat("Network", netName(m.network).replaceFirstChar { it.uppercase() })
         }
         Spacer(Modifier.height(24.dp))
         if (m.peers.isNotEmpty()) {
@@ -597,7 +597,7 @@ private fun NodePage(m: DesktopModel) {
             Spacer(Modifier.height(6.dp))
             NetworkPicker(m)
             if ((i?.peers ?: 0) == 0 && m.network != org.rupaya.wallet.Network.REGTEST) Text(
-                "No peers yet. The public ${m.network.dirName} has no seed node until it opens; enter the address of a node you know, or try Regtest on this computer.",
+                "No peers yet. The ${netName(m.network)} has no seed node until it opens; enter the address of a node you know.",
                 style = Type.small, color = p.ink, modifier = Modifier.padding(top = 10.dp).widthIn(max = 620.dp),
             )
             Spacer(Modifier.height(12.dp))
@@ -640,7 +640,7 @@ private fun ExplorerPage(m: DesktopModel, pg: Page.Explorer) {
         Text("Every block, read from this computer's own copy.", style = display(), color = p.ink)
         Spacer(Modifier.height(8.dp))
         Text("No website is asked, so no one learns what you looked up." +
-            (if (m.network != org.rupaya.wallet.Network.MAINNET) " This is the ${m.network.dirName} network: its coins are test coins." else ""),
+            (if (m.network != org.rupaya.wallet.Network.MAINNET) " This is the ${netName(m.network)}: its coins are test coins." else ""),
             style = Type.body, color = p.mute)
         Spacer(Modifier.height(22.dp))
         Row(Modifier.widthIn(max = 808.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -808,7 +808,7 @@ private fun NetworkPicker(m: DesktopModel) {
     var pick by remember { mutableStateOf<org.rupaya.wallet.Network?>(null) }
     val words = mapOf(
         "testnet" to "Public test network · test coins",
-        "regtest" to "Practice chain on this computer · for developers",
+        "regtest" to "Practice chain · on this computer, for developers",
         "mainnet" to "Main network · real coins",
     )
     Column {
@@ -828,15 +828,20 @@ private fun NetworkPicker(m: DesktopModel) {
         }
         pick?.let { net ->
             Spacer(Modifier.height(10.dp))
-            Text("The app closes and opens again on ${net.dirName}. Each network keeps its own chain and its own pairing; nothing is lost.",
+            Text("The app closes and opens again on ${netName(net)}. Each network keeps its own chain and its own pairing; nothing is lost.",
                 style = Type.small, color = p.ink, modifier = Modifier.widthIn(max = 520.dp))
             Spacer(Modifier.height(10.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Primary("Switch to ${net.dirName}") { m.switchTo(net) }
+                Primary("Switch to ${netName(net)}") { m.switchTo(net) }
                 Secondary("Cancel") { pick = null }
             }
         }
     }
+}
+
+/** One name per network on every screen; the picker adds what each one is. */
+private fun netName(n: org.rupaya.wallet.Network) = when (n.dirName) {
+    "regtest" -> "practice chain"; "testnet" -> "public test network"; "mainnet" -> "main network"; else -> n.dirName
 }
 
 /** A quiet "Network: x" line that opens the picker, for the screens before the vault opens. */
@@ -845,8 +850,7 @@ private fun NetworkLine(m: DesktopModel) {
     val p = LocalPalette.current
     var open by remember { mutableStateOf(false) }
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        val name = mapOf("regtest" to "practice chain on this computer", "testnet" to "public test network", "mainnet" to "main network") // same words as NetworkPicker
-        Text("Network: ${name[m.network.dirName] ?: m.network.dirName}  ${if (open) "▴" else "▾"}", style = Type.small, color = p.accent,
+        Text("Network: ${netName(m.network)}  ${if (open) "▴" else "▾"}", style = Type.small, color = p.accent,
             modifier = Modifier.clickable { open = !open }.padding(8.dp))
         if (open) NetworkPicker(m)
     }
