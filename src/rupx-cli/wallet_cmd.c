@@ -99,6 +99,8 @@ static int load(rupx_wallet *w, const char *path, char *pass, size_t cap) {
 }
 
 
+static int cmp_txid(const void *a, const void *b) { return memcmp(a, b, 32); }
+
 static int fail_msg(int err, const char *msg) {
     fprintf(RUPX_OUT, "{\"error\":\"%s\",\"message\":\"%s\"}\n", rupx_err_name(err), msg);
     return 1;
@@ -362,6 +364,14 @@ int rupx_cli_wallet(rupx_net net, const char *path, int argc, char **argv) {
                rupx_pay_state_name(rupx_wallet_find_hist(&w, txid)->state), raw_len);
         print_rupx("fee", fee, "}\n");
     } else if (strcmp(cmd, "history") == 0) {
+        /* "mined": a block reward of ours (a coinbase coin), so the app can say "block found"
+         * instead of "coins received". Coinbase txids sorted once, then looked up. */
+        size_t nmined = 0;
+        uint8_t (*mined)[32] = malloc((w.n_coins ? w.n_coins : 1) * sizeof *mined);
+        if (!mined) { rupx_wallet_free(&w); return fail(RUPX_ERR_IO); }
+        for (i = 0; i < w.n_coins; i++)
+            if (w.coins[i].is_coinbase) memcpy(mined[nmined++], w.coins[i].txid, 32);
+        qsort(mined, nmined, 32, cmp_txid);
         for (i = 0; i < w.n_hist; i++) {
             char hex[65];
             const rupx_whist *h = &w.hist[i];
@@ -369,10 +379,12 @@ int rupx_cli_wallet(rupx_net net, const char *path, int argc, char **argv) {
             rupx_tohex(h->txid, 32, hex);
             fprintf(RUPX_OUT, "{\"txid\":\"%s\",\"state\":\"%s\",\"confirmations\":%u,\"direction\":\"%s\",", hex,
                    rupx_pay_state_name(h->state), rupx_pay_confirmations(h, tip), h->outgoing ? "out" : "in");
+            if (!h->outgoing && bsearch(h->txid, mined, nmined, 32, cmp_txid)) fprintf(RUPX_OUT, "\"mined\":true,");
             if (h->outgoing) print_rupx("fee", h->fee, ",");
             if (h->state == RUPX_PAY_CONFIRMED) fprintf(RUPX_OUT, "\"height\":%u,", h->height);
             print_rupx("amount", mag, "}\n");
         }
+        free(mined);
     } else if (strcmp(cmd, "coins") == 0) {
         for (i = 0; i < w.n_coins; i++) {
             char tx[65], x[65];
