@@ -46,7 +46,7 @@ private suspend fun shots(args: Array<String>) {
     }
     until("the node") { m.info != null }
     if (m.page == Page.Pair) {
-        if (opt["paironly"] == "1") { delay(3000); shot("1-pair-${vault.network.dirName}"); return } // the first screen a stranger sees
+        if (opt["paironly"] == "1") { delay(16_000); shot("1-pair-${vault.network.dirName}"); return } // the first screen a stranger sees
         shot("1-pair")
         run { m.pair(File(opt.getValue("pairing")).readText().trim(), pass) }
     } else {

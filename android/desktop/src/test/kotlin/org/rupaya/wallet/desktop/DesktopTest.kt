@@ -10,6 +10,24 @@ import org.rupaya.wallet.NodeInfo
 
 class DesktopTest {
     /** Honest status: "verified" only when every known header has its block checked and a peer is there. */
+    private class Cli(val answer: String) : org.rupaya.wallet.Bridge {
+        override fun call(args: List<String>, passphrase: String?) = answer
+        override fun startNode(args: List<String>) = true
+        override fun qr(text: String): org.rupaya.wallet.QrMatrix? = null
+        override fun mineStart(rpc: String, key: String, threads: Int) = false
+        override fun mineStop() {}
+        override fun mineStatus() = LongArray(0)
+    }
+
+    @Test fun aFullWalletFileIsNotTakenForAWatchOnlyOne() {
+        val dir = java.nio.file.Files.createTempDirectory("vault").toFile()
+        val net = org.rupaya.wallet.Network.REGTEST
+        assertTrue(Vault(Cli("""{"error":"WATCH_ONLY"}"""), dir, net).watchOnly("p"))
+        assertFalse(Vault(Cli("""{"address":"rrupx1qfull"}"""), dir, net).watchOnly("p")) // a file with the 24 words answers
+        assertEquals("BAD_PASSPHRASE", runCatching { Vault(Cli("""{"error":"BAD_PASSPHRASE"}"""), dir, net).watchOnly("p") }
+            .exceptionOrNull()?.let { (it as org.rupaya.wallet.WalletError).code })
+    }
+
     @Test fun noPeersSaysThereIsNothingToJoin() {
         assertTrue(nothingToJoin(org.rupaya.wallet.NodeInfo(0, 0, 0))) // also the practice chain without the demo running
         assertFalse(nothingToJoin(org.rupaya.wallet.NodeInfo(0, 0, 1)))

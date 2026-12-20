@@ -36,6 +36,14 @@ class Vault(private val bridge: Bridge, home: File, val network: Network) {
     fun pair(code: String, pass: String): Int =
         one(listOf("wallet", "watch", org.rupaya.wallet.PairingCode.verified(code) ?: throw WalletError("BAD_CHECK")), pass).getInt("keys")
 
+    /**
+     * True only for a watch-only file. `wallet address` is read-only: it answers on a wallet that holds the 24 words
+     * and refuses (WATCH_ONLY) on a watch file, so a full wallet pointed at by --datadir is caught before it opens.
+     */
+    fun watchOnly(pass: String): Boolean = try { one(listOf("wallet", "address"), pass); false } catch (e: WalletError) {
+        if (e.code == "WATCH_ONLY") true else throw e
+    }
+
     fun savings(pass: String): Savings = one(listOf("wallet", "savings"), pass).let {
         Savings(Amount.parse(it.getString("savings")) ?: 0, Amount.parse(it.getString("spendable")) ?: 0,
             Amount.parse(it.getString("pending_out")) ?: 0, it.getInt("height"))

@@ -31,7 +31,7 @@ Status: developer preview, tried on regtest only. It is not packaged yet, has no
   answers `WATCH_ONLY`, and the page asks you to pair again.
 - **Passphrase.** The passphrase encrypts the wallet file (PBKDF2-HMAC-SHA512 and
   ChaCha20-Poly1305, as for every wallet). It protects your privacy, not your money.
-- **Honest status.** The app says "Verified by this computer" only when its node has checked
+- **Honest status.** The app says "Checked by this computer" only when its node has checked
   every block it has headers for and it has at least one peer.
 
 ## Explorer

@@ -233,14 +233,16 @@ private fun PairPage(m: DesktopModel) {
         Column(Modifier.padding(end = 20.dp).verticalScroll(scroll).padding(vertical = 24.dp)) {
             Text("STRONG BOX", style = Type.label, color = p.metal)
             Spacer(Modifier.height(10.dp))
-            Text("Keep your savings where you can see them, and the keys where no one can reach them.", style = display(), color = p.ink)
+            Text("Keep your savings where you can see them, and the keys on your phone.", style = display(), color = p.ink)
             Spacer(Modifier.height(18.dp))
             Text(
                 "This computer checks every block itself and watches your savings. It never holds your 24 words, " +
                     "so it can never spend. Your phone does that.",
                 style = Type.body, color = p.mute,
             )
-            if (nothingToJoin(m.info)) {
+            var settled by remember { mutableStateOf(false) }
+            LaunchedEffect(Unit) { kotlinx.coroutines.delay(15_000); settled = true } // peers is 0 for the first polls of any start
+            if (settled && nothingToJoin(m.info)) {
                 Spacer(Modifier.height(20.dp))
                 Card {
                     Text("Nothing to join yet", style = Type.title.copy(fontSize = 21.sp, lineHeight = 26.sp), color = p.ink)
@@ -340,7 +342,7 @@ private fun VaultPage(m: DesktopModel) {
                 Text("Only your phone can spend", style = Type.title.copy(fontSize = 21.sp, lineHeight = 26.sp), color = p.ink)
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    "This computer holds public keys, not your 24 words. If it is stolen or infected, your savings stay where they are.",
+                    "This computer holds public keys, not your 24 words, so it cannot sign a payment. If it is stolen, a thief learns what you hold, not how to spend it.",
                     style = Type.small, color = p.mute,
                 )
             }
@@ -402,7 +404,7 @@ private fun ReceivePage(m: DesktopModel) {
                     Secondary("New address", enabled = !m.busy) { m.newAddress() }
                 }
             }
-            ErrorLine(m.error?.let { if (it == "RANGE") "Every savings key from your phone is in use. Pair again to get more." else it })
+            ErrorLine(m.error?.let { if (it == "RANGE") "No new savings address right now: 20 that you gave out are still unpaid, or this pairing's keys are used up. Give out one you already have." else it })
         }
         Spacer(Modifier.width(if (LocalCompact.current) 36.dp else 56.dp))
         if (addr != null) Qr(m.qr(addr.uppercase()), if (LocalCompact.current) 280.dp else 360.dp)
@@ -565,7 +567,7 @@ private fun NodePage(m: DesktopModel) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         Text("NODE AND MINING", style = Type.label, color = p.metal)
         Spacer(Modifier.height(10.dp))
-        Text("A full node. It trusts no one's word for a balance.", style = display(), color = p.ink)
+        Text("A full node. It checks every block's rules itself.", style = display(), color = p.ink)
         Spacer(Modifier.height(28.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             Stat("Blocks checked", fmtInt(i?.height ?: 0))
@@ -770,7 +772,7 @@ private fun MineCard(m: DesktopModel) {
             m.network == org.rupaya.wallet.Network.MAINNET ->
                 Text("Mining opens with the main network on launch day.", style = Type.body, color = p.mute)
             m.canMine == false -> {
-                Text("This pairing has no mining key. On your phone: Settings, then Pair a computer, then Copy code, and pair this computer again.",
+                Text("This pairing has no mining key. To mine, start this app with a new data folder (\u2011\u2011datadir) and pair it with the code your phone shows now.",
                     style = Type.body, color = p.mute)
             }
             else -> {
@@ -938,6 +940,7 @@ private fun ErrorLine(text: String?) {
         when (text) {
             "BAD_PASSPHRASE" -> "That passphrase does not open this strong box."
             "SHORT_PASSPHRASE" -> "Use at least 8 characters."
+            "NOT_WATCH" -> "This folder holds a full wallet with its 24 words. The strong box opens only a watch-only pairing. Use another folder (\u2011\u2011datadir)."
             "BAD_CONFIG" -> "That is not a whole pairing code for this network. Copy it again on the phone."
             "BAD_CHECK" -> "This code changed on the way: a character is missing or different. Copy it again on the phone."
             "ALREADY_KNOWN" -> "This computer is already paired."

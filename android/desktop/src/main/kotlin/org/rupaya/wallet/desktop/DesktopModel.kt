@@ -154,7 +154,10 @@ class DesktopModel(
     }
 
     fun unlock(passphrase: String) = act {
-        withContext(io) { vault.savings(passphrase) }
+        withContext(io) {
+            if (!vault.watchOnly(passphrase)) throw WalletError("NOT_WATCH") // never run with the 24 words in this process
+            vault.savings(passphrase)
+        }
         pass = passphrase
         refresh(passphrase)
         page = Page.Vault
