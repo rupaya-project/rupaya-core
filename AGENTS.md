@@ -109,6 +109,14 @@ phase 1 done: `rupxd` swap watcher calls (`findoutputs`, `gettxout`, `getrawtran
 `estimatefee`, `test_swap_rpc`) and per-swap keys (SPEC §7.2, `rupx-cli swap key`). Next: ask the
 BasicSwap maintainers (owner), then their Python interface (phase 2).
 
+**Integration policy** (spec: `docs/superpowers/specs/2026-12-20-integration-policy-design.md`):
+RUPX adapts at the edges, never in consensus. Done: deposit keys (SPEC §7.5,
+`m/352'/7865'/0'/5'/i`, version 1 addresses, 1,000-key look-ahead): `rupx-cli wallet
+depositaddress`, `wallet deposits [--paid]`, `wallet restore … --deposit-lookahead N`,
+`test_deposits`. Next, in the spec's order: BasicSwap adaptor signatures (after
+basicswap/basicswap#948 is answered), `rupx-walletd` when a tier-1 exchange is in view, the
+TypeScript library when a consumer appears.
+
 **Open, needing people or time** (tasks.md phase 10):
 - **T126 fuzz campaign:** `fuzz_script`, `fuzz_tx`, `fuzz_block` and `fuzz_envelope` each ran
   10⁹ inputs with 0 crashes. `fuzz_address`, `fuzz_auxpow` and `fuzz_pst` never ran. Results

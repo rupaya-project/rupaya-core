@@ -142,7 +142,7 @@ static void make_parents(const char *path) {
         }
 }
 
-static int create_or_restore(rupx_net net, const char *path, const char *phrase, uint32_t birth) {
+static int create_or_restore(rupx_net net, const char *path, const char *phrase, uint32_t birth, uint32_t deposits) {
     rupx_wallet w;
     char pass[256], words[512];
     uint8_t ent[32];
@@ -158,8 +158,10 @@ static int create_or_restore(rupx_net net, const char *path, const char *phrase,
         if (rupx_os_random(ent, 32)) return fail(RUPX_ERR_IO);
         birth = node_height() + 1; /* nothing before now can pay a brand-new wallet */
     }
-    if ((err = get_passphrase(pass, sizeof pass, 1)) || (err = rupx_wallet_init(&w, net, ent, birth)) ||
-        (err = rupx_wallet_save(&w, path, pass)))
+    if ((err = get_passphrase(pass, sizeof pass, 1)) || (err = rupx_wallet_init(&w, net, ent, birth)))
+        return fail(err);
+    w.deposit_next = deposits; /* §7.5: watch every deposit key the operator says was handed out */
+    if ((err = rupx_wallet_save(&w, path, pass)))
         return fail(err);
     if (!phrase) {
         rupx_keys_mnemonic(ent, words, sizeof words);
@@ -232,10 +234,21 @@ int rupx_cli_wallet(rupx_net net, const char *path, int argc, char **argv) {
     int err;
     const char *cmd = argc > 0 ? argv[0] : "";
 
-    if (strcmp(cmd, "create") == 0) return create_or_restore(net, path, NULL, 0);
-    if (strcmp(cmd, "restore") == 0) {
+    if (strcmp(cmd, "create") == 0) return create_or_restore(net, path, NULL, 0, 0);
+    if (strcmp(cmd, "restore") == 0) { /* restore "<24 words>" [birth] [--deposit-lookahead N] */
+        unsigned long birth = 0, deposits = 0;
+        int k;
+        char *end;
         if (argc < 2) return fail(RUPX_ERR_BAD_MNEMONIC);
-        return create_or_restore(net, path, argv[1], argc > 2 ? (uint32_t)strtoul(argv[2], NULL, 10) : 0);
+        for (k = 2; k < argc; k++) {
+            int la = strcmp(argv[k], "--deposit-lookahead") == 0;
+            const char *v = la ? (k + 1 < argc ? argv[++k] : "") : argv[k];
+            unsigned long n = strtoul(v, &end, 10);
+            if (!*v || *end || (la ? n >= RUPX_DEPOSIT_MAX : n > 0xffffffffUL)) return fail(RUPX_ERR_BAD_CONFIG);
+            if (la) deposits = n;
+            else birth = n;
+        }
+        return create_or_restore(net, path, argv[1], (uint32_t)birth, (uint32_t)deposits);
     }
     if (strcmp(cmd, "watch") == 0) return argc < 2 ? fail(RUPX_ERR_BAD_CONFIG) : watch_create(net, path, argv[1]);
     if ((err = get_passphrase(pass, sizeof pass, 0)) || (err = rupx_wallet_load_watch(&w, path, pass))) return fail(err);
@@ -290,6 +303,24 @@ int rupx_cli_wallet(rupx_net net, const char *path, int argc, char **argv) {
         w.pq_next = i0 + 1;
         err = rupx_wallet_save(&w, path, pass);
         if (!err) fprintf(RUPX_OUT, "{\"key\":\"%s\",\"address\":\"%s\"}\n", hex, addr);
+        memzero(pass, sizeof pass);
+        rupx_wallet_free(&w);
+        return err ? fail(err) : 0;
+    }
+    if (strcmp(cmd, "depositaddress") == 0) { /* §7.5, after the sync: never hand out a paid key */
+        char addr[RUPX_ADDRESS_MAX], hex[65];
+        uint8_t x[32];
+        uint32_t i0;
+        int beyond = 0;
+        if (!(err = rupx_wallet_deposit_issue(&w, &i0, x, &beyond)) && !(err = rupx_wallet_save(&w, path, pass))) {
+            rupx_keyaddr_encode(net, x, addr, sizeof addr);
+            rupx_tohex(x, 32, hex);
+            fprintf(RUPX_OUT, "{\"address\":\"%s\",\"key\":\"%s\",\"index\":%u,\"beyond_lookahead\":%s}\n", addr, hex, i0,
+                    beyond ? "true" : "false");
+            if (beyond)
+                fprintf(stderr, "note: more than %u unpaid deposit addresses in a row; to restore this wallet, pass "
+                                "--deposit-lookahead %u or more\n", RUPX_DEPOSIT_LOOKAHEAD, i0 + 1);
+        }
         memzero(pass, sizeof pass);
         rupx_wallet_free(&w);
         return err ? fail(err) : 0;
@@ -395,16 +426,36 @@ int rupx_cli_wallet(rupx_net net, const char *path, int argc, char **argv) {
             print_rupx("amount", mag, "}\n");
         }
         free(mined);
+    } else if (strcmp(cmd, "deposits") == 0) { /* every deposit address handed out; --paid: only those paid */
+        int paid_only = argc > 1 && strcmp(argv[1], "--paid") == 0;
+        uint32_t k;
+        fprintf(RUPX_OUT, "{\"next\":%u,\"used\":%u}\n", w.deposit_next, w.deposit_used);
+        for (k = 0; k < w.deposit_next; k++) {
+            char addr[RUPX_ADDRESS_MAX];
+            uint8_t x[32];
+            uint64_t got = 0;
+            size_t n = 0;
+            if ((err = rupx_wallet_deposit_key(&w, k, x))) break;
+            for (i = 0; i < w.n_coins; i++) {
+                const rupx_wcoin *c = &w.coins[i];
+                if (c->kind == RUPX_COIN_DEPOSIT && memcmp(c->x, x, 32) == 0) { got += c->amount; n++; }
+            }
+            if (paid_only && !n) continue;
+            rupx_keyaddr_encode(net, x, addr, sizeof addr);
+            fprintf(RUPX_OUT, "{\"index\":%u,\"address\":\"%s\",\"payments\":%zu,", k, addr, n);
+            print_rupx("received", got, "}\n");
+        }
+        if (err) { rupx_wallet_free(&w); return fail(err); }
     } else if (strcmp(cmd, "coins") == 0) {
         for (i = 0; i < w.n_coins; i++) {
             char tx[65], x[65];
             const rupx_wcoin *c = &w.coins[i];
-            static const char *const kinds[] = {"silent", "mining", "arrangement", "key", "savings", "swap", "unknown"};
+            static const char *const kinds[] = {"silent", "mining", "arrangement", "key", "savings", "swap", "deposit", "unknown"};
             if (c->state == RUPX_COIN_SPENT) continue;
             rupx_tohex(c->txid, 32, tx);
             rupx_tohex(c->x, 32, x);
             fprintf(RUPX_OUT, "{\"outpoint\":\"%s:%u\",\"key\":\"%s\",\"height\":%u,\"kind\":\"%s\",\"state\":\"%s\",", tx, c->index, x,
-                   c->height, kinds[c->kind < 6 ? c->kind : 6], c->state ? "pending" : "unspent");
+                   c->height, kinds[c->kind < 7 ? c->kind : 7], c->state ? "pending" : "unspent");
             print_rupx("amount", c->amount, "}\n");
         }
     } else {

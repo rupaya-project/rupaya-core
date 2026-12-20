@@ -138,6 +138,24 @@ static int check_addr(const rupx_vector *v, void *p) {
         (*n)++;
         return 0;
     }
+    if (strncmp(v->name, "deposit_", 8) == 0) { /* §7.5 deposit key: input = entropy || u32 LE index */
+        uint8_t sk[32], x[32], sx[32];
+        uint32_t i = (uint32_t)v->input[32] | (uint32_t)v->input[33] << 8 | (uint32_t)v->input[34] << 16 |
+                     (uint32_t)v->input[35] << 24;
+        RUPX_CHECK_EQ_INT(rupx_keys_from_entropy(v->input, &k), RUPX_OK);
+        RUPX_CHECK_EQ_INT(rupx_keys_deposit(&k, i, sk, x), RUPX_OK);
+        RUPX_CHECK_EQ_BYTES(sk, v->expected, 32);
+        RUPX_CHECK_EQ_BYTES(x, v->expected + 32, 32);
+        RUPX_CHECK_EQ_INT(rupx_keyaddr_encode(RUPX_NET_REGTEST, x, ka, sizeof ka), RUPX_OK);
+        RUPX_CHECK(strlen(ka) == v->expected_len - 64 && memcmp(ka, v->expected + 64, strlen(ka)) == 0);
+        RUPX_CHECK(rupx_dest_decode(RUPX_NET_REGTEST, ka, &d) == RUPX_OK && d.kind == RUPX_DEST_KEY &&
+                   memcmp(d.payload, x, 32) == 0);
+        RUPX_CHECK_EQ_INT(rupx_keys_swap(&k, i, sk, sx), RUPX_OK);
+        RUPX_CHECK(memcmp(sx, x, 32) != 0);
+        rupx_keys_wipe(&k);
+        (*n)++;
+        return 0;
+    }
     if (strncmp(v->name, "swap_", 5) == 0) { /* §7.2 swap key: input = entropy || u32 LE index */
         uint8_t sk[32], x[32];
         uint32_t i = (uint32_t)v->input[32] | (uint32_t)v->input[33] << 8 | (uint32_t)v->input[34] << 16 |
@@ -178,8 +196,8 @@ static int check_addr(const rupx_vector *v, void *p) {
 
 RUPX_TEST(test_addresses) {
     int n = 0;
-    RUPX_CHECK_EQ_INT(rupx_vectors_load(RUPX_VECTOR_DIR "/wallet_addrs.hex", check_addr, &n), 6);
-    RUPX_CHECK_EQ_INT(n, 6);
+    RUPX_CHECK_EQ_INT(rupx_vectors_load(RUPX_VECTOR_DIR "/wallet_addrs.hex", check_addr, &n), 11);
+    RUPX_CHECK_EQ_INT(n, 11);
 }
 
 RUPX_TEST(test_parse_rejects) {

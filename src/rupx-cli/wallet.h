@@ -11,7 +11,8 @@
  * our key address); SCRIPT = an arrangement output (x holds its script hash), never in balance. */
 enum { RUPX_COIN_SP = 0, RUPX_COIN_MINING = 1, RUPX_COIN_SCRIPT = 2, RUPX_COIN_KEY = 3,
        RUPX_COIN_PQ = 4, /* savings: x = SLH-DSA public key, tweak[0..3] = key index (u32 LE) */
-       RUPX_COIN_SWAP = 5 /* a claim or refund paid to swap key x (§7.2), tweak[0..3] = its index (u32 LE) */ };
+       RUPX_COIN_SWAP = 5, /* a claim or refund paid to swap key x (§7.2), tweak[0..3] = its index (u32 LE) */
+       RUPX_COIN_DEPOSIT = 6 /* paid to deposit key x (§7.5), tweak[0..3] = its index (u32 LE) */ };
 enum { RUPX_COIN_UNSPENT = 0, RUPX_COIN_PENDING = 1, RUPX_COIN_SPENT = 2 };
 /* Payment states (FR-027, data-model.md) */
 enum { RUPX_PAY_SIGNED_OFFLINE = 0, RUPX_PAY_SEEN = 1, RUPX_PAY_CONFIRMED = 2, RUPX_PAY_FAILED = 3 };
@@ -70,6 +71,11 @@ typedef struct {
     uint32_t swap_next;    /* §7.2: next swap key index never handed out */
     uint8_t (*swap_x)[32]; /* derived swap public keys 0 .. n_swap-1 (memory only, not saved) */
     uint32_t n_swap;
+    uint32_t deposit_next; /* §7.5: next deposit key index never handed out */
+    uint32_t deposit_used; /* highest paid deposit index + 1 (0: none); deposit_used <= deposit_next */
+    uint8_t (*deposit_x)[32];   /* derived deposit public keys 0 .. n_deposit-1 (memory only, not saved) */
+    uint32_t *deposit_sorted;   /* indices 0 .. n_deposit-1 ordered by key, for binary search */
+    uint32_t n_deposit;
 } rupx_wallet;
 
 #define RUPX_WALLET_KDF_ITERS 210000u
@@ -108,6 +114,17 @@ int rupx_wallet_pq_find(const rupx_wallet *w, const uint8_t pk[32], uint32_t *i)
 int rupx_wallet_swap_issue(rupx_wallet *w, uint32_t *i, uint8_t x[32]);
 int rupx_wallet_swap_find(rupx_wallet *w, const uint8_t x[32], uint32_t *i);
 int rupx_wallet_swap_secret(const rupx_wallet *w, uint32_t i, uint8_t sk[32]);
+
+/* §7.5 deposit keys. The wallet watches 0 .. max(deposit_next, deposit_used + RUPX_DEPOSIT_LOOKAHEAD) - 1.
+ * issue hands out key deposit_next (never blocked: past the window it sets *beyond). find looks a key
+ * up in that window and, on a hit, raises deposit_used (and deposit_next) past it. No watch-only. */
+#define RUPX_DEPOSIT_LOOKAHEAD 1000u
+#define RUPX_DEPOSIT_MAX (0x80000000u - RUPX_DEPOSIT_LOOKAHEAD) /* hardened indices only */
+int rupx_wallet_deposit_issue(rupx_wallet *w, uint32_t *i, uint8_t x[32], int *beyond);
+int rupx_wallet_deposit_find(rupx_wallet *w, const uint8_t x[32], uint32_t *i);
+int rupx_wallet_deposit_secret(const rupx_wallet *w, uint32_t i, uint8_t sk[32]);
+/* The deposit public key i, deriving it if needed (i < RUPX_DEPOSIT_MAX). */
+int rupx_wallet_deposit_key(rupx_wallet *w, uint32_t i, uint8_t x[32]);
 
 const char *rupx_pay_state_name(uint8_t state);
 

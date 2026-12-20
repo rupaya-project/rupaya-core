@@ -651,9 +651,29 @@ valid x-only key.
 A transaction that spends only `PAY_SCRIPT` and `PAY_PQ` outputs has no key input, so it cannot pay a
 silent-payment address (§9.2): payments out of arrangements go to version 1, 2 or 3 addresses.
 
+Version 1 addresses are also how a wallet hands out deposit keys (§7.5).
+
 Vectors: `tests/vectors/scripts_arrangements.hex` (every path of every template through the VM,
 in the §3 script-vector format), `tests/vectors/wallet_addrs.hex` (arrangement key, version 1,
 2 and 3 addresses)
+
+### §7.5 Deposit keys
+
+A wallet that must tell payments apart (a shop's invoices, an exchange's customers) hands out
+**deposit keys**. Deposit key `i` is at `m/352'/7865'/0'/5'/i` (derived like §9.1), x-only, and is
+paid through a version 1 address (§7.4). Each request for a deposit address uses the next unused
+`i`. A payment to deposit key `i` is a `PAY_KEY` output with that key, spent like any key output
+(§2.7).
+
+A wallet MUST recognise payments to every deposit key it has handed out and to at least the 1,000
+keys after its highest paid one. A restoring wallet derives keys in order, starting with that
+window, and widens it as payments are found; it SHOULD let its operator widen it further. A wallet
+MAY hand out keys past the window, but a restore then finds them only if told to look that far.
+
+Deposit keys are reused if a payer pays the same address twice, and anyone who sees the address
+can follow its payments; silent-payment addresses (§9) remain the private default for people.
+
+Vectors: `tests/vectors/wallet_addrs.hex` (`deposit_i` rows)
 
 ## §8 Upgrades
 

@@ -50,6 +50,8 @@ void rupx_wallet_free(rupx_wallet *w) {
     free(w->coins);
     free(w->pq_pk);
     free(w->swap_x);
+    free(w->deposit_x);
+    free(w->deposit_sorted);
     rupx_keys_wipe(&w->keys);
     memset(w, 0, sizeof *w);
 }
@@ -196,6 +198,86 @@ int rupx_wallet_swap_secret(const rupx_wallet *w, uint32_t i, uint8_t sk[32]) {
     return rupx_keys_swap(&w->keys, i, sk, x);
 }
 
+static const rupx_wallet *deposit_cmp_w;
+static int deposit_cmp(const void *a, const void *b) {
+    return memcmp(deposit_cmp_w->deposit_x[*(const uint32_t *)a], deposit_cmp_w->deposit_x[*(const uint32_t *)b], 32);
+}
+
+/* Derive deposit keys until n_deposit >= n and keep deposit_sorted ordered by key. */
+static int deposit_extend(rupx_wallet *w, uint32_t n) {
+    uint8_t sk[32];
+    uint32_t k;
+    if (w->watch_only || n > RUPX_DEPOSIT_MAX) return RUPX_ERR_RANGE;
+    if (n <= w->n_deposit) return RUPX_OK;
+    {
+        uint8_t(*p)[32] = realloc(w->deposit_x, (size_t)n * 32);
+        uint32_t *s;
+        if (!p) return RUPX_ERR_IO;
+        w->deposit_x = p;
+        if (!(s = realloc(w->deposit_sorted, (size_t)n * sizeof *s))) return RUPX_ERR_IO;
+        w->deposit_sorted = s;
+    }
+    for (k = w->n_deposit; k < n; k++) {
+        int err = rupx_keys_deposit(&w->keys, k, sk, w->deposit_x[k]);
+        memzero(sk, sizeof sk);
+        if (err) return err;
+        w->deposit_sorted[k] = k;
+    }
+    w->n_deposit = n;
+    deposit_cmp_w = w; /* shortcut: re-sorts everything on growth; fine while windows are thousands of keys */
+    qsort(w->deposit_sorted, n, sizeof *w->deposit_sorted, deposit_cmp);
+    return RUPX_OK;
+}
+
+static uint32_t deposit_window(const rupx_wallet *w) {
+    uint32_t want = w->deposit_used + RUPX_DEPOSIT_LOOKAHEAD;
+    if (want < w->deposit_next) want = w->deposit_next;
+    return want > RUPX_DEPOSIT_MAX ? RUPX_DEPOSIT_MAX : want;
+}
+
+int rupx_wallet_deposit_key(rupx_wallet *w, uint32_t i, uint8_t x[32]) {
+    int err;
+    if (i >= RUPX_DEPOSIT_MAX) return RUPX_ERR_RANGE;
+    if ((err = deposit_extend(w, i + 1))) return err;
+    memcpy(x, w->deposit_x[i], 32);
+    return RUPX_OK;
+}
+
+int rupx_wallet_deposit_issue(rupx_wallet *w, uint32_t *i, uint8_t x[32], int *beyond) {
+    int err;
+    if (w->deposit_next >= RUPX_DEPOSIT_MAX - 1) return RUPX_ERR_RANGE;
+    if ((err = rupx_wallet_deposit_key(w, w->deposit_next, x))) return err;
+    *i = w->deposit_next++;
+    *beyond = *i >= w->deposit_used + RUPX_DEPOSIT_LOOKAHEAD; /* a restore finds it only if told to look this far */
+    return RUPX_OK;
+}
+
+int rupx_wallet_deposit_find(rupx_wallet *w, const uint8_t x[32], uint32_t *i) {
+    uint32_t lo = 0, hi;
+    if (w->watch_only || deposit_extend(w, deposit_window(w))) return 0;
+    hi = w->n_deposit;
+    while (lo < hi) {
+        uint32_t mid = lo + (hi - lo) / 2;
+        int c = memcmp(w->deposit_x[w->deposit_sorted[mid]], x, 32);
+        if (c == 0) {
+            if (w->deposit_sorted[mid] >= deposit_window(w)) return 0; /* derived for display, not watched */
+            *i = w->deposit_sorted[mid];
+            if (*i >= w->deposit_used) w->deposit_used = *i + 1; /* never lowered, not even by a reorg */
+            if (w->deposit_used > w->deposit_next) w->deposit_next = w->deposit_used; /* never hand out a paid key */
+            return 1;
+        }
+        if (c < 0) lo = mid + 1;
+        else hi = mid;
+    }
+    return 0;
+}
+
+int rupx_wallet_deposit_secret(const rupx_wallet *w, uint32_t i, uint8_t sk[32]) {
+    uint8_t x[32];
+    if (w->watch_only) return RUPX_ERR_BAD_CONFIG;
+    return rupx_keys_deposit(&w->keys, i, sk, x);
+}
+
 uint32_t rupx_wallet_pq_issue_index(const rupx_wallet *w) {
     /* Reusing an unpaid key is safe for funds (SLH-DSA is stateless) and costs only a little privacy. */
     return w->pq_next < w->pq_used + RUPX_PQ_GAP ? w->pq_next : w->pq_used;
@@ -207,7 +289,7 @@ static size_t plaintext_size(const rupx_wallet *w) {
     size_t n = 32 + 4 + 4 + 32 + 10 + w->n_coins * (32 + 4 + 8 + 1 + 32 + 32 + 4 + 1 + 1) + 10, i;
     for (i = 0; i < w->n_hist; i++) n += 32 + 1 + 1 + 4 + 8 + 8 + 10 + w->hist[i].raw_len;
     for (i = 0, n += 10; i < w->n_arr; i++) n += 10 + w->arr[i].script_len + 1 + 32;
-    n += 4 + 4 + 10 + 32 * (size_t)w->n_pq + 32 + 4;
+    n += 4 + 4 + 10 + 32 * (size_t)w->n_pq + 32 + 4 + 8;
     return n;
 }
 
@@ -260,14 +342,18 @@ int rupx_wallet_save(const rupx_wallet *w, const char *path, const char *passphr
         rupx_write_raw(&pw, w->arr[i].preimage, 32);
     }
     /* Savings keys (added with post-quantum savings; older files load with none). */
-    if (w->pq_next || w->n_pq || w->swap_next) { /* without savings or swaps the file stays in the v0.2 format */
+    if (w->pq_next || w->n_pq || w->swap_next || w->deposit_next) { /* without savings, swaps or deposits: the v0.2 format */
         rupx_write_u32(&pw, w->pq_next);
         rupx_write_u32(&pw, w->pq_used);
         rupx_write_varint(&pw, w->n_pq);
         for (i = 0; i < w->n_pq; i++) rupx_write_raw(&pw, w->pq_pk[i], 32);
     }
     if (w->watch_only) rupx_write_raw(&pw, w->keys.mining_x, 32); /* the phone's mining public key (zero: none) */
-    else if (w->swap_next) rupx_write_u32(&pw, w->swap_next); /* §7.2 (added with swap keys; older files: 0) */
+    else if (w->swap_next || w->deposit_next) rupx_write_u32(&pw, w->swap_next); /* §7.2 (added with swap keys; older files: 0) */
+    if (!w->watch_only && w->deposit_next) { /* §7.5 (added with deposit keys; older files: 0, 0) */
+        rupx_write_u32(&pw, w->deposit_next);
+        rupx_write_u32(&pw, w->deposit_used);
+    }
     if (pw.err) goto done;
 
     rupx_writer_init(&hw, hdr, sizeof hdr);
@@ -414,6 +500,11 @@ static int load(rupx_wallet *w, const char *path, const char *passphrase, int al
     if (!watch && !r.err && rupx_reader_remaining(&r)) {
         rupx_read_u32(&r, &w->swap_next);
         if (!r.err && w->swap_next >= 0x7fffffffu - RUPX_SWAP_GAP) { err = RUPX_ERR_IO; goto done; } /* corrupt */
+    }
+    if (!watch && !r.err && rupx_reader_remaining(&r)) {
+        rupx_read_u32(&r, &w->deposit_next);
+        rupx_read_u32(&r, &w->deposit_used);
+        if (!r.err && (w->deposit_used > w->deposit_next || w->deposit_next >= RUPX_DEPOSIT_MAX)) { err = RUPX_ERR_IO; goto done; } /* corrupt */
     }
     err = r.err ? RUPX_ERR_IO : RUPX_OK;
 done:

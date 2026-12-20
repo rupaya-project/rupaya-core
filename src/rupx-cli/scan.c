@@ -93,6 +93,17 @@ int rupx_wallet_scan_block(rupx_wallet *w, const uint8_t *block, size_t len, uin
     if ((err = pools_get(&p)) ||
         (err = rupx_block_parse(&b, block, len, p.txs, POOL_TXS, p.ins, POOL_IO, p.outs, POOL_IO)))
         return err;
+    /* §7.5: raise deposit_used for every deposit this block pays before adding coins, so a payment to
+     * index k+1000 that comes before one to k in the block is inside the widened window. */
+    if (!w->watch_only) {
+        uint32_t before, di;
+        do {
+            before = w->deposit_used;
+            for (i = 0; i < b.n_tx; i++)
+                for (j = 0; j < b.txs[i].n_out; j++)
+                    if (b.txs[i].out[j].type == RUPX_PAY_KEY) rupx_wallet_deposit_find(w, b.txs[i].out[j].payload, &di);
+        } while (w->deposit_used != before);
+    }
     for (i = 0; i < b.n_tx; i++) {
         const rupx_tx *tx = &b.txs[i];
         uint8_t txid[32];
@@ -122,6 +133,12 @@ int rupx_wallet_scan_block(rupx_wallet *w, const uint8_t *block, size_t len, uin
             } else if (o->type == RUPX_PAY_KEY && !w->watch_only && rupx_wallet_swap_find(w, o->payload, &pqi)) {
                 rupx_wcoin *nc = add_coin(w, txid, (uint32_t)j, o, RUPX_COIN_SWAP, NULL, height, tx->is_coinbase);
                 if (!nc) return RUPX_ERR_IO; /* §7.2: a claim or refund paid to one of our swap keys */
+                nc->tweak[0] = (uint8_t)pqi; nc->tweak[1] = (uint8_t)(pqi >> 8);
+                nc->tweak[2] = (uint8_t)(pqi >> 16); nc->tweak[3] = (uint8_t)(pqi >> 24);
+                received += o->amount;
+            } else if (o->type == RUPX_PAY_KEY && !w->watch_only && rupx_wallet_deposit_find(w, o->payload, &pqi)) {
+                rupx_wcoin *nc = add_coin(w, txid, (uint32_t)j, o, RUPX_COIN_DEPOSIT, NULL, height, tx->is_coinbase);
+                if (!nc) return RUPX_ERR_IO; /* §7.5: paid to one of our deposit keys */
                 nc->tweak[0] = (uint8_t)pqi; nc->tweak[1] = (uint8_t)(pqi >> 8);
                 nc->tweak[2] = (uint8_t)(pqi >> 16); nc->tweak[3] = (uint8_t)(pqi >> 24);
                 received += o->amount;

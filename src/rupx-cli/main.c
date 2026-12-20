@@ -8,6 +8,8 @@
  *   rupx-cli ... explore [height|block hash|txid]       (a block explorer over this node: explore.c)
  *   rupx-cli ... exportchain <file.rupxb> [from] [to]      (the node's blocks as a chain bundle)
  *   rupx-cli ... wallet keyaddress                 (the key for arrangements; payments out of them)
+ *   rupx-cli ... wallet depositaddress|deposits [--paid]   (§7.5: one address per customer or invoice)
+ *   rupx-cli ... wallet restore "<24 words>" [birth] [--deposit-lookahead N]
  *   rupx-cli ... arrange|pst|swap ...              (joint, escrow, inheritance, swaps: arrange_cmd.c)
  * The wallet file is <datadir>/wallet.dat; its passphrase comes from RUPX_WALLET_PASSPHRASE or a prompt.
  * Prints the node's JSON reply. */
@@ -110,7 +112,7 @@ int rupx_cli_main(int argc, char **argv) {
     }
     if (i >= argc) {
         fprintf(stderr, "usage: rupx-cli [-regtest|-testnet] [-datadir=DIR] [-rpc=SOCKET] <method> [args...]\n"
-                        "  wallet: create|restore|address|keyaddress|mineaddress|sync|balance|history|coins\n"
+                        "  wallet: create|restore|address|keyaddress|depositaddress|deposits|mineaddress|sync|balance|history|coins\n"
                         "          |savings|savingsaddress|tosavings <amount|all> [fee_rate]\n"
                         "  send <address> <amount RUPX> [fee_rate] [--from savings] [--offline [--export=...]]\n");
         return 2;

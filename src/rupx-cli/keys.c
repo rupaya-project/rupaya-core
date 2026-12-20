@@ -166,14 +166,20 @@ int rupx_dest_decode(rupx_net net, const char *addr, rupx_dest *d) {
     return RUPX_OK;
 }
 
-int rupx_keys_swap(const rupx_wallet_keys *k, uint32_t i, uint8_t sk[32], uint8_t x[32]) {
-    uint32_t path[5] = {352, RUPX_COIN_TYPE, 0, 4, 0};
+/* m/352'/7865'/0'/<branch>'/i', x-only */
+static int branch_key(const rupx_wallet_keys *k, uint32_t branch, uint32_t i, uint8_t sk[32], uint8_t x[32]) {
+    uint32_t path[5] = {352, RUPX_COIN_TYPE, 0, 0, 0};
     int err;
     if (i >= 0x80000000u) return RUPX_ERR_RANGE; /* hardened indices only */
+    path[3] = branch;
     path[4] = i;
     if ((err = derive(k->seed, path, 5, sk)) || (err = rupx_sp_xonly(sk, x))) memzero(sk, 32);
     return err;
 }
+
+int rupx_keys_swap(const rupx_wallet_keys *k, uint32_t i, uint8_t sk[32], uint8_t x[32]) { return branch_key(k, 4, i, sk, x); }
+
+int rupx_keys_deposit(const rupx_wallet_keys *k, uint32_t i, uint8_t sk[32], uint8_t x[32]) { return branch_key(k, 5, i, sk, x); }
 
 int rupx_keys_pq(const rupx_wallet_keys *k, uint32_t i, uint8_t pk[32], uint8_t sk[64]) {
     uint8_t msg[68], h[64];
