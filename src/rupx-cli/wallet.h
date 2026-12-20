@@ -10,7 +10,8 @@
 /* How a coin is spent: SP = b_spend + tweak; MINING = mining key; KEY = arrangement key (paid to
  * our key address); SCRIPT = an arrangement output (x holds its script hash), never in balance. */
 enum { RUPX_COIN_SP = 0, RUPX_COIN_MINING = 1, RUPX_COIN_SCRIPT = 2, RUPX_COIN_KEY = 3,
-       RUPX_COIN_PQ = 4 /* savings: x = SLH-DSA public key, tweak[0..3] = key index (u32 LE) */ };
+       RUPX_COIN_PQ = 4, /* savings: x = SLH-DSA public key, tweak[0..3] = key index (u32 LE) */
+       RUPX_COIN_SWAP = 5 /* a claim or refund paid to swap key x (§7.2), tweak[0..3] = its index (u32 LE) */ };
 enum { RUPX_COIN_UNSPENT = 0, RUPX_COIN_PENDING = 1, RUPX_COIN_SPENT = 2 };
 /* Payment states (FR-027, data-model.md) */
 enum { RUPX_PAY_SIGNED_OFFLINE = 0, RUPX_PAY_SEEN = 1, RUPX_PAY_CONFIRMED = 2, RUPX_PAY_FAILED = 3 };
@@ -66,6 +67,9 @@ typedef struct {
     /* Desktop wallet: no seed and no secret key, only public savings keys 0 .. n_pq-1 imported from
      * the phone. It sees savings coins and hands out savings addresses; it can never sign. */
     uint8_t watch_only;
+    uint32_t swap_next;    /* §7.2: next swap key index never handed out */
+    uint8_t (*swap_x)[32]; /* derived swap public keys 0 .. n_swap-1 (memory only, not saved) */
+    uint32_t n_swap;
 } rupx_wallet;
 
 #define RUPX_WALLET_KDF_ITERS 210000u
@@ -96,6 +100,14 @@ int rupx_wallet_pq_extend(rupx_wallet *w, uint32_t n);
 uint32_t rupx_wallet_pq_issue_index(const rupx_wallet *w);
 /* 1 and *i set if pk is one of our cached savings keys. */
 int rupx_wallet_pq_find(const rupx_wallet *w, const uint8_t pk[32], uint32_t *i);
+
+/* §7.2 swap keys. issue hands out key swap_next (and advances it). find looks at keys
+ * 0 .. swap_next + RUPX_SWAP_GAP - 1 and, on a hit past swap_next, moves swap_next past it, so a
+ * restored wallet never hands out a key it used before. A watch-only wallet has none. */
+#define RUPX_SWAP_GAP 20u
+int rupx_wallet_swap_issue(rupx_wallet *w, uint32_t *i, uint8_t x[32]);
+int rupx_wallet_swap_find(rupx_wallet *w, const uint8_t x[32], uint32_t *i);
+int rupx_wallet_swap_secret(const rupx_wallet *w, uint32_t i, uint8_t sk[32]);
 
 const char *rupx_pay_state_name(uint8_t state);
 

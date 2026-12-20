@@ -10,8 +10,11 @@ start_node
 wallet a wallet create >/dev/null
 MINE=$(wallet a wallet mineaddress | field mining_key)
 node generate 190 "$MINE" >/dev/null
-wallet b wallet create >/dev/null
-KB=$(wallet b wallet keyaddress | field key)
+WORDS_B=$(wallet b wallet create | field words)
+KA=$(wallet a wallet keyaddress | field key); KB_ARR=$(wallet b wallet keyaddress | field key)
+# Per-swap keys (SPEC §7.2): B hands A a fresh key for each swap, never its arrangement key.
+KB=$(wallet b swap key | field key); KB2=$(wallet b swap key | field key)
+[ -n "$KB" ] && [ "$KB" != "$KB_ARR" ] && [ "$KB" != "$KB2" ] || fail "swap keys must be fresh: $KB $KB2 $KB_ARR"
 mined() { node generate "${1:-1}" "$MINE" >/dev/null; }
 height() { node getinfo | sed -n 's/.*"height":\([0-9]*\).*/\1/p'; }
 expect_err() { local what="$1"; shift; { "$@" || true; } | grep -q '"error"' || fail "$what should be an error: $("$@")"; }
@@ -20,6 +23,8 @@ H0=$(height)
 SECRET=$(wallet b swap secret); PRE=$(echo "$SECRET" | field preimage); HASH=$(echo "$SECRET" | field hash)
 S=$(wallet a swap lock "$HASH" "$KB" 20 2)
 FUND=$(echo "$S" | head -1 | field funding_txid); SID=$(echo "$S" | tail -1 | field id)
+SCRIPT1=$(echo "$S" | tail -1 | field script)
+case "$SCRIPT1" in *"$KA"*) fail "A's refund key must not be its arrangement key";; esac
 
 # --- Unconfirmed: the watcher sees the lock in the mempool. --------------------------------------
 node findoutputs 1 "$SID" "$H0" | grep -q "\"txid\":\"$FUND\".*\"amount\":200000000,\"confirmations\":0" ||
@@ -50,15 +55,28 @@ OUT=$(node findoutputs 1 "$SID" "$H0")
 echo "$OUT" | grep -q "\"spent_by\":{\"txid\":\"[0-9a-f]\{64\}\",\"input\":0,\"height\":$((H0 + 3)),\"confirmations\":1,\"witness\":\[\"[0-9a-f]\{128\}\",\"$PRE\"" ||
   fail "the confirmed claim should reveal the preimage: $OUT"
 [ "$(node gettxout "$FUND" "$IDX")" = '{"result":null}' ] || fail "a spent output is gone: $(node gettxout "$FUND" "$IDX")"
+# The claim pays B's swap key, not its arrangement key, and B can spend it.
+node findoutputs 0 "$KB" "$H0" | grep -q '"amount":19999' || fail "the claim should pay B's swap key: $(node findoutputs 0 "$KB" "$H0")"
+[ "$(node findoutputs 0 "$KB_ARR" "$H0")" = '{"result":[]}' ] || fail "nothing should pay B's arrangement key"
+awk -v x="$(wallet b wallet balance | field balance)" 'BEGIN { exit !(x > 1.99 && x < 2) }' ||
+  fail "B should hold the claimed ~2 RUPX: $(wallet b wallet balance)"
+wallet b send "$(wallet a wallet keyaddress | field address)" 1 >/dev/null || fail "B should spend coins on its swap key"
+mined
+# A wallet restored from B's words recognises the swap again once the script is added.
+wallet b2 wallet restore "$WORDS_B" >/dev/null
+wallet b2 arrange add "$SCRIPT1" | grep -q '"role":"recipient"' || fail "a restored wallet should find its swap key"
 
 # --- A second lock times out and is refunded: the watcher sees a spend with no preimage. ---------
 H1=$(height)
-S2=$(wallet a swap lock "$(wallet b swap secret | field hash)" "$KB" 3 1 | tail -1); S2ID=$(echo "$S2" | field id)
+S2=$(wallet a swap lock "$(wallet b swap secret | field hash)" "$KB2" 3 1 | tail -1); S2ID=$(echo "$S2" | field id)
+REF1=$(echo "$SCRIPT1" | sed 's/.*b17520\([0-9a-f]\{64\}\)ac68$/\1/'); REF2=$(echo "$S2" | field script | sed 's/.*b17520\([0-9a-f]\{64\}\)ac68$/\1/')
+[ ${#REF1} = 64 ] && [ "$REF1" != "$REF2" ] || fail "each lock needs its own refund key: $REF1 $REF2"
 mined 3
 wallet a swap refund "$S2ID" | grep -q SEEN_BY_NETWORK || fail "refund after the timeout refused"
 mined
 node findoutputs 1 "$S2ID" "$H1" | grep -q '"witness":\["[0-9a-f]\{128\}","",' ||
   fail "a refund spends with an empty item where the preimage would be: $(node findoutputs 1 "$S2ID" "$H1")"
+node findoutputs 0 "$REF2" "$H1" | grep -q '"amount":9999' || fail "the refund should pay A's swap key"
 
 # --- Fees and bad input. -------------------------------------------------------------------------
 node estimatefee | grep -q '"result":{"feerate":10}' || fail "estimatefee: $(node estimatefee)"

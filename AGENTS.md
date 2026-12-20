@@ -104,6 +104,11 @@ cmake --preset default && cmake --build --preset default && ctest --preset defau
   past its highest paid one (SPEC §9.5, `test_savings_gap`), and `verify-sigs.sh` matches file
   names exactly.
 
+**BasicSwap integration** (plan: `docs/superpowers/plans/2026-12-20-basicswap-integration.md`):
+phase 1 done: `rupxd` swap watcher calls (`findoutputs`, `gettxout`, `getrawtransaction`,
+`estimatefee`, `test_swap_rpc`) and per-swap keys (SPEC §7.2, `rupx-cli swap key`). Next: ask the
+BasicSwap maintainers (owner), then their Python interface (phase 2).
+
 **Open, needing people or time** (tasks.md phase 10):
 - **T126 fuzz campaign:** `fuzz_script`, `fuzz_tx`, `fuzz_block` and `fuzz_envelope` each ran
   10⁹ inputs with 0 crashes. `fuzz_address`, `fuzz_auxpow` and `fuzz_pst` never ran. Results

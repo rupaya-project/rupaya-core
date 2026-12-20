@@ -54,8 +54,12 @@ Dropped from the list below, on purpose:
   BasicSwap turns its derived key into words and calls `wallet restore`.
 - `swap participate`: `arrange add <script>` checks the other side's script and `swap lock` locks
   ours; BasicSwap picks the earlier refund height itself.
-- Per-swap keys and `--locktime`: still open. Every swap uses the wallet's one arrangement key
-  (swaps can be linked), and `swap lock` takes blocks from the tip, so a block found between
+- Per-swap keys: **done 2026-12-20** (SPEC §7.2). Swap key `i` is at `m/352'/7865'/0'/4'/i`;
+  `swap key` hands one out for the other side, `swap lock` takes a fresh refund key, and a claim or
+  refund pays the same swap key, which the wallet scans for and can spend (coin kind `swap`). A
+  restored wallet looks 20 keys ahead, so re-adding a swap's script finds it again. Swaps made
+  before this keep working on the arrangement key.
+- `--locktime`: still open. `swap lock` takes blocks from the tip, so a block found between
   BasicSwap's height read and the lock moves the refund by one block.
 
 Original list:

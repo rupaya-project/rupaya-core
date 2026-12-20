@@ -69,19 +69,29 @@ static rupx_warr *find_arg(rupx_wallet *w, rupx_net net, const char *s) {
     return hit;
 }
 
-static int mine_role(const rupx_wallet *w, const rupx_tpl *t, char *out, size_t cap) {
+/* 1 if x is our arrangement key, or (for swaps) one of our §7.2 swap keys; *swap gets its index or -1. */
+static int is_mine(rupx_wallet *w, const uint8_t x[32], int64_t *swap) {
+    uint32_t i;
+    if (swap) *swap = -1;
+    if (memcmp(x, w->keys.arrange_x, 32) == 0) return 1;
+    if (!rupx_wallet_swap_find(w, x, &i)) return 0;
+    if (swap) *swap = i;
+    return 1;
+}
+
+static int mine_role(rupx_wallet *w, const rupx_tpl *t, char *out, size_t cap) {
     const uint8_t *me = w->keys.arrange_x;
     size_t i;
     out[0] = '\0';
     if (t->kind == RUPX_TPL_INHERIT && memcmp(t->owner, me, 32) == 0) snprintf(out, cap, "owner");
-    if (t->kind == RUPX_TPL_HTLC && memcmp(t->recipient, me, 32) == 0) snprintf(out, cap, "recipient");
-    if (t->kind == RUPX_TPL_HTLC && memcmp(t->refund, me, 32) == 0) snprintf(out, cap, "refund");
+    if (t->kind == RUPX_TPL_HTLC && is_mine(w, t->recipient, NULL)) snprintf(out, cap, "recipient");
+    if (t->kind == RUPX_TPL_HTLC && is_mine(w, t->refund, NULL)) snprintf(out, cap, "refund");
     for (i = 0; !out[0] && t->kind != RUPX_TPL_HTLC && i < t->n; i++)
         if (memcmp(t->keys[i], me, 32) == 0) snprintf(out, cap, t->kind == RUPX_TPL_INHERIT ? "heir" : "signer");
     return out[0] != 0;
 }
 
-static void print_arr(rupx_net net, const rupx_wallet *w, const rupx_warr *a, uint32_t tip, int with_coins) {
+static void print_arr(rupx_net net, rupx_wallet *w, const rupx_warr *a, uint32_t tip, int with_coins) {
     char id[65], addr[RUPX_ADDRESS_MAX], role[16], *script = malloc(2 * a->script_len + 1);
     rupx_tpl t;
     uint64_t locked = 0;
@@ -170,10 +180,10 @@ static size_t arr_coins(const rupx_wallet *w, const rupx_warr *a, rupx_pst_coin 
     return n;
 }
 
-static int default_path(const rupx_wallet *w, const rupx_tpl *t) {
+static int default_path(rupx_wallet *w, const rupx_tpl *t) {
     if (t->kind == RUPX_TPL_JOINT) return RUPX_PATH_JOINT;
     if (t->kind == RUPX_TPL_INHERIT) return memcmp(t->owner, w->keys.arrange_x, 32) == 0 ? RUPX_PATH_OWNER : RUPX_PATH_HEIRS;
-    return memcmp(t->recipient, w->keys.arrange_x, 32) == 0 ? RUPX_PATH_CLAIM : RUPX_PATH_REFUND;
+    return is_mine(w, t->recipient, NULL) ? RUPX_PATH_CLAIM : RUPX_PATH_REFUND;
 }
 
 /* "<address>:<amount|rest>" -> output (amount 0 marks "rest"). Silent-payment addresses are refused:
@@ -306,6 +316,24 @@ static int finalize_and_send(rupx_wallet *w, const rupx_pst *p, int offline) {
     return 0;
 }
 
+/* Sign with the arrangement key, and with each of our swap keys an HTLC input names. */
+static int sign_ours(rupx_wallet *w, rupx_pst *p, size_t *n) {
+    size_t i, k, more;
+    int err = rupx_pst_sign(p, w->keys.arrange, n);
+    for (i = 0; !err && i < p->n_in; i++) {
+        const uint8_t *keys[2] = {p->in[i].tpl.recipient, p->in[i].tpl.refund};
+        if (p->in[i].tpl.kind != RUPX_TPL_HTLC) continue;
+        for (k = 0; !err && k < 2; k++) {
+            int64_t idx;
+            uint8_t sk[32];
+            if (!is_mine(w, keys[k], &idx) || idx < 0) continue;
+            if (!(err = rupx_wallet_swap_secret(w, (uint32_t)idx, sk)) && !(err = rupx_pst_sign(p, sk, &more))) *n += more;
+            memzero(sk, sizeof sk);
+        }
+    }
+    return err;
+}
+
 /* Spend an arrangement by a path this wallet can sign alone: sweep it all to `dest`. */
 static int spend_alone(rupx_wallet *w, rupx_warr *a, int path, const uint8_t *preimage, const rupx_pst_out *dest) {
     static rupx_pst p;
@@ -316,7 +344,7 @@ static int spend_alone(rupx_wallet *w, rupx_warr *a, int path, const uint8_t *pr
     if (n == 0) return fail(RUPX_ERR_INSUFFICIENT_FUNDS);
     if ((err = rupx_pst_build(&p, a->script, a->script_len, path, preimage, coins, n, NULL, 0, dest, RUPX_DEFAULT_FEERATE,
                               RUPX_DUST, &fee)) ||
-        (err = rupx_pst_sign(&p, w->keys.arrange, &signed_n))) {
+        (err = sign_ours(w, &p, &signed_n))) {
         rupx_pst_free(&p);
         return fail(err);
     }
@@ -488,7 +516,7 @@ static int cmd_pst(rupx_net net, rupx_wallet *w, int argc, char **argv) {
     } else if (strcmp(cmd, "sign") == 0) {
         size_t n;
         const char *dst = outp ? outp : strncmp(argv[1], RUPX_TEXT_PREFIX, strlen(RUPX_TEXT_PREFIX)) ? argv[1] : "signed.rupxpst";
-        if ((err = rupx_pst_sign(&p, w->keys.arrange, &n)) || (err = write_pst(&p, dst))) { rupx_pst_free(&p); return fail(err); }
+        if ((err = sign_ours(w, &p, &n)) || (err = write_pst(&p, dst))) { rupx_pst_free(&p); return fail(err); }
         if (n == 0) fprintf(stderr, "this wallet's key has nothing (more) to sign here\n");
         show_pst(net, &p, dst);
     } else if (strcmp(cmd, "finalize") == 0) {
@@ -528,7 +556,10 @@ static int cmd_swap(rupx_net net, rupx_wallet *w, int argc, char **argv) {
         blocks = strtoul(argv[3], NULL, 10);
         if (blocks == 0 || blocks > 100000 || !rupx_cli_amount(argv[4], &amount)) return fail(RUPX_ERR_RANGE);
         if ((err = sync_wallet(w, &tip))) return fail(err);
-        memcpy(t.refund, w->keys.arrange_x, 32);
+        { /* §7.2: a fresh refund key for every lock */
+            uint32_t idx;
+            if ((err = rupx_wallet_swap_issue(w, &idx, t.refund))) return fail(err);
+        }
         t.locktime = tip + (uint32_t)blocks;
         if (!(len = rupx_tpl_script(&t, script, sizeof script)) || !(a = rupx_wallet_add_arr(w, script, len)))
             return fail(RUPX_ERR_IO);
@@ -543,6 +574,17 @@ static int cmd_swap(rupx_net net, rupx_wallet *w, int argc, char **argv) {
         fprintf(RUPX_OUT, "\"note\":\"send the script below to the other party; they check it with arrange add before locking "
                "their side, which must refund later than height %u\"}\n", t.locktime);
         print_arr(net, w, a, tip, 0);
+        return 0;
+    }
+    if (strcmp(cmd, "key") == 0) { /* §7.2: a fresh key to hand the other side, one per swap */
+        uint8_t x[32];
+        uint32_t idx;
+        char hex[65], addr[RUPX_ADDRESS_MAX];
+        if ((err = rupx_wallet_swap_issue(w, &idx, x))) return fail(err);
+        rupx_tohex(x, 32, hex);
+        rupx_keyaddr_encode(net, x, addr, sizeof addr);
+        fprintf(RUPX_OUT, "{\"key\":\"%s\",\"address\":\"%s\",\"index\":%u,\"note\":\"give this key to the other side "
+               "for one swap only; ask for a new one for the next\"}\n", hex, addr, idx);
         return 0;
     }
     if (strcmp(cmd, "secret") == 0) {
@@ -574,11 +616,13 @@ static int cmd_swap(rupx_net net, rupx_wallet *w, int argc, char **argv) {
         if (argc < 3 || rupx_unhex(argv[2], pre, 32) != 32) return fail(RUPX_ERR_RANGE);
         rupx_sha256(pre, 32, h);
         if (memcmp(h, t.hash, 32) != 0) return fail(RUPX_ERR_EQUALVERIFY); /* wrong secret: do not even try */
-        if (memcmp(t.recipient, w->keys.arrange_x, 32) != 0) return fail(RUPX_ERR_INVALID_KEY);
+        if (!is_mine(w, t.recipient, NULL)) return fail(RUPX_ERR_INVALID_KEY);
+        memcpy(me.payload, t.recipient, 32); /* paid to the key it was locked to: our swap key (or, for an old swap, the arrangement key) */
         return spend_alone(w, a, RUPX_PATH_CLAIM, pre, &me);
     }
     if (strcmp(cmd, "refund") == 0) {
-        if (memcmp(t.refund, w->keys.arrange_x, 32) != 0) return fail(RUPX_ERR_INVALID_KEY);
+        if (!is_mine(w, t.refund, NULL)) return fail(RUPX_ERR_INVALID_KEY);
+        memcpy(me.payload, t.refund, 32);
         if (tip + 1 < t.locktime) {
             fprintf(RUPX_OUT, "{\"error\":\"LOCKED\",\"refund_in_blocks\":%u}\n", t.locktime - tip - 1);
             return 1;
