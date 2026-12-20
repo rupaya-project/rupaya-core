@@ -119,6 +119,12 @@ int rupx_wallet_scan_block(rupx_wallet *w, const uint8_t *block, size_t len, uin
             if (o->type == RUPX_PAY_KEY && !w->watch_only && memcmp(o->payload, w->keys.arrange_x, 32) == 0) {
                 add_coin(w, txid, (uint32_t)j, o, RUPX_COIN_KEY, NULL, height, tx->is_coinbase);
                 received += o->amount;
+            } else if (o->type == RUPX_PAY_KEY && !w->watch_only && rupx_wallet_swap_find(w, o->payload, &pqi)) {
+                rupx_wcoin *nc = add_coin(w, txid, (uint32_t)j, o, RUPX_COIN_SWAP, NULL, height, tx->is_coinbase);
+                if (!nc) return RUPX_ERR_IO; /* §7.2: a claim or refund paid to one of our swap keys */
+                nc->tweak[0] = (uint8_t)pqi; nc->tweak[1] = (uint8_t)(pqi >> 8);
+                nc->tweak[2] = (uint8_t)(pqi >> 16); nc->tweak[3] = (uint8_t)(pqi >> 24);
+                received += o->amount;
             } else if (o->type == RUPX_PAY_SCRIPT && rupx_wallet_find_arr(w, o->payload)) {
                 add_coin(w, txid, (uint32_t)j, o, RUPX_COIN_SCRIPT, NULL, height, tx->is_coinbase);
             } else if (o->type == RUPX_PAY_PQ) {

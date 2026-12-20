@@ -47,8 +47,8 @@ def check_links(out):
         for tag, attr, url, rel in p.refs:
             parts = urlsplit(url)
             if parts.scheme in ("http", "https") or url.startswith("//"):
-                # Clicking out is fine; loading anything from another host is not.
-                if tag != "a":
+                # Clicking out is fine, and so is naming the canonical URL; loading anything from another host is not.
+                if tag != "a" and rel != "canonical":
                     external.append((f.relative_to(out), url))
                 continue
             if parts.scheme in ("mailto",):
@@ -64,6 +64,11 @@ def check_links(out):
                 if tp is not None and parts.fragment not in tp.ids:
                     broken.append((f.relative_to(out), url))
     return broken, external
+
+
+def pretty(base, p):
+    """The address the host serves a dist/ file at: no `.html`, no `index.html`."""
+    return base + re.sub(r"(^|/)index\.html$", r"\1", p).removesuffix(".html")
 
 
 class Build(unittest.TestCase):
@@ -107,6 +112,45 @@ class Build(unittest.TestCase):
             link = en.getElementsByTagName("link")[0].getAttribute("href")
             self.assertTrue(link.startswith("https://"), link)
 
+    def test_search_metadata(self):
+        out, base = self.outs["default"], "https://rupaya.io/"
+        locs = [n.firstChild.data for n in xml.dom.minidom.parse(str(out / "sitemap.xml")).getElementsByTagName("loc")]
+        pages = sorted(f.relative_to(out).as_posix() for f in out.rglob("*.html"))
+        self.assertEqual(sorted(locs), sorted(pretty(base, p) for p in pages if p != "404.html"))
+        self.assertIn(f"Sitemap: {base}sitemap.xml", (out / "robots.txt").read_text())
+        for p in pages:
+            html = (out / p).read_text()
+            canon = re.findall(r'<link rel="canonical" href="([^"]+)">', html)
+            self.assertEqual(canon, [] if p == "404.html" else [pretty(base, p)], p)
+            for blob in re.findall(r'<script type="application/ld\+json">(.*?)</script>', html, re.S):
+                self.assertEqual(json.loads(blob)["@context"], "https://schema.org", p)
+        self.assertIn('content="noindex"', (out / "404.html").read_text())
+        titles, descs = {}, {}
+        for p in pages:
+            html = (out / p).read_text()
+            titles[p] = re.search(r"<title>(.*?)</title>", html).group(1)
+            descs[p] = re.search(r'name="description" content="(.*?)"', html).group(1)
+            self.assertLessEqual(len(titles[p]), 65, p)
+            self.assertLessEqual(len(descs[p]), 170, p)
+            hs = [int(h) for h in re.findall(r"<h([1-6])", html)]
+            self.assertNotIn(4, hs[-3:] if p != "explorer.html" else [], f"{p}: footer headings skip a level")
+        self.assertEqual(len(set(titles.values())), len(titles), "duplicate titles")
+        self.assertEqual(len(set(descs.values())), len(descs), "duplicate descriptions")
+        self.assertIn('"@type":"BreadcrumbList"', (out / "library/spec.html").read_text())
+        self.assertEqual((out / "share.png").read_bytes()[16:24], (1200).to_bytes(4, "big") + (630).to_bytes(4, "big"))
+        self.assertIn(f'<meta property="og:image" content="{base}share.png">', (out / "index.html").read_text())
+        faq = json.loads(re.search(r'ld\+json">(.*?)</script>', (out / "faq.html").read_text()).group(1))
+        qs = faq["mainEntity"]
+        self.assertEqual(len(qs), (SITE / "content/faq.md").read_text().count("\n## ") + 1)
+        self.assertTrue(all(q["name"].endswith("?") and "](" not in q["acceptedAnswer"]["text"] for q in qs))
+        llms = (out / "llms.txt").read_text()
+        self.assertIn("100,000,000 RUPX", llms)
+        self.assertIn(facts.fmt_rupx(facts.SUBSIDY), llms)
+        for link in re.findall(r"\]\((https://[^)]+)\)", llms):
+            rel = link[len(base):]
+            rel = rel + "index.html" if rel == "" or rel.endswith("/") else rel if "." in rel.rsplit("/", 1)[-1] else rel + ".html"
+            self.assertTrue((out / rel).exists(), link)
+
     def test_feature_flags_add_and_remove_pages(self):
         optional = ["testnet.html", "download.html", "security.html", "wallets.html", "mirrors.html",
                     "explorer.html", "translate.html", "learn.html", "library/spec.html", "faq.html", "brand.html",
@@ -120,7 +164,7 @@ class Build(unittest.TestCase):
     def test_empty_states_are_honest(self):
         out = self.outs["all"]
         for page, words in (("download.html", "No release yet"), ("mirrors.html", "No mirrors listed yet"),
-                            ("explorer.html", "No chain to show yet"), ("security.html", "Not started")):
+                            ("security.html", "Not started")):
             self.assertIn(words, (out / page).read_text(), page)
 
     def test_tracker_on_home_matches_tasks_md(self):

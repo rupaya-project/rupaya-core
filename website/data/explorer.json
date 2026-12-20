@@ -1,1 +1,258 @@
-{"_doc": "Fill snapshot from a node with tools/snapshot.py --explorer. Fields: network, time, source, blocks [{height, hash, time, txs}].", "snapshot": null}
+{
+  "_doc": "Fill snapshot from a node with tools/snapshot.py --explorer. Fields: network, time, source, blocks [{height, hash, prev, time, size, txs, transactions [{txid, size, coinbase, inputs, outputs, fee}]}] (transactions are decoded from the raw blocks, SPEC.md §2).",
+  "snapshot": {
+    "network": "testnet",
+    "time": "2026-12-19 16:30 UTC",
+    "source": "the seed node, 158.220.94.41",
+    "blocks": [
+      {
+        "height": 7,
+        "hash": "3cefba7cbd93292044532bf4d64ef99f5ca9efad01c10e440462e5f9c4d9a519",
+        "prev": "cc72cc9bf8b4e73fbe626eac7f01999e3cbe49d216737b95a71090f0be755d86",
+        "time": "2026-12-19 16:19 UTC",
+        "timestamp": 1797697147,
+        "pow_type": 0,
+        "size": 206,
+        "txs": 1,
+        "transactions": [
+          {
+            "txid": "3b63c941a6f834ba78fcd2b1f3231937c196df9723f00eac7cad046e5bcaf3f4",
+            "size": 116,
+            "coinbase": true,
+            "inputs": [],
+            "outputs": [
+              {
+                "amount": 19025875190,
+                "type": "key",
+                "address": "trupx1q9jx7fqja5vke5pjq8dyamqe3gangdxy39pf9tj0ezkzrep47dynv6yg8df"
+              },
+              {
+                "amount": 0,
+                "type": "data",
+                "data": "525058571422b64c91356d5b886f322fbf28fcc4520ea17425ac47ae7c1320462179e5a0"
+              }
+            ],
+            "fee": null
+          }
+        ]
+      },
+      {
+        "height": 6,
+        "hash": "cc72cc9bf8b4e73fbe626eac7f01999e3cbe49d216737b95a71090f0be755d86",
+        "prev": "86dc54bd5a4bcb5861fbbe74e70c8096ad5d5efd641a2f9c2aa5cb47f1dec879",
+        "time": "2026-12-19 16:16 UTC",
+        "timestamp": 1797697015,
+        "pow_type": 0,
+        "size": 206,
+        "txs": 1,
+        "transactions": [
+          {
+            "txid": "a8728fa63bf7523458769ec46683473a2d5677f8d62374d328a98870db3a3b59",
+            "size": 116,
+            "coinbase": true,
+            "inputs": [],
+            "outputs": [
+              {
+                "amount": 19025875190,
+                "type": "key",
+                "address": "trupx1q9jx7fqja5vke5pjq8dyamqe3gangdxy39pf9tj0ezkzrep47dynv6yg8df"
+              },
+              {
+                "amount": 0,
+                "type": "data",
+                "data": "525058571422b64c91356d5b886f322fbf28fcc4520ea17425ac47ae7c1320462179e5a0"
+              }
+            ],
+            "fee": null
+          }
+        ]
+      },
+      {
+        "height": 5,
+        "hash": "86dc54bd5a4bcb5861fbbe74e70c8096ad5d5efd641a2f9c2aa5cb47f1dec879",
+        "prev": "5b125f6d38e767bb910b9176477aeda870e24e9fcdb54505c5181c2fd2b728d2",
+        "time": "2026-12-19 16:13 UTC",
+        "timestamp": 1797696824,
+        "pow_type": 0,
+        "size": 206,
+        "txs": 1,
+        "transactions": [
+          {
+            "txid": "1d48621fa2885bdad0cd9a00301cd6aa21a85bf5de5e487edc0373e2549df2da",
+            "size": 116,
+            "coinbase": true,
+            "inputs": [],
+            "outputs": [
+              {
+                "amount": 19025875190,
+                "type": "key",
+                "address": "trupx1q9jx7fqja5vke5pjq8dyamqe3gangdxy39pf9tj0ezkzrep47dynv6yg8df"
+              },
+              {
+                "amount": 0,
+                "type": "data",
+                "data": "525058571422b64c91356d5b886f322fbf28fcc4520ea17425ac47ae7c1320462179e5a0"
+              }
+            ],
+            "fee": null
+          }
+        ]
+      },
+      {
+        "height": 4,
+        "hash": "5b125f6d38e767bb910b9176477aeda870e24e9fcdb54505c5181c2fd2b728d2",
+        "prev": "2c4f268fa245f6e334b46586fefb74ac4b8dd5aa05eecd323b8d56a617c3940e",
+        "time": "2026-12-19 16:12 UTC",
+        "timestamp": 1797696733,
+        "pow_type": 0,
+        "size": 206,
+        "txs": 1,
+        "transactions": [
+          {
+            "txid": "ce54a69526d97a7225045fc082eea8abd128cc62abdfa4fb7353ea3c5a2022ae",
+            "size": 116,
+            "coinbase": true,
+            "inputs": [],
+            "outputs": [
+              {
+                "amount": 19025875190,
+                "type": "key",
+                "address": "trupx1q9jx7fqja5vke5pjq8dyamqe3gangdxy39pf9tj0ezkzrep47dynv6yg8df"
+              },
+              {
+                "amount": 0,
+                "type": "data",
+                "data": "525058571422b64c91356d5b886f322fbf28fcc4520ea17425ac47ae7c1320462179e5a0"
+              }
+            ],
+            "fee": null
+          }
+        ]
+      },
+      {
+        "height": 3,
+        "hash": "2c4f268fa245f6e334b46586fefb74ac4b8dd5aa05eecd323b8d56a617c3940e",
+        "prev": "865a84311d75573774171c4e695177193c95996f7a3d00f1a8681afee97843a2",
+        "time": "2026-12-19 16:10 UTC",
+        "timestamp": 1797696601,
+        "pow_type": 0,
+        "size": 206,
+        "txs": 1,
+        "transactions": [
+          {
+            "txid": "c16109dab9988a70e4a6f907dd75b62222b14af21fe5bc01f33c3a7dba3935eb",
+            "size": 116,
+            "coinbase": true,
+            "inputs": [],
+            "outputs": [
+              {
+                "amount": 19025875190,
+                "type": "key",
+                "address": "trupx1q9jx7fqja5vke5pjq8dyamqe3gangdxy39pf9tj0ezkzrep47dynv6yg8df"
+              },
+              {
+                "amount": 0,
+                "type": "data",
+                "data": "525058571422b64c91356d5b886f322fbf28fcc4520ea17425ac47ae7c1320462179e5a0"
+              }
+            ],
+            "fee": null
+          }
+        ]
+      },
+      {
+        "height": 2,
+        "hash": "865a84311d75573774171c4e695177193c95996f7a3d00f1a8681afee97843a2",
+        "prev": "65f55e47fb1a13b9b56d212d2b046871bf247f426106bf2499b19594a96d8b23",
+        "time": "2026-12-19 16:07 UTC",
+        "timestamp": 1797696456,
+        "pow_type": 0,
+        "size": 206,
+        "txs": 1,
+        "transactions": [
+          {
+            "txid": "5a97197148a04103589b34a38929a3ce025d98d4e98178711f3755deb378a06d",
+            "size": 116,
+            "coinbase": true,
+            "inputs": [],
+            "outputs": [
+              {
+                "amount": 19025875190,
+                "type": "key",
+                "address": "trupx1q9jx7fqja5vke5pjq8dyamqe3gangdxy39pf9tj0ezkzrep47dynv6yg8df"
+              },
+              {
+                "amount": 0,
+                "type": "data",
+                "data": "525058571422b64c91356d5b886f322fbf28fcc4520ea17425ac47ae7c1320462179e5a0"
+              }
+            ],
+            "fee": null
+          }
+        ]
+      },
+      {
+        "height": 1,
+        "hash": "65f55e47fb1a13b9b56d212d2b046871bf247f426106bf2499b19594a96d8b23",
+        "prev": "bdac4fbb04432729887acade9117eda8dfdacd82d91967c81a4d14939093f871",
+        "time": "2026-12-19 16:02 UTC",
+        "timestamp": 1797696162,
+        "pow_type": 0,
+        "size": 206,
+        "txs": 1,
+        "transactions": [
+          {
+            "txid": "85dd02deb29aabfc342e9fe98f579c3bd04d427a0cdc9810f4f263025312cc12",
+            "size": 116,
+            "coinbase": true,
+            "inputs": [],
+            "outputs": [
+              {
+                "amount": 19025875190,
+                "type": "key",
+                "address": "trupx1q9jx7fqja5vke5pjq8dyamqe3gangdxy39pf9tj0ezkzrep47dynv6yg8df"
+              },
+              {
+                "amount": 0,
+                "type": "data",
+                "data": "525058571422b64c91356d5b886f322fbf28fcc4520ea17425ac47ae7c1320462179e5a0"
+              }
+            ],
+            "fee": null
+          }
+        ]
+      },
+      {
+        "height": 0,
+        "hash": "bdac4fbb04432729887acade9117eda8dfdacd82d91967c81a4d14939093f871",
+        "prev": "0000000000000000000000000000000000000000000000000000000000000000",
+        "time": "2026-12-01 00:00 UTC",
+        "timestamp": 1796083200,
+        "pow_type": 0,
+        "size": 224,
+        "txs": 1,
+        "transactions": [
+          {
+            "txid": "ec782cc47b78dd658d88ccb25bfb0e6ee495c4c2c935cc3b9052262c96e9fffc",
+            "size": 134,
+            "coinbase": true,
+            "inputs": [],
+            "outputs": [
+              {
+                "amount": 0,
+                "type": "data",
+                "data": "52757061796120746573746e65742067656e657369733a20666f72207468652070656f706c652c206279207468652070656f706c65"
+              },
+              {
+                "amount": 0,
+                "type": "data",
+                "data": "525058571422b64c91356d5b886f322fbf28fcc4520ea17425ac47ae7c1320462179e5a0"
+              }
+            ],
+            "fee": null
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -607,6 +607,13 @@ It is what the wallet contributes to joint accounts, escrows, inheritances and s
 payments out of arrangements are sent to it (§7.4). It is reused across arrangements, so those
 arrangements can be linked to each other; silent payments (§9) are unaffected.
 
+**Swap keys.** Swaps do not use the arrangement key. Swap key `i` is at `m/352'/7865'/0'/4'/i`, x-only,
+and each HTLC (§7.3) gets a fresh one: as its refund key when this wallet locks the coins, or as its
+recipient key when it hands a key to the other side. A claim or refund pays to the same swap key
+(`PAY_KEY`), so one swap cannot be linked to another or to the arrangement key. A wallet keeps the
+next unused index; when it checks a script or a payment it also looks 20 keys past that index, so a
+wallet restored from its words recognises its swaps again once their scripts are added.
+
 ### §7.3 Templates
 
 `k-of-n(k, K₁…Kₙ)` = `<K₁> CHECKSIG <K₂> CHECKSIGADD … <Kₙ> CHECKSIGADD OP_k NUMEQUAL`, with

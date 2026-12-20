@@ -12,7 +12,7 @@ recipe is `org.rupaya.wallet.yml`; the store text and icon are in `android/fastl
 - Store listing: title, short and full description, changelog for versionCode 1, 512 px icon.
 
 ## Still to do, in order
-1. ~~**License.**~~ Done: MIT, in `LICENSE` at the root (the vendored libraries keep their
+1. ~~**License.**~~ Done: MITNC-1.0, in `LICENSE` at the root (source-available, so F-Droid will probably refuse it) (the vendored libraries keep their
    own licenses, listed in `vendor/VENDOR.md`).
 2. ~~**Font license text.**~~ Done: already in `android/app/src/main/assets/licenses/`.
 3. ~~**Public repo.**~~ Done: https://github.com/rupaya-project/rupaya-core.

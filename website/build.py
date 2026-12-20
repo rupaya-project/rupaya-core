@@ -265,6 +265,17 @@ def build(out, flags=None, repo=None, drafts=False, languages=None):
     for lang in langs:
         out_pages += pages.home_translated(ctx, lang)
 
+    seo = site.get("seo", {})
+    for pg in out_pages:
+        pg.seo_title = seo.get(pg.path, {}).get("title")
+        pg.desc = seo.get(pg.path, {}).get("desc") or pg.desc
+        parent = {"updates": ("updates/index.html", "Updates"), "library": ("learn.html", "Learn")}.get(pg.path.partition("/")[0])
+        if parent and pg.path != parent[0]:
+            crumbs = [(site["name"], "index.html"), (parent[1], parent[0]), (pg.title, pg.path)]
+            pg.jsonld.append({"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [
+                {"@type": "ListItem", "position": i, "name": n, "item": layout.url(site, path)}
+                for i, (n, path) in enumerate(crumbs, 1)]})
+
     made = {pg.path for pg in out_pages}
     if made != planned:
         raise BuildError(f"page plan out of step: {sorted(made ^ planned)}")
@@ -281,7 +292,7 @@ def build(out, flags=None, repo=None, drafts=False, languages=None):
         dest = out / pg.path
         dest.parent.mkdir(parents=True, exist_ok=True)
         dest.write_text(layout.render(pg, site, ctx), encoding="utf-8")
-    for name in ("style.css", "site.js"):
+    for name in ("style.css", "site.js", "share.png"):
         shutil.copyfile(HERE / "static" / name, out / name)
     shutil.copytree(HERE / "static" / "fonts", out / "fonts")
     (out / "tile.svg").write_text(art.tile_svg(), encoding="utf-8")
@@ -293,6 +304,11 @@ def build(out, flags=None, repo=None, drafts=False, languages=None):
             (out / path).parent.mkdir(exist_ok=True)
             (out / path).write_text(svg, encoding="utf-8")
     (out / "feed.xml").write_text(feed(site, posts, built), encoding="utf-8")
+    (out / "sitemap.xml").write_text(sitemap(site, out_pages, posts), encoding="utf-8")
+    (out / "robots.txt").write_text(
+        f"# Every crawler is welcome, search and AI alike.\nUser-agent: *\nAllow: /\n\n"
+        f"Sitemap: {layout.url(site, 'sitemap.xml')}\n", encoding="utf-8")
+    (out / "llms.txt").write_text(llms_txt(site, out_pages, ctx), encoding="utf-8")
     (out / "status.json").write_text(pages.as_json({
         "commit": commit, "dirty": tree_dirty, "built": built, "stage": stage["label"],
         "tasks": {"done": tracker["done"], "total": tracker["total"]},
@@ -306,9 +322,10 @@ def feed(site, posts, built):
     base = site["base_url"].rstrip("/") + "/"
     entries = []
     for p in posts:
-        url = f"{base}updates/{p['slug']}.html"
+        url = layout.url(site, f"updates/{p['slug']}.html")
+        uid = f"{base}updates/{p['slug']}.html"  # an Atom id never changes, or readers show the post again
         entries.append(
-            f"<entry><title>{e(p['title'])}</title><link href=\"{e(url)}\"/><id>{e(url)}</id>"
+            f"<entry><title>{e(p['title'])}</title><link href=\"{e(url)}\"/><id>{e(uid)}</id>"
             f"<updated>{p['date']}T00:00:00Z</updated><summary>{e(p['summary'])}</summary></entry>")
     updated = posts[0]["date"] if posts else built
     return ('<?xml version="1.0" encoding="utf-8"?>\n<feed xmlns="http://www.w3.org/2005/Atom">'
@@ -316,6 +333,51 @@ def feed(site, posts, built):
             f"<link rel=\"self\" href=\"{e(base)}feed.xml\"/><id>{e(base)}</id>"
             f"<updated>{updated}T00:00:00Z</updated><author><name>{e(site['name'])} developers</name></author>"
             + "".join(entries) + "</feed>\n")
+
+
+def sitemap(site, out_pages, posts):
+    dates = {f"updates/{p['slug']}.html": p["date"] for p in posts}
+    rows = "".join(
+        f"<url><loc>{e(layout.url(site, pg.path))}</loc>"
+        + (f"<lastmod>{dates[pg.path]}</lastmod>" if pg.path in dates else "") + "</url>\n"
+        for pg in sorted(out_pages, key=lambda pg: (pg.path != "index.html", pg.path)) if not pg.noindex)
+    return ('<?xml version="1.0" encoding="utf-8"?>\n'
+            '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n' + rows + "</urlset>\n")
+
+
+def llms_txt(site, out_pages, ctx):
+    """The site in brief for language models (llmstxt.org): the facts to quote and where each is shown."""
+    t = ctx["tracker"]
+    reward = facts.fmt_rupx(facts.SUBSIDY)
+    lines = [
+        f"# {site['name']} ({site['ticker']})", "", f"> {site['description']}", "",
+        "Facts, read from the project's own files at build time:", "",
+        f"- Status: {ctx['stage']['label']}. Mainnet has not launched and no {site['ticker']} exist yet. "
+        f"Launch checklist: {t['done']} of {t['total']} tasks done.",
+        f"- Supply: exactly {facts.fmt_rupx(facts.TOTAL_SUPPLY, 0)} {site['ticker']}, mined over blocks 1 to "
+        f"{facts.MINT_BLOCKS:,} (about two years at one block every {facts.BLOCK_SECONDS // 60} minutes), then no new coins ever.",
+        f"- Every block in that window pays the same reward: {reward} {site['ticker']}. There is no pre-mine, no sale "
+        "and no founder allocation.",
+        "- No admin keys, pause, freeze, blacklist, reversal or checkpoints. Nobody controls it.",
+        "- Its rules leave out interest (riba), gambling (maysir) and hidden terms (gharar). There is no Shariah board; "
+        "the reasoning is published for anyone to judge.",
+        "- This site never shows a price or an exchange. Anyone selling RUPX before mainnet is not dealing in Rupaya.",
+        "- Not related to the 2018 Rupaya chain: new code, new chain, no balances carried over.",
+        f"- Source code: {site['source']} (MIT licence).", "",
+        "## Pages", "",
+    ]
+    skip = {"404.html"}
+    for pg in sorted(out_pages, key=lambda pg: (pg.path != "index.html", pg.path)):
+        if pg.path in skip or pg.noindex or pg.path.startswith("library/"):
+            continue
+        lines.append(f"- [{pg.title}]({layout.url(site, pg.path)}): {pg.desc or site['description']}")
+    if any(pg.path.startswith("library/") for pg in out_pages):
+        lines += ["", "## The rules in full", ""]
+        lines += [f"- [{d['title']}]({layout.url(site, 'library/' + d['slug'] + '.html')}): {d['blurb']}"
+                  for d in ctx["library"] if f"library/{d['slug']}.html" in ctx["planned"]]
+    if site.get("contact"):
+        lines += ["", "## Contact", "", f"- {site['contact']}"]
+    return "\n".join(lines) + "\n"
 
 
 def main(argv=None):

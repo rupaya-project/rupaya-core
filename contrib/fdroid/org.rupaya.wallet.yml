@@ -3,7 +3,7 @@
 # TODO before submitting: the commit or tag of the release.
 Categories:
   - Money
-License: MIT
+License: LicenseRef-MITNC-1.0  # TODO: F-Droid accepts only free-software licenses; this one is not (OSD §5)
 WebSite: https://rupaya.io
 SourceCode: https://github.com/rupaya-project/rupaya-core
 IssueTracker: https://github.com/rupaya-project/rupaya-core/issues

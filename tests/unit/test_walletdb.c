@@ -128,11 +128,42 @@ RUPX_TEST(test_watch_holds_no_secret) {
     rupx_wallet_free(&w);
 }
 
+/* §7.2: swap keys are fresh, survive a save, and a restored wallet (index lost) finds them again. */
+RUPX_TEST(test_swap_keys) {
+    rupx_wallet w, r;
+    uint8_t ent[32], x0[32], x1[32], x2[32], sk[32];
+    uint32_t i;
+    memset(ent, 0x33, 32);
+    RUPX_CHECK_EQ_INT(rupx_wallet_init(&w, RUPX_NET_REGTEST, ent, 0), RUPX_OK);
+    RUPX_CHECK_EQ_INT(rupx_wallet_swap_issue(&w, &i, x0), RUPX_OK);
+    RUPX_CHECK_EQ_INT(i, 0);
+    RUPX_CHECK_EQ_INT(rupx_wallet_swap_issue(&w, &i, x1), RUPX_OK);
+    RUPX_CHECK_EQ_INT(i, 1);
+    RUPX_CHECK(memcmp(x0, x1, 32) != 0 && memcmp(x0, w.keys.arrange_x, 32) != 0);
+    RUPX_CHECK(rupx_wallet_swap_find(&w, x1, &i) && i == 1);
+    RUPX_CHECK(!rupx_wallet_swap_find(&w, w.keys.arrange_x, &i));
+    RUPX_CHECK_EQ_INT(rupx_wallet_swap_secret(&w, 1, sk), RUPX_OK);
+    RUPX_CHECK_EQ_INT(rupx_wallet_save(&w, path, "pw"), RUPX_OK);
+    RUPX_CHECK_EQ_INT(rupx_wallet_load(&r, path, "pw"), RUPX_OK);
+    RUPX_CHECK_EQ_INT(r.swap_next, 2);
+    RUPX_CHECK_EQ_INT(rupx_wallet_swap_issue(&r, &i, x2), RUPX_OK);
+    RUPX_CHECK(i == 2 && memcmp(x2, x1, 32) != 0);
+    rupx_wallet_free(&r);
+    /* Restored from the words: the index is 0 again, the look-ahead finds key 1 and moves past it. */
+    RUPX_CHECK_EQ_INT(rupx_wallet_init(&r, RUPX_NET_REGTEST, ent, 0), RUPX_OK);
+    RUPX_CHECK(rupx_wallet_swap_find(&r, x1, &i) && i == 1 && r.swap_next == 2);
+    RUPX_CHECK_EQ_INT(rupx_wallet_swap_issue(&r, &i, x2), RUPX_OK);
+    RUPX_CHECK_EQ_INT(i, 2);
+    rupx_wallet_free(&r);
+    rupx_wallet_free(&w);
+}
+
 int main(void) {
     snprintf(path, sizeof path, "%s/rupx_wallet_%d.dat", getenv("TMPDIR") ? getenv("TMPDIR") : ".", (int)getpid());
     RUPX_RUN(test_round_trip_and_tamper);
     RUPX_RUN(test_walletdb_savings_roundtrip);
     RUPX_RUN(test_watch_holds_no_secret);
+    RUPX_RUN(test_swap_keys);
     unlink(path);
     return RUPX_TEST_RESULT();
 }

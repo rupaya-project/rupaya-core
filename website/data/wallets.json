@@ -15,7 +15,7 @@
     {
       "name": "Android wallet",
       "status": "in testing",
-      "summary": "The first wallet for ordinary people, built on the same C core as the node. It runs on test networks today, and is being prepared for F-Droid. It has no download yet.",
+      "summary": "The first wallet for ordinary people, built on the same C core as the node. It runs on the public testnet (mainnet stays off until launch), with test coins that have no value. [Download rupaya-wallet-0.1.0.apk](https://github.com/rupaya-project/rupaya-core/releases/download/v0.1.0/rupaya-wallet-0.1.0.apk) (11.5 MB, Android 8 and up; [release notes](https://github.com/rupaya-project/rupaya-core/releases/tag/v0.1.0)). Check it before you install: file SHA-256 `13f6606ff081056e92c582e7dfef73922963b0f0d02fedee6dbcf22348313d91`, signing certificate SHA-256 `926f6700415444f7b60e5e3f4cd6ecf35d32faef5359f00f429979e3853b9a7d`. Every update will carry the same certificate. F-Droid is next.",
       "features": [
         "A full node inside the app, no server",
         "Create and restore from 24 words, with a backup check",
@@ -23,7 +23,8 @@
         "Payment details: block, confirmations, fee, transaction ID",
         "Mine test coins while the phone charges",
         "Android 8 and up"
-      ]
+      ],
+      "download": "https://github.com/rupaya-project/rupaya-core/releases/download/v0.1.0/rupaya-wallet-0.1.0.apk"
     }
   ]
 }

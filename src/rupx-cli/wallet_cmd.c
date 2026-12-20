@@ -389,12 +389,12 @@ int rupx_cli_wallet(rupx_net net, const char *path, int argc, char **argv) {
         for (i = 0; i < w.n_coins; i++) {
             char tx[65], x[65];
             const rupx_wcoin *c = &w.coins[i];
-            static const char *const kinds[] = {"silent", "mining", "arrangement", "key", "savings", "unknown"};
+            static const char *const kinds[] = {"silent", "mining", "arrangement", "key", "savings", "swap", "unknown"};
             if (c->state == RUPX_COIN_SPENT) continue;
             rupx_tohex(c->txid, 32, tx);
             rupx_tohex(c->x, 32, x);
             fprintf(RUPX_OUT, "{\"outpoint\":\"%s:%u\",\"key\":\"%s\",\"height\":%u,\"kind\":\"%s\",\"state\":\"%s\",", tx, c->index, x,
-                   c->height, kinds[c->kind < 5 ? c->kind : 5], c->state ? "pending" : "unspent");
+                   c->height, kinds[c->kind < 6 ? c->kind : 6], c->state ? "pending" : "unspent");
             print_rupx("amount", c->amount, "}\n");
         }
     } else {

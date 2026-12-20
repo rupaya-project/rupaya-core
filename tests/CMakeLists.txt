@@ -69,6 +69,8 @@ set_tests_properties(test_savings test_savings_cap PROPERTIES TIMEOUT 600)
 set_tests_properties(test_savings_gap PROPERTIES TIMEOUT 600)
 # The watch test hands out up to 40 savings addresses, each a synced call (desktop wallet pairing).
 set_tests_properties(test_watch PROPERTIES TIMEOUT 600)
+# These two start daemons on fixed ports and sometimes fail beside other tests, so ctest runs them alone.
+set_tests_properties(test_daemons test_transports PROPERTIES RUN_SERIAL TRUE)
 rupx_add_test(supply_cap unit/supply_cap.c LIBS rupx-core)
 rupx_add_test(test_coinbase_limits unit/test_coinbase_limits.c LIBS rupxd-lib rupx-pow)
 add_test(NAME test_genesis_tool COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/integration/test_genesis_tool.sh ${CMAKE_BINARY_DIR})
