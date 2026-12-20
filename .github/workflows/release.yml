@@ -1,0 +1,161 @@
+name: release
+
+# The desktop wallet for macOS, Windows and Linux, built here from the tagged source, each file
+# with a signed build-provenance attestation (Sigstore), collected into a DRAFT GitHub release with
+# SHA256SUMS. A person checks the draft and publishes it. The version is the one in CMakeLists.txt;
+# a tag must match it (v<version>).
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-24.04,   target: linux-x86_64,   task: packageDeb, ext: deb }
+          - { os: macos-15,       target: macos-arm64,    task: packageDmg, ext: dmg }
+          - { os: macos-15-intel, target: macos-x86_64,   task: packageDmg, ext: dmg } # macos-13 is retired
+          - { os: windows-2022,   target: windows-x86_64, task: packageMsi, ext: msi }
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+      id-token: write     # Sigstore signing of the attestation
+      attestations: write
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Version
+        run: |
+          v=$(sed -n 's/^project(rupaya VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)
+          [ -n "$v" ] || { echo "no version in CMakeLists.txt"; exit 1; }
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "v$v" ]; then
+            echo "tag $GITHUB_REF_NAME does not match CMakeLists.txt version $v"; exit 1
+          fi
+          echo "VERSION=$v" >> "$GITHUB_ENV"
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.14'
+
+      # librupx: the C core with its JNI entry points, and the libqrencode it links.
+      - name: Build librupx (macOS, Linux)
+        if: runner.os != 'Windows'
+        run: |
+          cmake -S . -B build-desktop -DCMAKE_BUILD_TYPE=Release -DRUPX_DESKTOP_JNI=ON
+          cmake --build build-desktop --target rupx -j4
+
+      - uses: msys2/setup-msys2@v2
+        if: runner.os == 'Windows'
+        with:
+          msystem: UCRT64
+          update: false
+          install: >-
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-cmake
+            mingw-w64-ucrt-x86_64-ninja
+
+      - name: Build librupx (Windows, MinGW-w64 UCRT64)
+        if: runner.os == 'Windows'
+        shell: msys2 {0}
+        run: |
+          export JAVA_HOME="$(cygpath -m "$JAVA_HOME")"
+          cmake -S . -B build-desktop -G Ninja -DCMAKE_BUILD_TYPE=Release -DRUPX_DESKTOP_JNI=ON
+          cmake --build build-desktop --target rupx
+          # Only Windows' own DLLs may be listed here: anything else would be missing on a user's PC.
+          objdump -p build-desktop/src/rupx-mobile/rupx.dll | grep 'DLL Name'
+          objdump -p build-desktop/vendor/qrencode/libqrencode.dll | grep 'DLL Name'
+
+      - name: rupxd and rupx-cli on Windows (not shipped yet; shows whether they build)
+        if: runner.os == 'Windows'
+        continue-on-error: true
+        shell: msys2 {0}
+        run: cmake --build build-desktop --target rupxd rupx-cli
+
+      - name: Build the app and run its self-test
+        run: |
+          cd android
+          gradle -PdesktopOnly --console=plain :desktop:createDistributable
+          app=desktop/build/compose/binaries/main/app
+          case "$RUNNER_OS" in
+            macOS)   "$app/Rupaya.app/Contents/MacOS/Rupaya" --selftest ;;
+            Linux)   "$app/Rupaya/bin/Rupaya" --selftest ;;
+            Windows) # a windowed program: no console output, so the result goes to a file
+              log="$RUNNER_TEMP/selftest.log"
+              code=$(powershell -NoProfile -Command "(Start-Process -FilePath '$app/Rupaya/Rupaya.exe' -ArgumentList '--selftest=$log' -Wait -PassThru).ExitCode")
+              cat "$(cygpath -u "$log")" || true
+              [ "$code" = 0 ] ;;
+          esac
+
+      - name: Package
+        run: |
+          [ "$RUNNER_OS" = Linux ] && sudo apt-get install -y fakeroot >/dev/null # jpackage builds the .deb with it
+          cd android
+          gradle -PdesktopOnly --console=plain :desktop:${{ matrix.task }}
+          cd ..
+          mkdir dist
+          f=$(ls android/desktop/build/compose/binaries/main/${{ matrix.ext }}/*.${{ matrix.ext }})
+          cp "$f" "dist/rupaya-desktop-$VERSION-${{ matrix.target }}.${{ matrix.ext }}"
+          ls -l dist
+
+      - uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: dist/*
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desktop-${{ matrix.target }}
+          path: dist/*
+          if-no-files-found: error
+
+  draft-release:
+    needs: desktop
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write     # create or update the draft release
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: desktop-*
+          path: dist
+          merge-multiple: true
+
+      - name: SHA256SUMS
+        run: cd dist && sha256sum rupaya-desktop-* > SHA256SUMS && cat SHA256SUMS
+
+      - uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: dist/SHA256SUMS
+
+      - name: Create or update the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          v=$(sed -n 's/^project(rupaya VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)
+          tag="v$v"
+          notes="docs/releases/$tag.md"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" dist/* --clobber
+          else
+            args=(--draft --title "Rupaya $v" --target "$GITHUB_SHA")
+            if [ -f "$notes" ]; then args+=(--notes-file "$notes"); else args+=(--generate-notes); fi
+            gh release create "$tag" "${args[@]}" dist/*
+          fi
+          echo "Draft release $tag: check it, then publish it by hand."

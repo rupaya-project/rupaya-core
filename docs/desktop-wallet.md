@@ -4,7 +4,45 @@ A wallet for Mac, Linux and Windows that runs a full node and watches your post-
 It never holds your 24 words, so it cannot spend. The phone (or any `rupx-cli` wallet with the
 words) approves every payment out of savings.
 
-Status: developer preview, tried on regtest only. It is not packaged yet, has not been run on Linux or Windows, and testnet has no seed peer yet (enter one on the Node page). It has not been run against the phone app on a real device.
+Status: developer preview (0.2.0). Installers for macOS, Windows and Linux are built by GitHub
+Actions (below). Tried by hand on regtest on a Mac; on Linux and Windows only the release
+workflow's self-test has run it. It has not been run against the phone app on a real device.
+
+## Desktop wallet downloads
+
+Each GitHub release from 0.2.0 on carries:
+
+| File | For |
+|---|---|
+| `rupaya-desktop-<version>-macos-arm64.dmg` | Mac with Apple silicon (M1 and later) |
+| `rupaya-desktop-<version>-macos-x86_64.dmg` | Mac with an Intel processor |
+| `rupaya-desktop-<version>-windows-x86_64.msi` | Windows 10 (1803 or later) and 11, 64-bit |
+| `rupaya-desktop-<version>-linux-x86_64.deb` | Debian, Ubuntu 24.04 and later, 64-bit |
+| `SHA256SUMS` | the SHA-256 of every file above |
+
+Each installer holds its own Java runtime; nothing else needs installing. GitHub Actions builds
+them from the tagged source (`.github/workflows/release.yml`) and starts each app once with
+`--selftest` (load the C core, run a regtest node, make and reopen a wallet) before packaging it.
+
+**Not signed by Apple or Microsoft yet.** That needs paid developer accounts. Until then:
+
+- macOS: Gatekeeper says the app "cannot be opened". In Finder, right-click (or Control-click)
+  Rupaya, choose Open, then Open again. Once is enough.
+- Windows: SmartScreen says "Windows protected your PC". Click "More info", then "Run anyway".
+
+**Check what you downloaded.** Every file has a build-provenance attestation, signed through
+Sigstore, that says which workflow run built it from which commit. With the GitHub CLI:
+
+```bash
+gh attestation verify rupaya-desktop-0.2.0-macos-arm64.dmg -R rupaya-project/rupaya-core
+```
+
+Or compare checksums: `shasum -a 256 -c SHA256SUMS --ignore-missing` (macOS),
+`sha256sum -c SHA256SUMS --ignore-missing` (Linux), or `Get-FileHash <file>` in PowerShell
+(Windows) against the line in `SHA256SUMS`.
+
+What Windows cannot do yet: the SMS modem gateway (`-sms`) and pluggable transports (`-pt`). The
+wallet does not use either.
 
 ## How it is built
 
@@ -58,7 +96,13 @@ transaction, marked with `"match"`.
 ## Try it on this computer
 
 You need a JDK 17 (`JAVA_HOME`) and the Android SDK (`ANDROID_HOME`), because the Gradle build
-shares the Android project. Gradle 8.14 must be on the path.
+shares the Android project (`-PdesktopOnly` leaves the phone app out, and with it the SDK).
+Gradle 8.14 must be on the path.
+
+An installer for this computer, once `desktop-demo.sh` (or `cmake -S . -B build-desktop
+-DCMAKE_BUILD_TYPE=Release -DRUPX_DESKTOP_JNI=ON && cmake --build build-desktop --target rupx`) has
+built `librupx`: `cd android && gradle -PdesktopOnly :desktop:packageDmg` (or `packageDeb`,
+`packageMsi`). The app's `--selftest` flag checks the bundled C core without opening a window.
 
 ```bash
 android/desktop-demo.sh
@@ -99,10 +143,11 @@ Screenshots of every page, made without a window:
 
 ## Not done yet
 
-- Installers (`.dmg`, `.deb`, `.msi`). Compose's packaging refuses Homebrew's JDK, and `librupx`
-  still has to be bundled into the app.
+- Apple and Microsoft code signing of the installers, and a Guix check that the JVM bundle
+  builds the same every time.
+- Locally, Compose's packaging refuses Homebrew's JDK: use a Temurin JDK 17, or pass
+  `-Pcompose.desktop.packaging.checkJdkVendor=false`.
 - QR scanning in the phone app. Today the phone pairs and approves by copy and paste:
   Settings, Pair a computer, Copy code; and a spend request pasted into Send pays from savings.
 - LAN pairing and animated QR codes for long requests.
-- Linux and Windows runs on real machines, and a Guix check that the JVM bundle builds the same
-  every time.
+- Linux and Windows runs on real machines, by people.
