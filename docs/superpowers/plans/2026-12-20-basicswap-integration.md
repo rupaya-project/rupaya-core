@@ -111,7 +111,7 @@ coincurve plugs in), reading the secret from a spend, and the `rupxd` socket cli
 (`tests/vectors/gen/rupx_ref.py`), then on a regtest node it claims a lock `rupx-cli` made,
 refunds a lock it made (refused before the lock height with `LOCKED`), and reads the secret back.
 
-**Draft for `#basicswap:matrix.org`** (owner to send):
+**Asked upstream 2026-12-20:** https://github.com/basicswap/basicswap/issues/948 (the question below, as an issue).
 
 > Hi, I work on Rupaya (RUPX), a UTXO coin written from scratch in C (not a Bitcoin Core fork).
 > It has scripts, CLTV/CSV, SHA-256 hashlocks that match Bitcoin's, and BIP340 Schnorr keys only

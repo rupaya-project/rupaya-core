@@ -109,7 +109,7 @@ phase 1 done: `rupxd` swap watcher calls (`findoutputs`, `gettxout`, `getrawtran
 `estimatefee`, `test_swap_rpc`) and per-swap keys (SPEC §7.2, `rupx-cli swap key`). Phase 2: the
 RUPX side in Python is done (`contrib/basicswap/rupx_swap.py`, `test_swap_python`), but BasicSwap's
 core hard-codes Bitcoin's HASH160 swap script and 20-byte key hashes, so it needs upstream changes
-first. The owner sends the drafted question to the maintainers (in the plan) before any core work.
+first. Asked in https://github.com/basicswap/basicswap/issues/948; no core work before they answer.
 
 **Open, needing people or time** (tasks.md phase 10):
 - **T126 fuzz campaign:** `fuzz_script`, `fuzz_tx`, `fuzz_block` and `fuzz_envelope` each ran
