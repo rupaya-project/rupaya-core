@@ -228,6 +228,25 @@
     <!-- %d is the block height. -->
     <string name="note_block">Your phone found block %d</string>
     <string name="note_block_body">%s mined, spendable after 180 blocks.</string>
+    <string name="channel_stopped">Node stopped</string>
+    <string name="stopped_title">Rupaya stopped</string>
+    <string name="stopped_body">Android closed it to free memory. Tap to start again.</string>
+    <plurals name="note_blocks_since">
+        <item quantity="one">%d block since you last opened the app</item>
+        <item quantity="other">%d blocks since you last opened the app</item>
+    </plurals>
+    <plurals name="note_many_arriving">
+        <item quantity="one">%d payment arrived</item>
+        <item quantity="other">%d payments arrived</item>
+    </plurals>
+    <plurals name="note_many_received">
+        <item quantity="one">%d payment is now yours: 6 blocks deep</item>
+        <item quantity="other">%d payments are now yours: 6 blocks deep</item>
+    </plurals>
+    <plurals name="note_many_sent">
+        <item quantity="one">%d of your payments is in a block</item>
+        <item quantity="other">%d of your payments are in a block</item>
+    </plurals>
     <string name="back">Back</string>
     <string name="error_generic">Something went wrong (%1$s).</string>
 </resources>

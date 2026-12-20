@@ -21,6 +21,7 @@ class AppModelTest {
         val sent = mutableListOf<Pair<String, String>>()
         val calls = mutableListOf<List<String>>()
         var peers = 1
+        var confs = 1 // every payment's confirmations, as the next history read reports them
         var blockDuringEachRead = false // mining on regtest: blocks land between two wallet reads
         override fun call(args: List<String>, passphrase: String?): String {
             calls += args
@@ -60,7 +61,7 @@ class AppModelTest {
                 cmd == listOf("wallet", "balance") ->
                     """{"height":${5 + payments.size},"balance":"${payments.size * 12}.00000000","spendable":"0.00000000","pending_out":"0.00000000"}"""
                 cmd == listOf("wallet", "history") -> payments.joinToString("\n") {
-                    """{"txid":"$it","state":"CONFIRMED","confirmations":1,"direction":"in","height":${6 + payments.indexOf(it)},"amount":"12.00000000"}"""
+                    """{"txid":"$it","state":"CONFIRMED","confirmations":$confs,"direction":"in","height":${6 + payments.indexOf(it)},"amount":"12.00000000"}"""
                 }
                 else -> """{"error":"BAD_CONFIG"}"""
             }
@@ -302,7 +303,7 @@ class AppModelTest {
         val b = FakeBridge(dir)
         val prefs = MemPrefs()
         val got = mutableListOf<Pair<Note, String>>()
-        val m = AppModel(Wallet(b, dir), prefs, Dispatchers.Unconfined, onNotes = { l -> got += l.map { it.first to it.second.txid } })
+        val m = AppModel(Wallet(b, dir), prefs, Dispatchers.Unconfined, onNotes = { l -> got += l.map { (it as Post.One).note to it.payment.txid } })
         m.start()
         m.restoreWords(words.joinToString(" "))
         b.payments += "old" // already in the wallet when it first loads
@@ -315,11 +316,52 @@ class AppModelTest {
         m.refresh()
         assertEquals(1, got.size)
 
-        val again = AppModel(Wallet(b, dir), prefs, Dispatchers.Unconfined, onNotes = { l -> got += l.map { it.first to it.second.txid } })
+        val again = AppModel(Wallet(b, dir), prefs, Dispatchers.Unconfined, onNotes = { l -> got += l.map { (it as Post.One).note to it.payment.txid } })
         again.start()
         again.unlock("long enough")
         again.refresh()
         assertEquals(1, got.size) // the restart says nothing again
+    }
+
+    /** Seen while unlocked, 6 blocks reached while the app was closed: told after the next unlock. */
+    @Test fun aPendingConfirmationFiresAfterALaterUnlock() = runBlocking {
+        val dir = Files.createTempDirectory("rupx").toFile()
+        val b = FakeBridge(dir)
+        val prefs = MemPrefs()
+        val got = mutableListOf<Pair<Note, String>>()
+        val m = AppModel(Wallet(b, dir), prefs, Dispatchers.Unconfined, onNotes = { l -> got += l.map { (it as Post.One).note to it.payment.txid } })
+        m.start()
+        m.restoreWords(words.joinToString(" "))
+        m.restore((m.screen as Screen.RestorePass).words, "long enough", "long enough")
+        m.refresh()
+        b.payments += "p"
+        m.refresh()
+        assertEquals(listOf(Note.RECEIVED_SEEN to "p"), got)
+
+        b.confs = 6 // the app was closed (locked) while the blocks came
+        val again = AppModel(Wallet(b, dir), prefs, Dispatchers.Unconfined, onNotes = { l -> got += l.map { (it as Post.One).note to it.payment.txid } })
+        again.start()
+        again.refresh() // locked: nothing can be read yet
+        assertEquals(1, got.size)
+        again.unlock("long enough")
+        again.refresh()
+        assertEquals(listOf(Note.RECEIVED_SEEN to "p", Note.RECEIVED_CONFIRMED to "p"), got)
+    }
+
+    @Test fun theMiningLineAndWakeLockFollowTheMiner() = runBlocking {
+        val (m, _, _) = setup()
+        m.start()
+        m.restoreWords(words.joinToString(" "))
+        m.restore((m.screen as Screen.RestorePass).words, "long enough", "long enough")
+        assertEquals(MineLine.NONE, mineLine(m.mining, m.mineWanted))
+        m.startMining()
+        assertEquals(MineLine.MINING, mineLine(m.mining, m.mineWanted))
+        assertTrue(mineLine(m.mining, m.mineWanted).wakeLock)
+        m.stopAll()
+        assertEquals(MineLine.NONE, mineLine(m.mining, m.mineWanted))
+        assertFalse(mineLine(m.mining, m.mineWanted).wakeLock)
+        assertEquals(MineLine.PAUSED, mineLine(Mining(false, 0, 0, 0, 0), wanted = true)) // paused: no wake lock
+        assertFalse(MineLine.PAUSED.wakeLock)
     }
 
     @Test fun stopEndsMinerAndNodeAndOpeningAgainBringsItBack() = runBlocking {

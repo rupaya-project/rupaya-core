@@ -109,7 +109,7 @@ class AppModel(
     /** Lives as long as the process: the mining guard keeps checking with the app in the background. */
     val background: CoroutineScope? = null,
     /** Posts system notifications (NodeService); tests collect them. */
-    private val onNotes: (List<Pair<Note, Payment>>) -> Unit = {},
+    private val onNotes: (List<Post>) -> Unit = {},
     /** Should the node listen now (shouldListen), and the Wi-Fi gateway for the router mapping. */
     private val conditions: () -> Pair<Boolean, String?> = { false to null },
 ) {
@@ -134,6 +134,10 @@ class AppModel(
         private set
     private val listenSwitch = ListenSwitch()
     private var notes: PaymentNotes? = null
+    private val grouper = Grouper()
+
+    /** The app is in front: the block-found count starts again. */
+    fun opened() = grouper.opened()
     var balance by mutableStateOf<Balance?>(null)
         private set
     var history by mutableStateOf<List<Payment>>(emptyList())
@@ -372,7 +376,7 @@ class AppModel(
             val n = notes ?: PaymentNotes(prefs.notified).also { notes = it }
             val due = n.update(h)
             prefs.notified = n.saved // stored before posting: a crash loses a note, never doubles one
-            if (due.isNotEmpty()) onNotes(due)
+            if (due.isNotEmpty()) onNotes(grouper.group(due))
             walletHeight = b.height
         } catch (e: Exception) { // WalletError or unreadable output: keep the last good screen
             if (e !is WalletError && e !is org.json.JSONException) throw e

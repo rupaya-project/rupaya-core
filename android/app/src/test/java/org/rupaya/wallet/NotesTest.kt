@@ -102,4 +102,24 @@ class NotesTest {
         assertEquals(listOf("-natpmp=0", "-connect=10.0.2.2:27865"), nodeArgs("10.0.2.2:27865", light = false, listen = true, gateway = null))
         assertEquals(Network.TESTNET.defaultPeer, "")
     }
+
+    @Test fun blocksGoIntoOneNotificationThatCounts() {
+        val g = Grouper()
+        val first = g.group(listOf(Note.BLOCK_FOUND to mined("b383", 1, 383)))
+        assertEquals(listOf(Post.Blocks(mined("b383", 1, 383), 1)), first)
+        val burst = g.group((384..388).map { Note.BLOCK_FOUND to mined("b$it", 1, it) })
+        assertEquals(1, burst.size)
+        assertEquals(388, (burst[0] as Post.Blocks).latest.height)
+        assertEquals(6, (burst[0] as Post.Blocks).sinceOpened)
+        g.opened()
+        assertEquals(1, (g.group(listOf(Note.BLOCK_FOUND to mined("b389", 1, 389)))[0] as Post.Blocks).sinceOpened)
+    }
+
+    @Test fun burstsOfOneKindBecomeASummary() {
+        val g = Grouper()
+        val three = (1..3).map { Note.RECEIVED_SEEN to inc("r$it", 0) }
+        assertEquals(3, g.group(three).filterIsInstance<Post.One>().size)
+        val four = (1..4).map { Note.RECEIVED_SEEN to inc("r$it", 0) } + (Note.SENT_CONFIRMED to out("s", 1))
+        assertEquals(listOf(Post.Summary(Note.RECEIVED_SEEN, 4), Post.One(Note.SENT_CONFIRMED, out("s", 1))), g.group(four))
+    }
 }

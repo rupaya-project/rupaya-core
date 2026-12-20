@@ -61,6 +61,7 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         val m = shared ?: return
+        m.opened() // the user sees the app: the block count starts again
         m.background?.launch {
             m.resumeNode()
             NodeService.start(this@MainActivity)

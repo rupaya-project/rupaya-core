@@ -83,3 +83,44 @@ class ListenSwitch(private val stableMs: Long = 120_000) {
         return true
     }
 }
+
+/** What is actually posted: one note, one block notification updated in place, or a summary. */
+sealed interface Post {
+    data class One(val note: Note, val payment: Payment) : Post
+    /** The single "block found" notification: the newest block, and how many since the app was last opened. */
+    data class Blocks(val latest: Payment, val sinceOpened: Int) : Post
+    /** More than [Grouper.MAX_EACH] of one kind in one refresh: "4 payments arrived". */
+    data class Summary(val note: Note, val count: Int) : Post
+}
+
+/** Keeps a mining phone from posting a notification per block, or a burst per payment. */
+class Grouper {
+    private var blocks = 0
+
+    /** The app came to the foreground: the user has seen the blocks so far. */
+    fun opened() { blocks = 0 }
+
+    fun group(notes: List<Pair<Note, Payment>>): List<Post> {
+        val out = mutableListOf<Post>()
+        val found = notes.filter { it.first == Note.BLOCK_FOUND }.map { it.second }
+        if (found.isNotEmpty()) {
+            blocks += found.size
+            out += Post.Blocks(found.maxBy { it.height ?: 0 }, blocks)
+        }
+        notes.filter { it.first != Note.BLOCK_FOUND }.groupBy { it.first }.forEach { (note, l) ->
+            if (l.size > MAX_EACH) out += Post.Summary(note, l.size) else l.forEach { out += Post.One(note, it.second) }
+        }
+        return out
+    }
+
+    companion object { const val MAX_EACH = 3 }
+}
+
+/** The mining part of the ongoing notification, and whether the wake lock is held: only while the miner runs. */
+enum class MineLine(val wakeLock: Boolean) { NONE(false), MINING(true), PAUSED(false) }
+
+fun mineLine(mining: Mining?, wanted: Boolean): MineLine = when {
+    mining?.on == true -> MineLine.MINING
+    wanted -> MineLine.PAUSED
+    else -> MineLine.NONE
+}
