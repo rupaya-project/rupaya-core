@@ -72,8 +72,9 @@ fun main(args: Array<String>) {
  * randomness, atomic file replace), and the node stops. Returns the exit code.
  */
 fun selfTest(logFile: String): Int {
-    val log = StringBuilder()
-    fun say(s: String) { println(s); log.appendLine(s) }
+    // Each line goes to the file at once: if a step hangs, the log shows which one.
+    fun say(s: String) { println(s); if (logFile.isNotEmpty()) runCatching { File(logFile).appendText(s + "\n") } }
+    if (logFile.isNotEmpty()) runCatching { File(logFile).writeText("") }
     val tmp = java.nio.file.Files.createTempDirectory("rupx-selftest").toFile()
     val base = listOf("-regtest", "-datadir=${tmp.path}")
     var ok = false
@@ -97,7 +98,6 @@ fun selfTest(logFile: String): Int {
         runCatching { NativeBridge.call(base + "stop") }
         repeat(100) { if (NativeBridge.nodeRunning()) Thread.sleep(100) }
         say(if (ok) "selftest ok (rupx ${System.getProperty("rupx.version")}, ${System.getProperty("os.name")} ${System.getProperty("os.arch")})" else "selftest FAILED")
-        if (logFile.isNotEmpty()) runCatching { File(logFile).writeText(log.toString()) }
         tmp.deleteRecursively()
     }
     return if (ok) 0 else 1

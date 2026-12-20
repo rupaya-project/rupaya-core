@@ -86,6 +86,7 @@ jobs:
         run: cmake --build build-desktop --target rupxd rupx-cli
 
       - name: Build the app and run its self-test
+        timeout-minutes: 20
         run: |
           cd android
           gradle -PdesktopOnly --console=plain :desktop:createDistributable
@@ -95,7 +96,8 @@ jobs:
             Linux)   "$app/Rupaya/bin/Rupaya" --selftest ;;
             Windows) # a windowed program: no console output, so the result goes to a file
               log="$RUNNER_TEMP/selftest.log"
-              code=$(powershell -NoProfile -Command "(Start-Process -FilePath '$app/Rupaya/Rupaya.exe' -ArgumentList '--selftest=$log' -Wait -PassThru).ExitCode")
+              # 5 minutes at most: a hang fails here with the log, instead of holding the runner for hours
+              code=$(powershell -NoProfile -Command "\$p = Start-Process -FilePath '$app/Rupaya/Rupaya.exe' -ArgumentList '--selftest=$log' -PassThru; if (\$p.WaitForExit(300000)) { \$p.ExitCode } else { \$p.Kill(); 124 }")
               cat "$(cygpath -u "$log")" || true
               [ "$code" = 0 ] ;;
           esac
