@@ -123,6 +123,7 @@ jobs:
 
   draft-release:
     needs: desktop
+    if: github.ref_type == 'tag' # a run by hand only builds and tests; the tag makes the release
     runs-on: ubuntu-24.04
     permissions:
       contents: write     # create or update the draft release
