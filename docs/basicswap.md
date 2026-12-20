@@ -45,3 +45,11 @@ Every command prints JSON; the passphrase comes from `RUPX_WALLET_PASSPHRASE`. T
 locks first must refund later than the other.
 
 The calls and commands are proved end to end by `tests/integration/test_swap_rpc.sh`.
+
+## In Python
+
+BasicSwap holds swap keys itself and signs claims and refunds in Python. `contrib/basicswap/rupx_swap.py`
+does the RUPX side with the standard library only: `htlc_script` / `parse_htlc`, `spend_htlc`
+(claim or refund, signed by a function you pass, e.g. coincurve's `sign_schnorr`), `find_preimage`,
+`script_address`, `txid`, `sighash` and `rpc` (the socket above). Proved against a regtest node by
+`tests/integration/test_swap_python.sh`. What BasicSwap's core still needs is in the plan, phase 2.

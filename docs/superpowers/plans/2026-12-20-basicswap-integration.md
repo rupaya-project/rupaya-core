@@ -83,6 +83,46 @@ Original list:
 - Done when: all three builds pass and the regtest script proves both the claim and the refund path.
 
 ### Phase 2. BasicSwap interface (their repo, Python)
+
+**Read 2026-12-20** (BasicSwap commit `ba9db2e`, cloned to read, nothing run). RUPX cannot be a
+drop-in coin module: the secret-hash swap is Bitcoin script inside BasicSwap's core.
+- `basicswap/protocols/atomic_swap_1.py` `buildContractScript` writes `OP_DUP OP_HASH160 <20-byte
+  pkh> … OP_EQUALVERIFY OP_CHECKSIG`; RUPX has no `OP_HASH160` and no ECDSA, its HTLC names 32-byte
+  x-only keys (SPEC §7.3). The core calls it directly: `basicswap.py` lines 6811, 6826, 8374, 8409
+  (build), 8357, 10972 (secret hash), 8509, 8513, 8557 (lock value), 13578 (verify).
+- Bid and accept messages require 20-byte key hashes: `basicswap.py:13436`
+  (`len(bid_data.pkhash_buyer) == 20`) and `:13639`.
+- BasicSwap holds the swap keys and builds and signs claims and refunds itself; for coins other
+  than Decred it decodes them through Particl's `decoderawtransaction` (`:8862`) and finds coins
+  with `scantxoutset` (`:9336`). Decred, the one non-Bitcoin-Core coin, has 19
+  `Coins.DCR` special cases in the core.
+- Usable as is: `coincurve` (BasicSwap's fork) signs BIP340 (`sign_schnorr`), which RUPX uses.
+
+So the core needs, upstream: (1) contract script build / verify / extract-secret-hash /
+extract-lock-value through the coin interface, defaulting to today's functions; (2) a 32-byte key
+in place of the 20-byte hash for coins that say so (a message field or version); (3) claim,
+refund and spend-watching through the coin interface (Decred's special cases point the way).
+
+**Done here, 2026-12-20:** the RUPX side any such design needs, `contrib/basicswap/rupx_swap.py`
+(standard library only, written from SPEC.md): transactions, txid, sighash, the HTLC script build
+and exact-template parse, bech32m addresses, claim and refund building (signing passed in, so
+coincurve plugs in), reading the secret from a spend, and the `rupxd` socket client. Proved by
+`tests/integration/test_swap_python.sh`: byte-for-byte against the independent reference
+(`tests/vectors/gen/rupx_ref.py`), then on a regtest node it claims a lock `rupx-cli` made,
+refunds a lock it made (refused before the lock height with `LOCKED`), and reads the secret back.
+
+**Draft for `#basicswap:matrix.org`** (owner to send):
+
+> Hi, I work on Rupaya (RUPX), a UTXO coin written from scratch in C (not a Bitcoin Core fork).
+> It has scripts, CLTV/CSV, SHA-256 hashlocks that match Bitcoin's, and BIP340 Schnorr keys only
+> (32-byte x-only, no ECDSA, no OP_HASH160). We'd like to add it with the secret-hash protocol.
+> Reading the code, the contract script is built in the core (atomic_swap_1.buildContractScript,
+> 20-byte pkhash in bids). Would you take a PR that routes contract script build/verify/extract
+> and claim/refund building through the coin interface (defaults unchanged), and lets a coin use a
+> 32-byte key in place of pkhash? We have the RUPX side written and tested against our node.
+> Mainnet is not launched yet; testnet first.
+
+Original plan:
 - `basicswap/interface/rupx/core.py`: download, verify and start `rupxd`; data dir; network flags.
 - `basicswap/interface/rupx/rupx.py`: the wallet calls, over the Unix socket plus `rupx-cli`.
   Reuse `tests/vectors/gen/rupx_ref.py` for Rupaya tx serialization and script building in Python
