@@ -89,6 +89,7 @@ typedef struct rupx_node {
      * is shared as before. */
     rupx_natpmp map;
     int reached;
+    unsigned reached_gen;    /* map.gen when reached: a new address or a router restart voids it */
     rupx_map_state map_seen; /* last state logged */
 } rupx_node;
 

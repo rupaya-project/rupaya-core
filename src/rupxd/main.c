@@ -3,7 +3,7 @@
  *         [-connect=ADDR ...] [-rpc=SOCKET] [-filedir=DIR] [-qrdir=DIR] [-sms=DEVICE]
  *         [-proxy=IP:PORT] [-i2psam=IP:PORT] [-pt=EXE [-ptmethod=obfs4]] [-lan] [-bt]
  *         [-peerfile=FILE ...] [-externaladdr=ADDR] [-light] [-par=N] [-nosignals]
- *         [-natpmp=0|1] [-natgw=IP]
+ *         [-natpmp=0|1] [-natgw=IP] [-natlifetime=SECONDS]
  * -connect takes any PEERS-format address (IPv4, .onion, .b32.i2p, "ip:port#bridge-args") and
  * dials it over the matching transport. -proxy is a Tor SOCKS5 port; -i2psam an I2P SAM bridge;
  * -pt a pluggable-transport client (obfs4proxy, lyrebird); -lan finds peers by UDP multicast;
@@ -15,6 +15,7 @@
  * -natpmp asks the home router to open our listen port with PCP or NAT-PMP (natpmp.h); on by
  * default on the testnet and mainnet when listening on a non-loopback address, off on regtest.
  * -natgw names the router (found by itself on Linux and macOS; a phone app must pass it).
+ * -natlifetime asks for a shorter mapping (120..7200 s, default 7200).
  * Defaults: regtest; datadir ~/.rupaya/<network>; listen 0.0.0.0:<network port>;
  * RPC socket <datadir>/rpc.sock (mode 0600). */
 #define _POSIX_C_SOURCE 200809L
@@ -55,6 +56,7 @@ int rupxd_main(int argc, char **argv) {
     const char *connects[16], *peerfiles[8], *listen = listen_buf;
     int n_connect = 0, n_peerfile = 0, i, nolisten = 0, err, light = 0, par = 0, nosignals = 0, natpmp = -1;
     char natgw[64] = "";
+    long natlife = 0;
     struct sigaction sa;
 
     for (i = 1; i < argc; i++) {
@@ -82,6 +84,7 @@ int rupxd_main(int argc, char **argv) {
         else if (strcmp(a, "-nosignals") == 0) nosignals = 1; /* inside an app: Ctrl-C and SIGTERM stay the app's */
         else if (strncmp(a, "-natpmp=", 8) == 0) natpmp = strcmp(a + 8, "0") != 0;
         else if (strncmp(a, "-natgw=", 7) == 0) snprintf(natgw, sizeof natgw, "%s", a + 7);
+        else if (strncmp(a, "-natlifetime=", 13) == 0) natlife = strtol(a + 13, NULL, 10);
         else if (strncmp(a, "-par=", 5) == 0) par = (int)strtol(a + 5, NULL, 10);
         else {
             fprintf(stderr, "unknown option: %s\n", a);
@@ -144,7 +147,9 @@ int rupxd_main(int argc, char **argv) {
     if (natpmp && !nolisten && strncmp(listen, "127.", 4) != 0) {
         const char *colon = strrchr(listen, ':');
         long port = colon ? strtol(colon + 1, NULL, 10) : 0;
-        if (port > 0 && port < 65536) rupx_natpmp_start(&node.map, natgw, 0, (uint16_t)port, rupx_natpmp_now_ms());
+        if (port > 0 && port < 65536 && rupx_natpmp_start(&node.map, natgw, 0, (uint16_t)port, rupx_natpmp_now_ms()) == 0 &&
+            natlife >= 120 && natlife <= RUPX_NATPMP_LIFETIME)
+            node.map.lifetime = (uint32_t)natlife; /* a phone asks for less: a killed app's port closes sooner */
     }
     printf("rupxd %s: height %u, datadir %s, rpc %s%s%s\n", names[net], node.cs.tip_height, datadir, rpc,
            nolisten ? "" : ", listening on ", nolisten ? "" : listen);

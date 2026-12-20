@@ -55,7 +55,11 @@ int rupx_addr_is_private(const char *addr) {
     if (inet_pton(AF_INET, host, &a) != 1) return 0;
     ip = ntohl(a.s_addr);
     return (ip >> 24) == 10 || (ip >> 20) == (172u << 4 | 1) || (ip >> 16) == (192u << 8 | 168) || (ip >> 24) == 127 ||
-           (ip >> 16) == (169u << 8 | 254) || (ip >> 22) == (100u << 2 | 1) || (ip >> 24) == 0;
+           (ip >> 16) == (169u << 8 | 254) || (ip >> 22) == (100u << 2 | 1) || (ip >> 24) == 0 ||
+           (ip >> 28) >= 14 ||                                               /* 224/4 multicast, 240/4 reserved */
+           (ip >> 8) == (192u << 16 | 0 << 8 | 0) || (ip >> 8) == (192u << 16 | 0 << 8 | 2) || /* 192.0.0/24, 192.0.2/24 */
+           (ip >> 17) == (198u << 7 | 18 >> 1) ||                            /* 198.18/15 benchmarking */
+           (ip >> 8) == (198u << 16 | 51u << 8 | 100) || (ip >> 8) == (203u << 16 | 0 << 8 | 113); /* documentation */
 }
 
 uint32_t rupx_natpmp_find_gateway(void) {
@@ -119,6 +123,23 @@ static void send_pcp(rupx_natpmp *m, uint32_t lifetime) {
     if (send(m->fd, b, sizeof b, 0) < 0 && errno != EAGAIN) m->last_result = -1;
 }
 
+/* RFC 6886 §3.6 / RFC 6887 §8.5: the router's epoch must advance at least 7/8 as fast as our
+ * clock (2 s slack). If it did not, the router restarted and forgot its mappings. */
+static void check_epoch(rupx_natpmp *m, uint32_t epoch, uint64_t now) {
+    if (m->epoch_ms) {
+        uint64_t expect = (uint64_t)m->epoch + (now - m->epoch_ms) / 1000 * 7 / 8;
+        if ((uint64_t)epoch + 2 < expect) m->gen++;
+    }
+    m->epoch = epoch;
+    m->epoch_ms = now;
+}
+
+static void set_ext(rupx_natpmp *m, uint32_t ip, uint16_t port) {
+    if (ip != m->ext_ip || port != m->ext_port) m->gen++;
+    m->ext_ip = ip;
+    m->ext_port = port;
+}
+
 static void send_pmp_addr(rupx_natpmp *m) {
     uint8_t b[2] = {0, PMP_OP_ADDR};
     if (send(m->fd, b, sizeof b, 0) < 0 && errno != EAGAIN) m->last_result = -1;
@@ -144,8 +165,7 @@ static void fail(rupx_natpmp *m, int result, uint64_t now) {
     m->state = RUPX_MAP_FAILED;
     m->stage = STAGE_IDLE;
     m->renewing = 0;
-    m->ext_ip = 0;
-    m->ext_port = 0;
+    set_ext(m, 0, 0);
     if (result) m->last_result = result;
     m->next_ms = now + RUPX_NATPMP_RETRY_MS;
 }
@@ -160,7 +180,7 @@ static void mapped(rupx_natpmp *m, int pcp, uint32_t lifetime, uint64_t now) {
     m->renewing = 0;
     m->pcp = pcp;
     m->last_result = 0;
-    m->renew_ms = now + (uint64_t)lifetime * 500;
+    m->renew_ms = now + ((uint64_t)lifetime * 500 > RUPX_NATPMP_FLOOR_MS ? (uint64_t)lifetime * 500 : RUPX_NATPMP_FLOOR_MS);
     m->expire_ms = now + (uint64_t)lifetime * 1000;
 }
 
@@ -170,18 +190,21 @@ static void on_pcp(rupx_natpmp *m, const uint8_t *b, size_t len, uint64_t now) {
     if (len < 24 || b[1] != (0x80 | PCP_OP_MAP) || m->stage != STAGE_PCP) return;
     result = b[3];
     if (result == PCP_RESULT_UNSUPP_VERSION && !m->renewing) {
-        begin(m, STAGE_PMP_ADDR, now);
+        begin(m, STAGE_PMP_ADDR, now); /* may come as the bare 24-byte header */
         return;
     }
+    /* Not ours unless nonce, protocol and internal port all match (RFC 6887 §11.3), errors too. */
+    if (len < PCP_LEN || memcmp(b + 24, m->nonce, 12) != 0 || b[36] != PROTO_TCP || get16(b + 40) != m->port) return;
+    check_epoch(m, get32(b + 8), now);
     if (result != 0) {
         fail(m, result, now);
         return;
     }
-    /* Not ours unless nonce, protocol and internal port all match (RFC 6887 §11.3). */
-    if (len < PCP_LEN || memcmp(b + 24, m->nonce, 12) != 0 || b[36] != PROTO_TCP || get16(b + 40) != m->port) return;
-    m->epoch = get32(b + 8);
-    m->ext_port = get16(b + 42);
-    memcpy(&m->ext_ip, b + 56, 4); /* bytes 44..55 are the ::ffff: prefix of an IPv4 address */
+    {
+        uint32_t ip;
+        memcpy(&ip, b + 56, 4); /* bytes 44..55 are the ::ffff: prefix of an IPv4 address */
+        set_ext(m, ip, get16(b + 42));
+    }
     mapped(m, 1, get32(b + 4), now);
 }
 
@@ -195,14 +218,16 @@ static void on_pmp(rupx_natpmp *m, const uint8_t *b, size_t len, uint64_t now) {
     if (len < 8) return;
     result = get16(b + 2);
     if (b[1] == 0x80 + PMP_OP_ADDR && m->stage == STAGE_PMP_ADDR && len >= 12) {
+        uint32_t ip;
         if (result) { fail(m, result, now); return; }
-        m->epoch = get32(b + 4);
-        memcpy(&m->ext_ip, b + 8, 4);
+        check_epoch(m, get32(b + 4), now);
+        memcpy(&ip, b + 8, 4);
+        set_ext(m, ip, m->ext_port);
         begin(m, STAGE_PMP_MAP, now);
     } else if (b[1] == 0x80 + PMP_OP_MAP_TCP && m->stage == STAGE_PMP_MAP && len >= 16 && get16(b + 8) == m->port) {
         if (result) { fail(m, result, now); return; }
-        m->epoch = get32(b + 4);
-        m->ext_port = get16(b + 10);
+        check_epoch(m, get32(b + 4), now);
+        set_ext(m, m->ext_ip, get16(b + 10));
         mapped(m, 0, get32(b + 12), now);
     }
 }
@@ -214,6 +239,7 @@ int rupx_natpmp_start(rupx_natpmp *m, const char *gateway, uint16_t gw_port, uin
     memset(m, 0, sizeof *m);
     m->fd = -1;
     m->port = port;
+    m->lifetime = RUPX_NATPMP_LIFETIME;
     m->gw_port = gw_port ? gw_port : RUPX_NATPMP_PORT;
     if (gateway && gateway[0]) {
         struct in_addr g;
@@ -257,13 +283,13 @@ void rupx_natpmp_step(rupx_natpmp *m, uint64_t now) {
         if (r >= 2 && b[0] == PCP_VERSION) on_pcp(m, b, (size_t)r, now);
         else if (r >= 2 && b[0] == 0) on_pmp(m, b, (size_t)r, now);
     }
-    if (m->state == RUPX_MAP_MAPPED && now >= m->expire_ms) { /* lost: the renewal never came back */
+    if (m->state == RUPX_MAP_MAPPED && now >= m->expire_ms) { /* lost: no renewal came back in time */
         fail(m, 0, now);
-        m->next_ms = now; /* and start over at once */
+        m->next_ms = now + RUPX_NATPMP_FLOOR_MS; /* start over soon, but not in a loop */
     }
     if (m->state == RUPX_MAP_MAPPED && !m->renewing && now >= m->renew_ms) {
         m->renewing = 1;
-        begin(m, m->pcp ? STAGE_PCP : STAGE_PMP_MAP, now);
+        begin(m, m->pcp ? STAGE_PCP : STAGE_PMP_ADDR, now); /* NAT-PMP: is the external address still the same? */
     }
     if (m->state == RUPX_MAP_FAILED && now >= m->next_ms) {
         m->state = RUPX_MAP_TRYING;
@@ -272,14 +298,19 @@ void rupx_natpmp_step(rupx_natpmp *m, uint64_t now) {
     if (m->stage == STAGE_IDLE || now < m->next_ms) return;
     if (m->tries == RUPX_NATPMP_TRIES) { /* no answer */
         if (m->stage == STAGE_PCP && !m->renewing) begin(m, STAGE_PMP_ADDR, now); /* maybe it speaks only NAT-PMP */
-        else {
+        else if (m->renewing) { /* the router may be busy: the mapping holds until it expires */
+            m->renewing = 0;
+            m->stage = STAGE_IDLE;
+            m->renew_ms = now + RUPX_NATPMP_FLOOR_MS;
+            return;
+        } else {
             fail(m, 0, now);
             return;
         }
     }
-    if (m->stage == STAGE_PCP) send_pcp(m, RUPX_NATPMP_LIFETIME);
+    if (m->stage == STAGE_PCP) send_pcp(m, m->lifetime);
     else if (m->stage == STAGE_PMP_ADDR) send_pmp_addr(m);
-    else send_pmp_map(m, RUPX_NATPMP_LIFETIME);
+    else send_pmp_map(m, m->lifetime);
     m->next_ms = now + (250u << m->tries); /* RFC 6886 §3.1: 250 ms, doubling */
     m->tries++;
 }

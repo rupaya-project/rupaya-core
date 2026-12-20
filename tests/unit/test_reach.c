@@ -50,7 +50,7 @@ static rupx_transport t_tcp = {&fake_ops, NULL, 0};
 
 static char dir[256];
 static rupx_node node;
-static const char self[] = "203.0.113.5:17865";
+static const char self[] = "81.2.69.5:17865";
 
 static int has_self(const uint8_t *pl, size_t len) {
     rupx_reader r;
@@ -90,7 +90,7 @@ static int handshake(const char *addr, int inbound) {
 
 static void set_mapped(int on) {
     struct in_addr a;
-    inet_pton(AF_INET, "203.0.113.5", &a);
+    inet_pton(AF_INET, "81.2.69.5", &a);
     node.map.state = on ? RUPX_MAP_MAPPED : RUPX_MAP_FAILED;
     node.map.ext_ip = on ? a.s_addr : 0;
     node.map.ext_port = on ? 17865 : 0;
@@ -99,10 +99,10 @@ static void set_mapped(int on) {
 RUPX_TEST(test_never_reached_never_advertises) {
     char out[RUPX_ADDR_MAX];
     set_mapped(0); /* no mapping: even a public peer coming in proves nothing about an address */
-    RUPX_CHECK_EQ_INT(handshake("198.51.100.1:50001", 1), 0);
+    RUPX_CHECK_EQ_INT(handshake("8.8.4.1:50001", 1), 0);
     RUPX_CHECK_EQ_INT(node.reached, 0);
     set_mapped(1); /* the router said yes: still not advertised */
-    RUPX_CHECK_EQ_INT(handshake("198.51.100.2:7865", 0), 0);   /* we dialed it: proves nothing */
+    RUPX_CHECK_EQ_INT(handshake("8.8.4.2:7865", 0), 0);   /* we dialed it: proves nothing */
     RUPX_CHECK_EQ_INT(handshake("192.168.1.20:50002", 1), 0);  /* came in, but from the home network */
     RUPX_CHECK_EQ_INT(handshake("100.64.3.3:50003", 1), 0);    /* or from inside a carrier NAT */
     RUPX_CHECK_EQ_INT(node.reached, 0);
@@ -117,7 +117,7 @@ RUPX_TEST(test_reached_advertises_until_lost) {
     for (i = 0; i < node.n_peers; i++) ready += node.peers[i].ready;
     self_sends = 0;
     sent = peers_sent;
-    RUPX_CHECK_EQ_INT(handshake("198.51.100.3:50004", 1), 1); /* a public peer came in: now we say where we are */
+    RUPX_CHECK_EQ_INT(handshake("8.8.4.3:50004", 1), 1); /* a public peer came in: now we say where we are */
     RUPX_CHECK_EQ_INT(node.reached, 1);
     /* ... to it, and at once to every peer we already had (a seed passes us on). */
     RUPX_CHECK_EQ_INT(peers_sent - sent, ready + 1);
@@ -125,24 +125,30 @@ RUPX_TEST(test_reached_advertises_until_lost) {
     RUPX_CHECK(ready >= 4);
     RUPX_CHECK_EQ_INT(rupx_node_advertised(&node, out, sizeof out), 1);
     RUPX_CHECK(strcmp(out, self) == 0);
-    RUPX_CHECK_EQ_INT(handshake("198.51.100.4:7865", 0), 1); /* and to every peer after */
+    RUPX_CHECK_EQ_INT(handshake("8.8.4.4:7865", 0), 1); /* and to every peer after */
+    /* The router restarted or the address changed (natpmp gen): the proof is void at once. */
+    node.map.gen++;
+    RUPX_CHECK_EQ_INT(rupx_node_advertised(&node, out, sizeof out), 0);
+    rupx_node_step(&node);
+    RUPX_CHECK_EQ_INT(node.reached, 0);
+    RUPX_CHECK_EQ_INT(handshake("8.8.4.7:50009", 1), 1); /* a new inbound proves it again */
     set_mapped(0); /* the mapping ends: no longer advertised */
-    RUPX_CHECK_EQ_INT(handshake("198.51.100.5:7865", 0), 0);
+    RUPX_CHECK_EQ_INT(handshake("8.8.4.5:7865", 0), 0);
     RUPX_CHECK_EQ_INT(rupx_node_advertised(&node, out, sizeof out), 0);
     /* The node loop forgets the proof once the mapping is gone; a new mapping needs a new one. */
     rupx_node_step(&node);
     RUPX_CHECK_EQ_INT(node.reached, 0);
     set_mapped(1);
-    RUPX_CHECK_EQ_INT(handshake("198.51.100.6:7865", 0), 0);
+    RUPX_CHECK_EQ_INT(handshake("8.8.4.6:7865", 0), 0);
 }
 
 RUPX_TEST(test_private_peers_not_kept) {
     static const char *const in[] = {"10.0.0.1:17865", "192.168.0.7:17865", "100.64.1.1:17865", "127.0.0.1:17865",
-                                     "203.0.113.20:17865", "abcdefghijklmnopqrstuvwxyz234567abcdefghijklmnopqrstuvwx.onion:7865"};
+                                     "81.2.69.20:17865", "abcdefghijklmnopqrstuvwxyz234567abcdefghijklmnopqrstuvwx.onion:7865"};
     uint8_t buf[512];
     rupx_writer w;
     size_t i, before = node.n_addrs;
-    rupx_peer *p = rupx_node_peer(&node, 0, "198.51.100.3:50004", 0);
+    rupx_peer *p = rupx_node_peer(&node, 0, "8.8.4.3:50004", 0);
     RUPX_CHECK(p != NULL && p->ready);
     if (!p) return;
     rupx_writer_init(&w, buf, sizeof buf);
