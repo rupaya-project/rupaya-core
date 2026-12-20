@@ -4,9 +4,80 @@
   "contact": "hello@rupaya.io",
   "source": "https://github.com/rupaya-project/rupaya-core",
   "tagline": "Money for the people, by the people.",
+  "home_title": "Rupaya (RUPX): fixed-supply crypto on Islamic principles",
   "description": "Rupaya (RUPX) is a cryptocurrency with a fixed supply, no one in charge, and Islamic principles built into its rules. Follow its progress to mainnet.",
   "base_url": "https://rupaya.io/",
+  "explorer_feed": "https://testnet.rupaya.io/explorer.json",
   "repo": "..",
+  "seo": {
+      "_doc": "Search titles (shown in results, about 60 characters at most) and meta descriptions (about 150-160) by page path. A title here replaces '<page> · Rupaya'.",
+      "updates/index.html": {
+          "title": "Rupaya news: updates on the way to mainnet",
+          "desc": "Dated, plain updates on Rupaya's progress to mainnet: the specification, the protocol, post-quantum savings, the public testnet and the source code."
+      },
+      "roadmap.html": {
+          "title": "Rupaya roadmap: every task to mainnet launch",
+          "desc": "Every task on the way to Rupaya's mainnet, read from the project's own task list at each build: what is done, what is left, and why the last steps take time."
+      },
+      "supply.html": {
+          "title": "RUPX supply: 100 million coins, then none ever",
+          "desc": "Rupaya's fixed supply: exactly 100,000,000 RUPX, mined at a flat 190.25875190 RUPX per block over 525,600 blocks, then zero forever. No pre-mine, no sale."
+      },
+      "testnet.html": {
+          "title": "Rupaya testnet: run a node and mine test coins",
+          "desc": "Rupaya's public test network runs the mainnet rules with worthless coins. Run a node, mine on an ordinary computer, volunteer a seed and report what breaks."
+      },
+      "download.html": {
+          "title": "Download Rupaya: signed, reproducible releases",
+          "desc": "Download the Rupaya node and wallet. Each release is signed by at least two people and is reproducible, so anyone can rebuild it and check the hashes."
+      },
+      "security.html": {
+          "title": "Rupaya security: audit, fuzzing and rebuilds",
+          "desc": "Where Rupaya's security work stands: the independent audit, fuzzing every parser with a billion inputs, and outside reproducible rebuilds of each release."
+      },
+      "wallets.html": {
+          "title": "Rupaya wallets: Android app and command line",
+          "desc": "Wallets for Rupaya (RUPX): the command-line wallet and the Android app in testing. No account, no email and no identity check: your 24 words are the wallet."
+      },
+      "mirrors.html": {
+          "title": "Rupaya mirrors: Tor, IPFS and BitTorrent copies",
+          "desc": "Copies of the Rupaya website and releases on Tor, IPFS and BitTorrent, so no single takedown can remove them. Trust each file by its signatures."
+      },
+      "explorer.html": {
+          "title": "Rupaya testnet explorer: recent blocks",
+          "desc": "Recent Rupaya testnet blocks and their transactions, from one node's snapshot when the site was built. Not live data: the page names the node and the time."
+      },
+      "learn.html": {
+          "title": "Rupaya's rules: specification and Shariah rationale",
+          "desc": "Read Rupaya's rules in full: the protocol specification, the constitution, the Shariah rationale, and the guides to mining, the testnet and onion mirrors."
+      },
+      "faq.html": {
+          "title": "Rupaya FAQ: is it halal, is it live, can I buy it?",
+          "desc": "Plain answers about Rupaya (RUPX): is it live, can you buy it, is it halal, who controls it, how coins are created and whether it works without the internet."
+      },
+      "brand.html": {
+          "title": "Rupaya logo, colours and fonts",
+          "desc": "Download the Rupaya logo as SVG, with its colours and fonts. Anyone may use it to refer to Rupaya; it implies no endorsement, as there is nobody to endorse."
+      },
+      "library/spec.html": {
+          "title": "Rupaya protocol specification (SPEC.md)"
+      },
+      "library/constitution.html": {
+          "title": "Rupaya constitution: the principles above the code"
+      },
+      "library/shariah-rationale.html": {
+          "title": "Rupaya Shariah rationale: no riba, maysir or gharar"
+      },
+      "library/mining.html": {
+          "title": "How to mine Rupaya (RUPX) on an ordinary computer"
+      },
+      "library/testnet.html": {
+          "title": "Rupaya testnet guide: run a node, mine, run a seed"
+      },
+      "library/onion-mirror.html": {
+          "title": "Run a Rupaya onion mirror over Tor"
+      }
+  },
   "features": {
     "testnet": true,
     "releases": true,
@@ -14,7 +85,7 @@
     "wallets": true,
     "mirrors": true,
     "library": true,
-    "explorer": false,
+    "explorer": true,
     "translations": false,
     "faq": true,
     "brand": true

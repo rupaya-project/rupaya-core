@@ -9,7 +9,7 @@
     {"id": "T134", "title": "Publish everything 30 days ahead", "why": "Code, reproducible binaries and the genesis time are public a month before block 1, so nobody starts ahead."}
   ],
   "stages": [
-    {"until": "T132", "label": "Protocol built · preparing the public testnet"},
+    {"until": "T132", "label": "Protocol built · public testnet running since 19 Dec 2026"},
     {"until": "T133", "label": "Public testnet running · audit pending"},
     {"until": "T134", "label": "Audit done · launch date to be announced"},
     {"until": null, "label": "Mainnet launch announced"}

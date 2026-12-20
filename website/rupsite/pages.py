@@ -3,12 +3,29 @@
 Feature pages read their data file and show an honest empty state when it has nothing yet.
 """
 import json
+import re
 from html import escape as e
 
 from . import art, md
 from .facts import (BLOCK_SECONDS, COIN, FINAL_BONUS, MINT_BLOCKS, SUBSIDY, TOTAL_SUPPLY,
                     fmt_rupx, issued)
-from .layout import Page
+from .layout import Page, url
+
+PUBLISHER = {"@type": "Organization", "name": "The Rupaya developers"}  # the copyright holder in LICENSE
+
+
+def plain(text):
+    """Markdown inline text as plain text: [label](url) becomes label, `code` and **bold** lose their marks."""
+    return re.sub(r"[`*]", "", re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", text)).strip()
+
+
+def faq_pairs(text):
+    """(question, answer) pairs from content/faq.md: each `## ` heading and the paragraphs under it."""
+    pairs = []
+    for block in re.split(r"^## ", text, flags=re.M)[1:]:
+        q, _, a = block.partition("\n")
+        pairs.append((plain(q), " ".join(plain(ln) for ln in a.split("\n") if ln.strip())))
+    return pairs
 
 
 def head(kicker, title, lede):
@@ -64,6 +81,15 @@ def post_list(ctx, page, posts):
 def home(ctx):
     site, t = ctx["site"], ctx["tracker"]
     p = Page("index.html", site["name"], "", nav="home")
+    p.jsonld = [
+        {"@context": "https://schema.org", "@type": "WebSite", "name": f"{site['name']} ({site['ticker']})",
+         "alternateName": [site["name"], site["ticker"]], "url": url(site, "index.html"),
+         "description": site["description"], "inLanguage": "en", "publisher": PUBLISHER},
+        {"@context": "https://schema.org", "@type": "SoftwareSourceCode", "name": f"{site['name']} Core",
+         "description": "Full node, command-line wallet and consensus libraries for the Rupaya (RUPX) cryptocurrency, written in C99.",
+         "codeRepository": site["source"], "programmingLanguage": "C", "license": "https://opensource.org/licenses/MIT",
+         "author": PUBLISHER},
+    ]
     gates_open = sum(not g["task"]["done"] for g in ctx["gates"])
     pillars = [
         ("01", "No rulers", "No admin keys, no pause switch, no blacklist, no checkpoints. Nobody can freeze or reverse a payment, including us. It is built so the network keeps going if every founder disappears."),
@@ -81,7 +107,10 @@ def home(ctx):
     if f.get("library"):
         act.append(f'<li><a href="{p.rel("library/spec.html")}">Read the protocol</a>. Every rule, byte format and number is written down before anyone codes it.</li>')
     if f.get("testnet"):
-        act.append(f'<li><a href="{p.rel("testnet.html")}">Get ready for the testnet</a>: run a node, mine worthless test coins, try to break it.</li>')
+        act.append(f'<li><a href="{p.rel("testnet.html")}">Join the public testnet</a>: run a node, mine worthless test coins, try to break it'
+                   + (f', and watch it on the <a href="{p.rel("explorer.html")}">explorer</a>' if f.get("explorer") else "") + '.</li>')
+    if f.get("wallets"):
+        act.append(f'<li><a href="{p.rel("wallets.html")}">Try the Android wallet</a> on the testnet. A full node runs inside the app.</li>')
     if f.get("mirrors"):
         act.append(f'<li><a href="{p.rel("mirrors.html")}">Run a mirror</a> of this site and the releases, so no single takedown can hide them.</li>')
     gates_open = sum(not g["task"]["done"] for g in ctx["gates"])
@@ -149,6 +178,11 @@ def updates(ctx):
     posts = ctx["posts"]  # newest first
     for n, post in enumerate(posts):
         pg = Page(f"updates/{post['slug']}.html", post["title"], "", nav="updates", desc=post["summary"])
+        pg.og_type = "article"
+        pg.jsonld = [{"@context": "https://schema.org", "@type": "BlogPosting", "headline": post["title"],
+                      "description": plain(post["summary"]), "datePublished": post["date"],
+                      "url": url(site, pg.path), "mainEntityOfPage": url(site, pg.path),
+                      "author": PUBLISHER, "publisher": PUBLISHER, "inLanguage": "en"}]
         pg.body = (f'<header class="page-head"><div class="wrap narrow"><div class="meta"><time datetime="{post["date"]}">{e(post["date_long"])}</time></div>'
                    f'<h1>{e(post["title"])}</h1><p class="lede">{md.inline(post["summary"])}</p></div></header>'
                    f'<div class="wrap narrow body post-body">{md.render(post["body"], link=ctx["link_for"](pg), heading_offset=1)}'
@@ -308,9 +342,12 @@ def download(ctx):
     else:
         task = ctx["task"]("T134")
         main = empty(f"No release yet · {task['id']}",
-                     f"<p>There are no binaries to download yet. Reproducible, signed binaries will be published here and on the mirrors at least 30 days before mainnet, together with the genesis time. Until then, {link(ctx, p, 'download.html#build', 'build from the source code')}.</p>")
+                     f"<p>There are no node binaries to download yet. Reproducible, signed binaries will be published here and on the mirrors at least 30 days before mainnet, together with the genesis time. Until then, {link(ctx, p, 'download.html#build', 'build from the source code')}.</p>")
+    if any(w.get("download") for w in ctx["data"]["wallets"]["wallets"]):
+        main += (f'<h2 id="android">Android wallet, for the testnet</h2><p>A test build of the phone wallet is out now. It runs on the public testnet only, '
+                 f'with coins that have no value. Get it, with its checksum and signing certificate, from the {link(ctx, p, "wallets.html", "Wallets page")}.</p>')
     p.body = head("Download", "Get Rupaya, and check it",
-                  "There is nothing to install yet. Releases will be built so anyone can rebuild them and get the same bytes, and signed by several developers. Until the first one, build it from the public source code.") + f"""
+                  "There is no node release yet. Releases will be built so anyone can rebuild them and get the same bytes, and signed by several developers. Until the first one, build it from the public source code. The Android test wallet is below.") + f"""
 <div class="wrap body">
 {main}
 <h2 id="verify">Verify before you run</h2>
@@ -435,18 +472,73 @@ def mirrors(ctx):
 
 # ---- explorer -------------------------------------------------------------
 
+def rupx(paisa):
+    """Paisa as RUPX with all 8 decimals (1 RUPX = 10^8 paisa, SPEC.md §5.1)."""
+    return f"{paisa // COIN:,}.{paisa % COIN:08d}"
+
+
+def _data_text(hexdata):
+    """A NULL_DATA payload as text when it is plain printable ASCII, else as hex."""
+    raw = bytes.fromhex(hexdata)
+    return raw.decode("ascii") if raw and all(32 <= c < 127 for c in raw) else hexdata
+
+
+def _tx_html(t, known, fee_note):
+    out_rows = ""
+    for o in t["outputs"]:
+        who = (f'<code class="addr">{e(o["address"])}</code>' if "address" in o
+               else f'<span class="datum">{e(_data_text(o["data"]))}</span>')
+        amt = f'<span class="amt num">{rupx(o["amount"])}</span>' if o["type"] != "data" else ""
+        out_rows += f'<li>{amt}<span class="kind">{e(o["type"])}</span>{who}</li>'
+    if t["coinbase"]:
+        ins = '<li class="mint">New coins from mining. No inputs.</li>'
+    else:
+        ins = "".join(
+            f'<li><code class="addr">' + (f'<a href="#tx-{e(i["txid"])}">{e(i["txid"])}</a>' if i["txid"] in known else e(i["txid"])) + f'</code><span class="kind">output {i["index"]}</span></li>'
+            for i in t["inputs"])
+    if t["coinbase"]:
+        fee = ""
+    elif t.get("fee") is not None:
+        fee = f'<span>fee <b class="num">{rupx(t["fee"])}</b></span>'
+    else:
+        fee = f'<span title="{e(fee_note)}">fee <b>not shown</b></span>'
+    tag = '<span class="tag">coinbase</span>' if t["coinbase"] else ""
+    return (f'<article class="tx" id="tx-{e(t["txid"])}"><header><h4>Transaction {tag}</h4><code class="addr">{e(t["txid"])}</code>'
+            f'<p class="meta"><span>{t["size"]:,} bytes</span>{fee}</p></header>'
+            f'<div class="io"><div><h5>Spends</h5><ul>{ins}</ul></div><div><h5>Pays</h5><ul>{out_rows}</ul></div></div></article>')
+
+
 def explorer(ctx):
     x = ctx["data"]["explorer"]
-    p = Page("explorer.html", "Explorer", "", nav="explorer", desc="Recent Rupaya blocks, from a node snapshot.")
+    p = Page("explorer.html", "Explorer", "", nav="explorer", desc="Recent Rupaya testnet blocks and their transactions, from one node's snapshot.")
     snap = x.get("snapshot")
     if snap:
-        rows = "".join(f'<tr><td class="num">{b["height"]:,}</td><td><code>{e(b["hash"][:20])}…</code></td><td>{e(b["time"])}</td><td class="num">{b["txs"]}</td></tr>' for b in snap["blocks"])
-        body = (f'<p>Network: <b>{e(snap["network"])}</b>. As of {e(snap["time"])}, reported by {e(snap["source"])}.</p>'
-                f'<div class="table-wrap" tabindex="0" role="region" aria-label="Table, scrolls sideways on small screens"><table><thead><tr><th>Height</th><th>Block</th><th>Time</th><th>Transactions</th></tr></thead><tbody>{rows}</tbody></table></div>'
-                '<p class="source">A static snapshot from one node. Your own node is the authority: <code>rupx-cli getinfo</code>.</p>')
+        known = {t["txid"] for b in snap["blocks"] for t in b["transactions"]}
+        by_hash = {b["hash"] for b in snap["blocks"]}
+        note = "The spent output is in a block older than this snapshot, so the fee cannot be worked out here."
+        items = ""
+        for n, b in enumerate(snap["blocks"]):
+            prev = (f'<a href="#block-{b["prev"]}">{e(b["prev"])}</a>' if b["prev"] in by_hash else e(b["prev"]))
+            txs = "".join(_tx_html(t, known, note) for t in b["transactions"])
+            more = len(b["transactions"]) < b["txs"]
+            items += (f'<details class="blk" id="block-{e(b["hash"])}"{" open" if n == 0 else ""}><summary>'
+                      f'<span class="h num">{b["height"]:,}</span><span class="t"><b>Block {b["height"]:,}</b><span>{e(b["time"])}</span></span>'
+                      f'<span class="c num">{b["txs"]} {"transaction" if b["txs"] == 1 else "transactions"}</span></summary>'
+                      f'<dl class="bmeta"><div><dt>Hash</dt><dd><code class="addr">{e(b["hash"])}</code></dd></div>'
+                      f'<div><dt>Previous</dt><dd><code class="addr">{prev}</code></dd></div>'
+                      f'<div><dt>Size</dt><dd class="num">{b["size"]:,} bytes</dd></div></dl>{txs}'
+                      + (f'<p class="source">Showing {len(b["transactions"])} of {b["txs"]} transactions.</p>' if more else "") + '</details>')
+        top = snap["blocks"][0]
+        feed = ctx.get("site", {}).get("explorer_feed")
+        feed_attr = f' data-feed="{e(feed)}"' if feed else ""  # site.js polls it; without JS the snapshot stays
+        body = (f'<p class="snapnote" id="snapnote"><b>A snapshot from one node, not live.</b> Network <b>{e(snap["network"])}</b>, tip at height '
+                f'<span class="num">{top["height"]:,}</span>, taken {e(snap["time"])} from {e(snap["source"])}. '
+                'Test coins have no value. Your own node is the authority: <code>rupx-cli getinfo</code>.</p>'
+                f'<div class="blocks"{feed_attr}>{items}</div>'
+                '<p class="source">Amounts are in RUPX (1 RUPX = 100,000,000 paisa). Every transaction id and block hash was recomputed from the raw bytes when the snapshot was taken (SPEC.md §2.3, §4.1).</p>')
     else:
         body = empty("No chain to show yet", "<p>There is no public chain yet. When the testnet runs, this page shows recent blocks from a node snapshot taken at build time. It never needs a server, and it never replaces your own node.</p>")
-    p.body = head("Explorer", "Recent blocks", "A read-only view of the chain, rebuilt with the site.") + f'<div class="wrap body">{body}</div>'
+    p.body = head("Explorer", "Testnet blocks and transactions", "A read-only view of recent blocks, live from the seed node, or from the snapshot taken when the site was built.") + f'<div class="wrap body">{body}</div>'
     return [p]
 
 
@@ -505,6 +597,9 @@ def library_doc(ctx, d):
 
 def faq(ctx):
     p = Page("faq.html", "Questions", "", nav="faq", desc="Plain answers: is Rupaya live, can I buy it, is it halal, who controls it.")
+    p.jsonld = [{"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [
+        {"@type": "Question", "name": q, "acceptedAnswer": {"@type": "Answer", "text": a}}
+        for q, a in faq_pairs(ctx["faq"])]}]
     toc = []
     body = md.render(ctx["faq"], link=ctx["link_for"](p), toc=toc)
     links = "".join(f'<a class="l{lvl}" href="#{hid}">{md.inline(txt)}</a>' for lvl, hid, txt in toc)
@@ -576,7 +671,8 @@ def write_to(ctx, why):
 
 
 def not_found(ctx):
-    p = Page("404.html", "Not found", "", nav=None)
+    p = Page("404.html", "Not found", "", nav=None, desc="This page is not on the Rupaya site, or this mirror is older than the link.")
+    p.noindex = True
     p.body = head("404", "That page is not here", "It may have moved, or this mirror may be older than the link.") + \
         (f'<div class="wrap body"><p>Try <a href="index.html">the home page</a>, <a href="updates/index.html">the updates</a> or '
          f'<a href="roadmap.html">the roadmap</a>. Every page is linked from the menu at the top or the footer at the bottom.</p></div>')

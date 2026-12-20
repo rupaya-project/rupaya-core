@@ -34,7 +34,6 @@ Two limits to know:
 | Testnet status and seed nodes | volunteers run seed nodes and the public testnet starts | T132 |
 | Security: audit | an independent audit is commissioned and reports | T133 |
 | Security: outside rebuilds | someone outside the team rebuilds a release | T131 |
-| Explorer (off) | there is a public chain to show | T132 |
 | Translations (off) | translators and reviewers for the eight launch languages | none yet |
 
 Each empty page says so on the page. Nothing is faked.
@@ -46,6 +45,7 @@ Each empty page says so on the page. Nothing is faked.
 - **Add a release, a mirror, an audit or a rebuild:** edit the file in `data/`. Its `_doc` field
   says what goes in. The build checks the shape and refuses bad data (a bad hash, fewer than two
   signers, a gate id that is not in `tasks.md`).
+- **Refresh the testnet explorer** (blocks with their transactions, decoded from raw blocks): `python3 -I tools/snapshot.py --explorer --blocks 20 --source "the seed node, 158.220.94.41" --cli "ssh suaveleather sudo -u rupx /usr/local/bin/rupx-cli"`, then build. `--cli` may be a command that reaches the node over ssh.
 - **Update testnet numbers:** `python3 tools/snapshot.py --source "who runs the node"` (add
   `--explorer` for recent blocks). It only asks the node read-only questions.
 - **Turn a feature on or off:** `features` in `site.json`. `python3 build.py --all-features`

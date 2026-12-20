@@ -1,4 +1,5 @@
 """The page shell: head, header, status strip and footer. Every link is relative."""
+import json
 from html import escape as e
 
 from . import art
@@ -14,6 +15,10 @@ class Page:
     def __init__(self, path, title, body, nav=None, desc="", lang="en", direction="ltr"):
         self.path, self.title, self.body, self.nav = path, title, body, nav
         self.desc, self.lang, self.direction = desc, lang, direction
+        self.jsonld = []        # schema.org objects for search engines and answer engines
+        self.og_type = "website"
+        self.noindex = False
+        self.seo_title = None   # the search title, from site.json "seo"; replaces "<title> · <site>"
 
     @property
     def depth(self):
@@ -22,6 +27,24 @@ class Page:
     def rel(self, target):
         """Relative URL from this page to `target` (a dist/ path, optional #fragment)."""
         return "../" * self.depth + target
+
+
+def url(site, path):
+    """Absolute URL of a dist/ path on the main domain. Only search metadata uses it: links stay relative.
+
+    The host (Cloudflare Pages) answers `x.html` with a redirect to `x` and `d/index.html` with one to
+    `d/`, so search engines are given the address that answers 200, not one that redirects."""
+    if path == "index.html" or path.endswith("/index.html"):
+        path = path[:-len("index.html")]
+    elif path.endswith(".html"):
+        path = path[:-len(".html")]
+    return site["base_url"].rstrip("/") + "/" + path
+
+
+def jsonld(obj):
+    # `</` cannot end the script block early once escaped.
+    return ('<script type="application/ld+json">'
+            + json.dumps(obj, ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/") + "</script>\n")
 
 
 def nav_items(site):
@@ -76,10 +99,19 @@ def render(page, site, ctx):
         f'<a href="{page.rel(p)}"{" aria-current=page" if key == page.nav else ""}>{e(label)}</a>'
         for p, label, key in nav_items(site))
     cols = "".join(
-        f'<div><h4>{e(h)}</h4><ul>' + "".join(f'<li><a href="{page.rel(p)}">{e(x)}</a></li>' for p, x in links)
+        f'<div><h2>{e(h)}</h2><ul>' + "".join(f'<li><a href="{page.rel(p)}">{e(x)}</a></li>' for p, x in links)
         + "</ul></div>" for h, links in footer_links(site).items() if links)
-    full_title = f"{page.title} · {site['name']}" if page.title != site["name"] else f"{site['name']} ({site['ticker']})"
+    full_title = page.seo_title or (f"{page.title} · {site['name']}" if page.title != site["name"]
+                  else site.get("home_title") or f"{site['name']} ({site['ticker']})")
+    desc = page.desc or site["description"]
+    canonical = url(site, page.path)
+    seo = ('<meta name="robots" content="noindex">\n' if page.noindex else
+           f'<link rel="canonical" href="{e(canonical)}">\n<meta property="og:url" content="{e(canonical)}">\n')
+    seo += "".join(jsonld(o) for o in page.jsonld)
     stage = ctx["stage"]
+    # On phones the strip keeps only the part after " · " (the news); the rest is for wider screens.
+    head_, sep, tail = stage["label"].rpartition(" · ")
+    stage_html = f'<span class="stage-lead">{e(head_)} · </span>{e(tail)}' if sep else e(stage["label"])
     notice = ""
     if ctx.get("notice"):
         from . import md
@@ -90,11 +122,17 @@ def render(page, site, ctx):
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{e(full_title)}</title>
-<meta name="description" content="{e(page.desc or site['description'])}">
+<meta name="description" content="{e(desc)}">
 <meta name="referrer" content="no-referrer">
-<meta property="og:title" content="{e(full_title)}">
-<meta property="og:description" content="{e(page.desc or site['description'])}">
-<meta property="og:type" content="website">
+{seo}<meta property="og:title" content="{e(full_title)}">
+<meta property="og:description" content="{e(desc)}">
+<meta property="og:type" content="{e(page.og_type)}">
+<meta property="og:site_name" content="{e(site['name'])}">
+<meta property="og:image" content="{e(url(site, 'share.png'))}">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Rupaya (RUPX): a fixed-supply cryptocurrency built on Islamic principles">
+<meta name="twitter:card" content="summary_large_image">
 <meta name="theme-color" content="#0F0B24">
 <meta name="color-scheme" content="dark light">
 <link rel="icon" href="{page.rel('favicon.svg')}" type="image/svg+xml">
@@ -105,14 +143,15 @@ def render(page, site, ctx):
 <body>
 <a class="skip" href="#main">Skip to content</a>
 <div class="strip"><div class="wrap">
-<span><span class="dot" aria-hidden="true"></span><b>{e(stage['label'])}</b></span>
+<span class="stage"><span class="dot" aria-hidden="true"></span><b>{stage_html}</b></span>
 <span{' class="dup"' if page.path == 'index.html' else ''}>Launch checklist: <b>{t['done']} of {t['total']}</b> tasks done</span>
 <span class="more">Mainnet: <b>not launched</b>. No coins exist yet. <a href="{page.rel('roadmap.html#launch')}">What is left</a></span>
 </div></div>
 {notice}<header class="top"><div class="wrap">
 <a class="brand" href="{page.rel('index.html')}">{art.mark(34)}<span>{e(site['name'])}</span><span class="tick">{e(site['ticker'])}</span></a>
-<nav class="main" aria-label="Main">{navs}</nav>
+<button class="menu" type="button" aria-expanded="false" aria-controls="nav-main"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path class="bars" d="M4 7h16M4 12h16M4 17h16"/><path class="cross" d="M6 6l12 12M18 6L6 18"/></svg><span>Menu</span></button>
 <button class="theme" type="button" aria-label="Switch theme"></button>
+<nav class="main" id="nav-main" aria-label="Main">{navs}</nav>
 </div></header>
 <main id="main">
 {page.body}
