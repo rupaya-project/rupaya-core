@@ -178,9 +178,17 @@ static void on_version(rupx_node *n, rupx_peer *p, const uint8_t *pl, size_t len
     if (!p->sent_version || p->ready) rupx_node_send_version(n, p);
     p->ready = 1;
     /* Someone outside came in while the router held our port: the mapping works, say so. */
-    if (p->inbound && n->map.state == RUPX_MAP_MAPPED && public_ipv4(p->addr) &&
-        strcmp(n->transports[p->transport]->ops->caps(n->transports[p->transport]).name, "tcp") == 0)
+    if (!n->reached && p->inbound && n->map.state == RUPX_MAP_MAPPED && public_ipv4(p->addr) &&
+        strcmp(n->transports[p->transport]->ops->caps(n->transports[p->transport]).name, "tcp") == 0) {
+        size_t i;
         n->reached = 1;
+        /* PEERS goes out at handshake only: tell the peers we already have (seeds above all), so
+         * they pass us on to the nodes that come to them. */
+        for (i = 0; i < n->n_peers; i++)
+            if (&n->peers[i] != p && n->peers[i].ready && rupx_node_is_live(n, &n->peers[i]) &&
+                n->peers[i].banned_until <= n->now())
+                send_peers(n, &n->peers[i]);
+    }
     p->height = (uint32_t)height;
     p->services = services;
     send_peers(n, p);

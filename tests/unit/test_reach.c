@@ -21,6 +21,8 @@ static uint64_t now_fn(void) { return clk; }
 static uint8_t peers_msg[4096];
 static size_t peers_len;
 static int peers_sent;
+static int has_self(const uint8_t *pl, size_t len);
+static int self_sends; /* PEERS messages that named our own address */
 static rupx_transport_caps fake_caps(const rupx_transport *t) {
     rupx_transport_caps c = {"tcp", RUPX_BW_HIGH, RUPX_DIR_DUPLEX, RUPX_LAT_LIVE, RUPX_MAX_PAYLOAD};
     (void)t;
@@ -37,6 +39,7 @@ static int fake_send(rupx_transport *t, const char *peer, const uint8_t *env, si
         memcpy(peers_msg, pl, plen);
         peers_len = plen;
         peers_sent++;
+        self_sends += has_self(pl, plen);
     }
     return 0;
 }
@@ -49,14 +52,27 @@ static char dir[256];
 static rupx_node node;
 static const char self[] = "203.0.113.5:17865";
 
+static int has_self(const uint8_t *pl, size_t len) {
+    rupx_reader r;
+    uint64_t count, i;
+    int found = 0;
+    rupx_reader_init(&r, pl, len);
+    if (rupx_read_varint(&r, &count)) return 0;
+    for (i = 0; i < count; i++) {
+        const uint8_t *a;
+        size_t alen;
+        if (rupx_read_bytes(&r, RUPX_ADDR_MAX - 1, &a, &alen)) return 0;
+        found |= alen == strlen(self) && memcmp(a, self, alen) == 0;
+    }
+    return found;
+}
+
 /* A peer's VERSION arrives; inbound: it connected to us. Returns 1 if the PEERS we answered with
- * names our own address. */
+ * (the last one sent) names our own address. */
 static int handshake(const char *addr, int inbound) {
     uint8_t v[64];
     rupx_writer w;
-    rupx_reader r;
-    uint64_t count, i;
-    int found = 0, before = peers_sent;
+    int before = peers_sent;
     rupx_peer *p = rupx_node_peer(&node, 0, addr, 1);
     if (!p) return -1;
     p->inbound = inbound;
@@ -68,16 +84,8 @@ static int handshake(const char *addr, int inbound) {
     rupx_write_bytes(&w, (const uint8_t *)"t", 1);
     rupx_write_u64(&w, node.nonce + 1);
     rupx_node_handle(&node, p, RUPX_MSG_VERSION, v, w.len);
-    if (peers_sent != before + 1) return -1;
-    rupx_reader_init(&r, peers_msg, peers_len);
-    rupx_read_varint(&r, &count);
-    for (i = 0; i < count; i++) {
-        const uint8_t *a;
-        size_t alen;
-        if (rupx_read_bytes(&r, RUPX_ADDR_MAX - 1, &a, &alen)) return -1;
-        found |= alen == strlen(self) && memcmp(a, self, alen) == 0;
-    }
-    return found;
+    if (peers_sent <= before) return -1;
+    return has_self(peers_msg, peers_len);
 }
 
 static void set_mapped(int on) {
@@ -103,9 +111,18 @@ RUPX_TEST(test_never_reached_never_advertises) {
 
 RUPX_TEST(test_reached_advertises_until_lost) {
     char out[RUPX_ADDR_MAX];
+    int sent, ready = 0;
+    size_t i;
     set_mapped(1);
+    for (i = 0; i < node.n_peers; i++) ready += node.peers[i].ready;
+    self_sends = 0;
+    sent = peers_sent;
     RUPX_CHECK_EQ_INT(handshake("198.51.100.3:50004", 1), 1); /* a public peer came in: now we say where we are */
     RUPX_CHECK_EQ_INT(node.reached, 1);
+    /* ... to it, and at once to every peer we already had (a seed passes us on). */
+    RUPX_CHECK_EQ_INT(peers_sent - sent, ready + 1);
+    RUPX_CHECK_EQ_INT(self_sends, ready + 1);
+    RUPX_CHECK(ready >= 4);
     RUPX_CHECK_EQ_INT(rupx_node_advertised(&node, out, sizeof out), 1);
     RUPX_CHECK(strcmp(out, self) == 0);
     RUPX_CHECK_EQ_INT(handshake("198.51.100.4:7865", 0), 1); /* and to every peer after */
