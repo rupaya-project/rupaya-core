@@ -4,8 +4,10 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#ifndef _WIN32
 #include <termios.h>
 #include <unistd.h>
+#endif
 
 #include "cli.h"
 #include "inherit.h"
@@ -17,6 +19,7 @@
 #include "rupx/qr.h"
 #include "rupx/error.h"
 #include "rupx/tx.h"
+#include "rupx/os.h"
 #include "rupx/tx_validate.h"
 #include "scan.h"
 #include "send.h"
@@ -25,6 +28,15 @@
 /* Passphrase from the caller (mobile bridge), RUPX_WALLET_PASSPHRASE, else the terminal with echo off. */
 static int get_passphrase(char *out, size_t cap, int confirm) {
     const char *env = rupx_cli_passphrase ? rupx_cli_passphrase : getenv("RUPX_WALLET_PASSPHRASE");
+#ifdef _WIN32
+    (void)confirm;
+    if (env) {
+        snprintf(out, cap, "%s", env);
+        return RUPX_OK;
+    }
+    fprintf(stderr, "rupx-cli: set RUPX_WALLET_PASSPHRASE (no passphrase prompt on Windows)\n");
+    return RUPX_ERR_BAD_PASSPHRASE;
+#else
     FILE *tty;
     struct termios old, quiet;
     int rounds, r;
@@ -53,6 +65,7 @@ static int get_passphrase(char *out, size_t cap, int confirm) {
     if (confirm && strcmp(out, again) != 0) return RUPX_ERR_BAD_PASSPHRASE;
     memzero(again, sizeof again);
     return out[0] ? RUPX_OK : RUPX_ERR_BAD_PASSPHRASE;
+#endif
 }
 
 /* "12.5" RUPX -> paisa, exactly (at most 8 decimals). */
@@ -142,10 +155,7 @@ static int create_or_restore(rupx_net net, const char *path, const char *phrase,
         memcpy(ent, k.entropy, 32);
         rupx_keys_wipe(&k);
     } else {
-        FILE *f = fopen("/dev/urandom", "rb");
-        size_t n = f ? fread(ent, 1, 32, f) : 0;
-        if (f) fclose(f);
-        if (n != 32) return fail(RUPX_ERR_IO);
+        if (rupx_os_random(ent, 32)) return fail(RUPX_ERR_IO);
         birth = node_height() + 1; /* nothing before now can pay a brand-new wallet */
     }
     if ((err = get_passphrase(pass, sizeof pass, 1)) || (err = rupx_wallet_init(&w, net, ent, birth)) ||

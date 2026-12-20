@@ -10,6 +10,7 @@
 #include "qrencode.h"
 #include "rupx/error.h"
 #include "rupx/offline.h"
+#include "rupx/os.h"
 
 typedef struct {
     rupx_net net;

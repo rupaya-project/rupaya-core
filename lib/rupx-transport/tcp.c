@@ -8,16 +8,20 @@
 
 #include "rupx/tcp.h"
 
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#ifndef _WIN32
 #include <arpa/inet.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <netinet/in.h>
 #include <poll.h>
-#include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
 #include <sys/socket.h>
 #include <unistd.h>
+#endif
+
+#include "rupx/os.h"
 
 #include "rupx/envelope.h"
 #include "rupx/error.h"
@@ -77,15 +81,12 @@ static rupx_transport_caps tcp_caps(const rupx_transport *t) {
     return c;
 }
 
-static int set_nonblocking(int fd) {
-    int flags = fcntl(fd, F_GETFL, 0);
-    return flags < 0 ? -1 : fcntl(fd, F_SETFL, flags | O_NONBLOCK);
-}
+static int set_nonblocking(int fd) { return rupx_sock_nonblock(fd, 1); }
 
 static void no_sigpipe(int fd) {
 #ifdef SO_NOSIGPIPE
     int one = 1;
-    setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof one);
+    setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof one); /* macOS only: never on Windows */
 #else
     (void)fd;
 #endif
@@ -133,7 +134,7 @@ static int config_value(const char *config, const char *key, char *out, size_t c
 }
 
 static void drop_conn(tcp_state *s, size_t i) {
-    close(s->conns[i].fd);
+    rupx_sock_close(s->conns[i].fd);
     free(s->conns[i].buf);
     s->conns[i] = s->conns[--s->n_conns];
 }
@@ -154,6 +155,7 @@ static int tcp_open(rupx_transport *t, const char *config) {
     char net[16], listen_addr[32];
     char v[256];
     if (!s) return -RUPX_ERR_IO;
+    rupx_os_net_init();
     t->impl = s;
     s->listen_fd = s->sam_ctl = s->sam_accept = -1;
     s->pt.pid = -1;
@@ -204,7 +206,7 @@ static int tcp_open(rupx_transport *t, const char *config) {
         int one = 1;
         if (parse_addr(listen_addr, &a) != 0) return -RUPX_ERR_BAD_CONFIG;
         if ((s->listen_fd = socket(AF_INET, SOCK_STREAM, 0)) < 0) return -RUPX_ERR_IO;
-        setsockopt(s->listen_fd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);
+        setsockopt(s->listen_fd, SOL_SOCKET, SO_REUSEADDR, (const void *)&one, sizeof one);
         if (bind(s->listen_fd, (struct sockaddr *)&a, sizeof a) != 0 || listen(s->listen_fd, 16) != 0 ||
             set_nonblocking(s->listen_fd) != 0 ||
             getsockname(s->listen_fd, (struct sockaddr *)&a, &alen) != 0)
@@ -230,9 +232,9 @@ static int connect_ipv4(const struct sockaddr_in *a, int timeout_ms) {
     if (connect(fd, (const struct sockaddr *)a, sizeof *a) != 0) {
         p.fd = fd;
         p.events = POLLOUT;
-        if (errno != EINPROGRESS || poll(&p, 1, timeout_ms) != 1 ||
-            getsockopt(fd, SOL_SOCKET, SO_ERROR, &soerr, &sl) != 0 || soerr != 0) {
-            close(fd);
+        if (!rupx_sock_inprogress() || poll(&p, 1, timeout_ms) != 1 ||
+            getsockopt(fd, SOL_SOCKET, SO_ERROR, (void *)&soerr, &sl) != 0 || soerr != 0) {
+            rupx_sock_close(fd);
             return -1;
         }
     }
@@ -240,10 +242,7 @@ static int connect_ipv4(const struct sockaddr_in *a, int timeout_ms) {
 }
 
 /* Blocking I/O for a proxy handshake, then back to non-blocking for framing. */
-static void set_blocking(int fd, int on) {
-    int flags = fcntl(fd, F_GETFL, 0);
-    fcntl(fd, F_SETFL, on ? flags & ~O_NONBLOCK : flags | O_NONBLOCK);
-}
+static void set_blocking(int fd, int on) { rupx_sock_nonblock(fd, !on); }
 
 /* Split "host[:port][#args]" (args: pluggable-transport bridge arguments, "key=val;..."). */
 static int split_peer(const char *peer, char *host, size_t hcap, uint16_t *port, char *args, size_t acap) {
@@ -285,7 +284,7 @@ static int open_stream(tcp_state *s, const char *peer) {
         a.rc_channel = (uint8_t)ch;
         str2ba(mac, &a.rc_bdaddr);
         if ((fd = socket(AF_BLUETOOTH, SOCK_STREAM, BTPROTO_RFCOMM)) < 0) return -1;
-        if (connect(fd, (struct sockaddr *)&a, sizeof a) != 0) { close(fd); return -1; }
+        if (connect(fd, (struct sockaddr *)&a, sizeof a) != 0) { rupx_sock_close(fd); return -1; }
         set_nonblocking(fd);
         return fd;
     }
@@ -294,7 +293,7 @@ static int open_stream(tcp_state *s, const char *peer) {
     if ((fd = connect_ipv4(&s->proxy, IO_TIMEOUT_MS)) < 0) return -1;
     set_blocking(fd, 1);
     if (s->mode == MODE_SOCKS5) {
-        if (port == 0) { close(fd); return -1; }
+        if (port == 0) { rupx_sock_close(fd); return -1; }
         /* PT 1.0: bridge arguments ("cert=...;iat-mode=0") travel as the SOCKS5 username, overflowing
          * into the password past 255 bytes. */
         char user_buf[256];
@@ -304,12 +303,12 @@ static int open_stream(tcp_state *s, const char *peer) {
             user = user_buf;
             pass = strlen(args) > 255 ? args + 255 : "";
         }
-        if (rupx_socks5_connect(fd, host, port, user, pass, PROXY_TIMEOUT_MS)) { close(fd); return -1; }
+        if (rupx_socks5_connect(fd, host, port, user, pass, PROXY_TIMEOUT_MS)) { rupx_sock_close(fd); return -1; }
     } else { /* SAM: name lookup, then STREAM CONNECT on a fresh socket */
         char dest[1024];
         if (rupx_sam_hello(fd, PROXY_TIMEOUT_MS) || rupx_sam_lookup(fd, host, dest, sizeof dest, PROXY_TIMEOUT_MS) ||
             rupx_sam_stream_connect(fd, s->sam_id, dest, PROXY_TIMEOUT_MS)) {
-            close(fd);
+            rupx_sock_close(fd);
             return -1;
         }
     }
@@ -325,7 +324,7 @@ static void sam_accept_step(tcp_state *s) {
         if (fd < 0) return;
         set_blocking(fd, 1);
         if (rupx_sam_hello(fd, PROXY_TIMEOUT_MS) || rupx_sam_stream_accept(fd, s->sam_id, PROXY_TIMEOUT_MS)) {
-            close(fd);
+            rupx_sock_close(fd);
             return;
         }
         s->sam_accept = fd;
@@ -336,9 +335,9 @@ static void sam_accept_step(tcp_state *s) {
         char line[2048], b32[80];
         if (rupx_read_line(s->sam_accept, line, sizeof line, IO_TIMEOUT_MS) > 0 && rupx_sam_b32(line, b32, sizeof b32) == 0) {
             set_blocking(s->sam_accept, 0);
-            if (!add_conn(s, s->sam_accept, b32)) close(s->sam_accept);
+            if (!add_conn(s, s->sam_accept, b32)) rupx_sock_close(s->sam_accept);
         } else {
-            close(s->sam_accept);
+            rupx_sock_close(s->sam_accept);
         }
         s->sam_accept = -1; /* open a new accepting socket next time */
     }
@@ -354,15 +353,15 @@ static int tcp_send(rupx_transport *t, const char *peer, const uint8_t *env, siz
         int fd = open_stream(s, peer);
         if (fd < 0) return -RUPX_ERR_IO;
         if (!(c = add_conn(s, fd, peer))) {
-            close(fd);
+            rupx_sock_close(fd);
             return -RUPX_ERR_CAPACITY;
         }
     }
     while (done < len) {
-        ssize_t n = send(c->fd, env + done, len - done, SEND_FLAGS);
+        ssize_t n = send(c->fd, (const void *)(env + done), len - done, SEND_FLAGS);
         if (n > 0) {
             done += (size_t)n;
-        } else if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK) && wait_fd(c->fd, POLLOUT) == 0) {
+        } else if (n < 0 && rupx_sock_again() && wait_fd(c->fd, POLLOUT) == 0) {
             continue;
         } else {
             drop_conn(s, (size_t)(c - s->conns));
@@ -441,7 +440,7 @@ static int tcp_recv(rupx_transport *t, char *peer_out, size_t peer_cap, uint8_t 
             if (fd < 0) break;
             set_nonblocking(fd);
             format_addr(&a, name, sizeof name);
-            if (!add_conn(s, fd, name)) close(fd);
+            if (!add_conn(s, fd, name)) rupx_sock_close(fd);
         }
     }
 
@@ -468,10 +467,10 @@ static int tcp_recv(rupx_transport *t, char *peer_out, size_t peer_cap, uint8_t 
             c->buf = nb;
             c->cap = ncap;
         }
-        r = read(c->fd, c->buf + c->len, c->cap - c->len);
+        r = rupx_sock_read(c->fd, c->buf + c->len, c->cap - c->len);
         if (r > 0)
             c->len += (size_t)r;
-        else if (r == 0 || (errno != EAGAIN && errno != EWOULDBLOCK))
+        else if (r == 0 || !rupx_sock_again())
             drop_conn(s, i);
     }
     return frame_any(t, peer_out, peer_cap, buf, cap);
@@ -481,9 +480,9 @@ static void tcp_close(rupx_transport *t) {
     tcp_state *s = t->impl;
     if (!s) return;
     while (s->n_conns) drop_conn(s, s->n_conns - 1);
-    if (s->listen_fd >= 0) close(s->listen_fd);
-    if (s->sam_accept >= 0) close(s->sam_accept);
-    if (s->sam_ctl >= 0) close(s->sam_ctl);
+    if (s->listen_fd >= 0) rupx_sock_close(s->listen_fd);
+    if (s->sam_accept >= 0) rupx_sock_close(s->sam_accept);
+    if (s->sam_ctl >= 0) rupx_sock_close(s->sam_ctl);
     rupx_pt_stop(&s->pt);
     free(s);
     t->impl = NULL;

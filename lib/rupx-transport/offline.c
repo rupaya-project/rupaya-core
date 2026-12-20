@@ -10,6 +10,7 @@
 
 #include "rupx/encoding.h"
 #include "rupx/error.h"
+#include "rupx/os.h"
 
 /* ---------------- base45 (RFC 9285) ---------------- */
 static const char B45[] = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ $%*+-./:";

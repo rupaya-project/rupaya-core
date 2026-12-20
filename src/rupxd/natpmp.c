@@ -5,17 +5,21 @@
 #define _DEFAULT_SOURCE
 #include "natpmp.h"
 
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+#ifndef _WIN32
 #include <arpa/inet.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <netinet/in.h>
-#include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
 #include <sys/socket.h>
 #include <sys/types.h>
-#include <time.h>
 #include <unistd.h>
+#endif
+
+#include "rupx/os.h"
 #if defined(__APPLE__) || defined(__FreeBSD__) || defined(__OpenBSD__) || defined(__NetBSD__)
 #include <net/route.h>
 #include <sys/sysctl.h>
@@ -95,8 +99,11 @@ uint32_t rupx_natpmp_find_gateway(void) {
     }
     free(buf);
     return gw;
+#elif defined(_WIN32)
+    MIB_IPFORWARDROW r; /* the route Windows would use to reach 0.0.0.0: the default one */
+    return GetBestRoute(0, 0, &r) == NO_ERROR ? (uint32_t)r.dwForwardNextHop : 0; /* network order */
 #else
-    return 0; /* Windows and others: no lookup here; name the gateway with -natgw */
+    return 0; /* others: no lookup here; name the gateway with -natgw */
 #endif
 }
 
@@ -116,12 +123,12 @@ static void send_pcp(rupx_natpmp *m, uint32_t lifetime) {
         b[54] = b[55] = 0xff; /* ::ffff:0.0.0.0 = no preference, or the address we hold */
         memcpy(b + 56, &m->ext_ip, 4);
     }
-    if (send(m->fd, b, sizeof b, 0) < 0 && errno != EAGAIN) m->last_result = -1;
+    if (send(m->fd, (const void *)b, sizeof b, 0) < 0 && !rupx_sock_again()) m->last_result = -1;
 }
 
 static void send_pmp_addr(rupx_natpmp *m) {
     uint8_t b[2] = {0, PMP_OP_ADDR};
-    if (send(m->fd, b, sizeof b, 0) < 0 && errno != EAGAIN) m->last_result = -1;
+    if (send(m->fd, (const void *)b, sizeof b, 0) < 0 && !rupx_sock_again()) m->last_result = -1;
 }
 
 static void send_pmp_map(rupx_natpmp *m, uint32_t lifetime) {
@@ -131,7 +138,7 @@ static void send_pmp_map(rupx_natpmp *m, uint32_t lifetime) {
     put16(b + 4, m->port);
     put16(b + 6, lifetime ? (m->ext_port ? m->ext_port : m->port) : 0); /* §3.4: a delete names port 0 */
     put32(b + 8, lifetime);
-    if (send(m->fd, b, sizeof b, 0) < 0 && errno != EAGAIN) m->last_result = -1;
+    if (send(m->fd, (const void *)b, sizeof b, 0) < 0 && !rupx_sock_again()) m->last_result = -1;
 }
 
 static void begin(rupx_natpmp *m, int stage, uint64_t now) {
@@ -210,8 +217,8 @@ static void on_pmp(rupx_natpmp *m, const uint8_t *b, size_t len, uint64_t now) {
 int rupx_natpmp_start(rupx_natpmp *m, const char *gateway, uint16_t gw_port, uint16_t port, uint64_t now_ms) {
     struct sockaddr_in a, me;
     socklen_t mlen = sizeof me;
-    FILE *f;
     memset(m, 0, sizeof *m);
+    rupx_os_net_init();
     m->fd = -1;
     m->port = port;
     m->gw_port = gw_port ? gw_port : RUPX_NATPMP_PORT;
@@ -233,17 +240,16 @@ int rupx_natpmp_start(rupx_natpmp *m, const char *gateway, uint16_t gw_port, uin
     /* Connected UDP: the kernel picks our source address and drops datagrams from anyone else. */
     if ((m->fd = socket(AF_INET, SOCK_DGRAM, 0)) < 0) return -1;
     if (connect(m->fd, (struct sockaddr *)&a, sizeof a) != 0 || getsockname(m->fd, (struct sockaddr *)&me, &mlen) != 0 ||
-        fcntl(m->fd, F_SETFL, fcntl(m->fd, F_GETFL) | O_NONBLOCK) != 0) {
-        close(m->fd);
+        rupx_sock_nonblock(m->fd, 1) != 0) {
+        rupx_sock_close(m->fd);
         m->fd = -1;
         return -1;
     }
     memcpy(m->client_ip, &me.sin_addr.s_addr, 4);
-    if (!(f = fopen("/dev/urandom", "rb")) || fread(m->nonce, sizeof m->nonce, 1, f) != 1) {
+    if (rupx_os_random(m->nonce, sizeof m->nonce)) {
         uint64_t t = now_ms ^ (uint64_t)getpid() << 32;
         memcpy(m->nonce, &t, sizeof t);
     }
-    if (f) fclose(f);
     m->state = RUPX_MAP_TRYING;
     begin(m, STAGE_PCP, now_ms);
     return 0;
@@ -253,7 +259,7 @@ void rupx_natpmp_step(rupx_natpmp *m, uint64_t now) {
     uint8_t b[1100]; /* PCP's largest datagram */
     ssize_t r;
     if (m->fd < 0) return;
-    while ((r = recv(m->fd, b, sizeof b, 0)) > 0) {
+    while ((r = recv(m->fd, (void *)b, sizeof b, 0)) > 0) {
         if (r >= 2 && b[0] == PCP_VERSION) on_pcp(m, b, (size_t)r, now);
         else if (r >= 2 && b[0] == 0) on_pmp(m, b, (size_t)r, now);
     }
@@ -290,7 +296,7 @@ void rupx_natpmp_close(rupx_natpmp *m) {
         if (m->pcp) send_pcp(m, 0); /* RFC 6887 §15: same nonce, lifetime 0 */
         else send_pmp_map(m, 0);    /* RFC 6886 §3.4: lifetime 0, external port 0 */
     }
-    close(m->fd);
+    rupx_sock_close(m->fd);
     m->fd = -1;
     m->state = RUPX_MAP_OFF;
     m->stage = STAGE_IDLE;

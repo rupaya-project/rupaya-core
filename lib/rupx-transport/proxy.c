@@ -1,11 +1,15 @@
 #define _POSIX_C_SOURCE 200809L
 #include "rupx/proxy.h"
 
-#include <poll.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#ifndef _WIN32
+#include <poll.h>
 #include <unistd.h>
+#endif
+
+#include "rupx/os.h"
 
 #include "rupx/error.h"
 #include "rupx/hash.h"
@@ -21,7 +25,7 @@ static int read_n(int fd, uint8_t *buf, size_t n, int ms) {
     size_t got = 0;
     while (got < n) {
         ssize_t r;
-        if (wait_in(fd, ms) || (r = read(fd, buf + got, n - got)) <= 0) return -1;
+        if (wait_in(fd, ms) || (r = rupx_sock_read(fd, buf + got, n - got)) <= 0) return -1;
         got += (size_t)r;
     }
     return 0;
@@ -30,7 +34,7 @@ static int read_n(int fd, uint8_t *buf, size_t n, int ms) {
 static int write_all(int fd, const void *buf, size_t n) {
     const uint8_t *p = buf;
     while (n) {
-        ssize_t w = write(fd, p, n);
+        ssize_t w = rupx_sock_write(fd, p, n);
         if (w <= 0) return -1;
         p += w;
         n -= (size_t)w;
@@ -91,7 +95,7 @@ long rupx_read_line(int fd, char *buf, size_t cap, int timeout_ms) {
     size_t n = 0;
     while (n + 1 < cap) {
         char c;
-        if (wait_in(fd, timeout_ms) || read(fd, &c, 1) != 1) return -1;
+        if (wait_in(fd, timeout_ms) || rupx_sock_read(fd, &c, 1) != 1) return -1;
         if (c == '\n') {
             buf[n] = '\0';
             return (long)n;

@@ -5,18 +5,21 @@
 #endif
 #include "smsgw.h"
 
-#include <errno.h>
-#include <fcntl.h>
-#include <poll.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <termios.h>
 #include <time.h>
+#ifndef _WIN32 /* no serial modem on Windows: the transport refuses to open there */
+#include <errno.h>
+#include <fcntl.h>
+#include <poll.h>
+#include <termios.h>
 #include <unistd.h>
+#endif
 
 #include "rupx/error.h"
 #include "rupx/offline.h"
+#include "rupx/os.h"
 
 #define MAX_SENDERS 32
 #define AT_TIMEOUT_MS 5000
@@ -142,6 +145,13 @@ int rupx_pdu_deliver(const uint8_t *p, size_t len, char *number, size_t ncap, ui
 }
 
 /* ---- AT command I/O ---- */
+#ifdef _WIN32
+static int at_read_until(int fd, char *buf, size_t cap, const char *want, int timeout_ms) {
+    (void)fd; (void)cap; (void)want; (void)timeout_ms;
+    buf[0] = '\0';
+    return -1;
+}
+#else
 static int at_read_until(int fd, char *buf, size_t cap, const char *want, int timeout_ms) {
     size_t n = 0;
     buf[0] = '\0';
@@ -159,6 +169,8 @@ static int at_read_until(int fd, char *buf, size_t cap, const char *want, int ti
         if (n == cap - 1) return -1;
     }
 }
+
+#endif
 
 static int at_cmd(int fd, const char *cmd, char *reply, size_t cap) {
     if (write(fd, cmd, strlen(cmd)) != (ssize_t)strlen(cmd)) return -1;
@@ -192,12 +204,19 @@ static int cfg_get(const char *cfg, const char *key, char *out, size_t cap) {
 static int gw_open(rupx_transport *t, const char *cfg) {
     gw_state *s = calloc(1, sizeof *s);
     char dev[256], net[16], reply[512];
+#ifndef _WIN32
     struct termios tio;
+#endif
     if (!s) return -RUPX_ERR_IO;
     t->impl = s;
     s->fd = -1;
     if (!cfg_get(cfg, "device", dev, sizeof dev) || !cfg_get(cfg, "net", net, sizeof net)) return -RUPX_ERR_BAD_CONFIG;
     s->net = strcmp(net, "mainnet") == 0 ? RUPX_NET_MAINNET : strcmp(net, "testnet") == 0 ? RUPX_NET_TESTNET : RUPX_NET_REGTEST;
+#ifdef _WIN32
+    (void)reply;
+    fprintf(stderr, "rupxd: the SMS gateway (-sms) is not available on Windows\n");
+    return -RUPX_ERR_BAD_CONFIG;
+#else
     if ((s->fd = open(dev, O_RDWR | O_NOCTTY)) < 0) return -RUPX_ERR_IO;
     if (tcgetattr(s->fd, &tio) == 0) { /* raw 8N1, 115200 (ignored by USB modems and ptys) */
         tio.c_iflag &= (tcflag_t) ~(IGNBRK | BRKINT | PARMRK | ISTRIP | INLCR | IGNCR | ICRNL | IXON);
@@ -213,6 +232,7 @@ static int gw_open(rupx_transport *t, const char *cfg) {
         at_cmd(s->fd, "AT+CMGF=0\r", reply, sizeof reply) < 0)
         return -RUPX_ERR_IO;
     return 0;
+#endif
 }
 
 static int gw_send(rupx_transport *t, const char *peer, const uint8_t *env, size_t len) {

@@ -19,6 +19,7 @@
 #include "miner.h"
 #include "rupx/consensus.h"
 #include "rupx/pow.h"
+#include "rupx/os.h"
 
 typedef struct {
     rupx_pow_miner *m;

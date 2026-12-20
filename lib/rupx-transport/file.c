@@ -9,6 +9,7 @@
 
 #include "rupx/error.h"
 #include "rupx/offline.h"
+#include "rupx/os.h"
 
 #define MAX_QUEUED 4096
 

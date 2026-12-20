@@ -15,6 +15,7 @@
 #include "rupx/encoding.h"
 #include "rupx/error.h"
 #include "rupx/tx.h"
+#include "rupx/os.h"
 #include "wallet.h"
 
 #define HDR_LEN (8 + 1 + 16 + 4 + 12 + 4)
@@ -200,12 +201,7 @@ uint32_t rupx_wallet_pq_issue_index(const rupx_wallet *w) {
     return w->pq_next < w->pq_used + RUPX_PQ_GAP ? w->pq_next : w->pq_used;
 }
 
-static int random_bytes(uint8_t *out, size_t n) {
-    FILE *f = fopen("/dev/urandom", "rb");
-    size_t got = f ? fread(out, 1, n, f) : 0;
-    if (f) fclose(f);
-    return got == n ? RUPX_OK : RUPX_ERR_IO;
-}
+static int random_bytes(uint8_t *out, size_t n) { return rupx_os_random(out, n) ? RUPX_ERR_IO : RUPX_OK; }
 
 static size_t plaintext_size(const rupx_wallet *w) {
     size_t n = 32 + 4 + 4 + 32 + 10 + w->n_coins * (32 + 4 + 8 + 1 + 32 + 32 + 4 + 1 + 1) + 10, i;
@@ -291,7 +287,7 @@ int rupx_wallet_save(const rupx_wallet *w, const char *path, const char *passphr
     rfc7539_finish(&aead, HDR_LEN, (int64_t)pw.len, tag);
 
     snprintf(tmp, sizeof tmp, "%s.tmp", path);
-    if ((fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC, 0600)) < 0) goto done;
+    if ((fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC | O_BINARY, 0600)) < 0) goto done;
     if (write(fd, hdr, HDR_LEN) != HDR_LEN || write(fd, ct, pw.len) != (ssize_t)pw.len || write(fd, tag, 16) != 16 ||
         fsync(fd) != 0)
         goto done;

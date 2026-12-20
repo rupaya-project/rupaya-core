@@ -8,6 +8,7 @@
 #include <unistd.h>
 
 #include "rupx/block.h"
+#include "rupx/os.h"
 #include "rupx/error.h"
 #include "rupx/hash.h"
 
@@ -55,7 +56,7 @@ int rupx_blockstore_open(rupx_blockstore *bs, const char *path) {
     uint64_t off = 0, next;
     size_t len;
     memset(bs, 0, sizeof *bs);
-    if ((bs->fd = open(path, O_RDWR | O_CREAT, 0600)) < 0) return RUPX_ERR_IO;
+    if ((bs->fd = open(path, O_RDWR | O_CREAT | O_BINARY, 0600)) < 0) return RUPX_ERR_IO;
     if (fstat(bs->fd, &st) != 0 || !(buf = malloc(RUPX_MAX_BLOCK_SIZE))) return RUPX_ERR_IO;
     while (check_record(bs->fd, off, (uint64_t)st.st_size, buf, RUPX_MAX_BLOCK_SIZE, &len, &next) == 0)
         off = next;

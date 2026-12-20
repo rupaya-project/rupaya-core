@@ -2,18 +2,22 @@
  * ["getblockhash","5"], newline-terminated; reply {"result":...} or {"error":"NAME"}.
  * The socket file is created 0600: only the node's own user can control it. */
 #define _POSIX_C_SOURCE 200809L
-#include <errno.h>
-#include <fcntl.h>
-#include <poll.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/socket.h>
 #include <sys/stat.h>
+#ifndef _WIN32 /* Windows 10 has AF_UNIX too: rupx/os.h */
+#include <errno.h>
+#include <fcntl.h>
+#include <poll.h>
+#include <sys/socket.h>
 #include <sys/un.h>
 #include <arpa/inet.h>
 #include <unistd.h>
+#endif
+
+#include "rupx/os.h"
 
 #include "miner.h"
 #include "node.h"
@@ -629,7 +633,6 @@ static void dispatch(rupx_node *n, int argc, char **argv, sbuf *b) {
 
 int rupx_rpc_open(rupx_node *n, const char *path) {
     struct sockaddr_un a;
-    int flags;
     if (strlen(path) >= sizeof a.sun_path) {
         fprintf(stderr, "rupxd: RPC socket path is %zu characters; this system allows %zu. Use a shorter -datadir.\n",
                 strlen(path), sizeof a.sun_path - 1);
@@ -637,18 +640,19 @@ int rupx_rpc_open(rupx_node *n, const char *path) {
     }
     snprintf(n->rpc_path, sizeof n->rpc_path, "%s", path);
     unlink(path);
+    rupx_os_net_init();
     if ((n->rpc_fd = socket(AF_UNIX, SOCK_STREAM, 0)) < 0) return RUPX_ERR_IO;
     memset(&a, 0, sizeof a);
     a.sun_family = AF_UNIX;
     memcpy(a.sun_path, path, strlen(path) + 1);
+    rupx_unix_path(a.sun_path);
     {
         mode_t old = umask(0177); /* socket file 0600 (sockets start at 0777): local user only */
         int rc = bind(n->rpc_fd, (struct sockaddr *)&a, sizeof a);
         umask(old);
         if (rc != 0 || listen(n->rpc_fd, 8) != 0) return RUPX_ERR_IO;
     }
-    flags = fcntl(n->rpc_fd, F_GETFL, 0);
-    fcntl(n->rpc_fd, F_SETFL, flags | O_NONBLOCK);
+    rupx_sock_nonblock(n->rpc_fd, 1);
     return RUPX_OK;
 }
 
@@ -659,7 +663,7 @@ int rupx_rpc_step(rupx_node *n) {
     sbuf out = {NULL, 0, 0};
     if (fd < 0) return 0;
     if (!(req = malloc(MAX_REQUEST + 1))) {
-        close(fd);
+        rupx_sock_close(fd);
         return 0;
     }
     /* Read one line (2 s budget so a stuck client cannot stall the node for long). */
@@ -669,7 +673,7 @@ int rupx_rpc_step(rupx_node *n) {
         p.fd = fd;
         p.events = POLLIN;
         if (len == MAX_REQUEST || poll(&p, 1, 2000) != 1) break;
-        if ((r = read(fd, req + len, MAX_REQUEST - len)) <= 0) break;
+        if ((r = rupx_sock_read(fd, req + len, MAX_REQUEST - len)) <= 0) break;
         len += (size_t)r;
         if (memchr(req + len - (size_t)r, '\n', (size_t)r)) break;
     }
@@ -686,14 +690,14 @@ int rupx_rpc_step(rupx_node *n) {
         {
             size_t done = 0;
             while (done < out.len) {
-                ssize_t w = write(fd, out.buf + done, out.len - done);
-                if (w < 0 && errno == EINTR) continue;
-                if (w < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) { /* accepted sockets inherit O_NONBLOCK (BSD/macOS) */
+                ssize_t w = rupx_sock_write(fd, out.buf + done, out.len - done);
+                if (w < 0 && rupx_sock_intr()) continue;
+                if (w < 0 && rupx_sock_again()) { /* accepted sockets inherit O_NONBLOCK (BSD/macOS) */
                     struct pollfd pw;
                     int pr;
                     pw.fd = fd;
                     pw.events = POLLOUT;
-                    while ((pr = poll(&pw, 1, 2000)) < 0 && errno == EINTR) {}
+                    while ((pr = poll(&pw, 1, 2000)) < 0 && rupx_sock_intr()) {}
                     if (pr == 1) continue;
                 }
                 if (w <= 0) break;
@@ -703,13 +707,13 @@ int rupx_rpc_step(rupx_node *n) {
     }
     free(out.buf);
     free(req);
-    close(fd);
+    rupx_sock_close(fd);
     return 1;
 }
 
 void rupx_rpc_close(rupx_node *n) {
     if (n->rpc_fd >= 0) {
-        close(n->rpc_fd);
+        rupx_sock_close(n->rpc_fd);
         unlink(n->rpc_path);
     }
     n->rpc_fd = -1;

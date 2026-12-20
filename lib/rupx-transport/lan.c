@@ -5,15 +5,19 @@
 #endif
 #include "rupx/lan.h"
 
-#include <arpa/inet.h>
-#include <fcntl.h>
-#include <netinet/in.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/socket.h>
 #include <time.h>
+#ifndef _WIN32
+#include <arpa/inet.h>
+#include <fcntl.h>
+#include <netinet/in.h>
+#include <sys/socket.h>
 #include <unistd.h>
+#endif
+
+#include "rupx/os.h"
 
 #include "rupx/error.h"
 #include "rupx/tcp.h"
@@ -90,11 +94,8 @@ static int lan_open(rupx_transport *t, const char *config) {
     s->group.sin_port = htons((uint16_t)port);
     if (inet_pton(AF_INET, ip, &s->group.sin_addr) != 1 || !IN_MULTICAST(ntohl(s->group.sin_addr.s_addr)))
         return -RUPX_ERR_BAD_CONFIG;
-    {
-        FILE *u = fopen("/dev/urandom", "rb"); /* a nonce, not a key: only breaks connection ties */
-        if (!u || fread(&s->nonce, sizeof s->nonce, 1, u) != 1) s->nonce = (unsigned long long)getpid() ^ (unsigned long long)time(NULL);
-        if (u) fclose(u);
-    }
+    if (rupx_os_random(&s->nonce, sizeof s->nonce)) /* a nonce, not a key: only breaks connection ties */
+        s->nonce = (unsigned long long)getpid() ^ (unsigned long long)time(NULL);
     memset(&any, 0, sizeof any);
     any.sin_family = AF_INET;
     any.sin_port = s->group.sin_port;
@@ -102,16 +103,16 @@ static int lan_open(rupx_transport *t, const char *config) {
     mr.imr_multiaddr = s->group.sin_addr;
     mr.imr_interface.s_addr = htonl(INADDR_ANY);
     if ((s->udp = socket(AF_INET, SOCK_DGRAM, 0)) < 0 ||
-        setsockopt(s->udp, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one) != 0 ||
+        setsockopt(s->udp, SOL_SOCKET, SO_REUSEADDR, (const void *)&one, sizeof one) != 0 ||
 #ifdef SO_REUSEPORT
-        setsockopt(s->udp, SOL_SOCKET, SO_REUSEPORT, &one, sizeof one) != 0 ||
+        setsockopt(s->udp, SOL_SOCKET, SO_REUSEPORT, (const void *)&one, sizeof one) != 0 ||
 #endif
         bind(s->udp, (struct sockaddr *)&any, sizeof any) != 0 ||
-        setsockopt(s->udp, IPPROTO_IP, IP_ADD_MEMBERSHIP, &mr, sizeof mr) != 0)
+        setsockopt(s->udp, IPPROTO_IP, IP_ADD_MEMBERSHIP, (const void *)&mr, sizeof mr) != 0)
         return -RUPX_ERR_IO;
-    setsockopt(s->udp, IPPROTO_IP, IP_MULTICAST_TTL, &ttl, sizeof ttl); /* never leaves the segment */
-    setsockopt(s->udp, IPPROTO_IP, IP_MULTICAST_LOOP, &loop, sizeof loop);
-    fcntl(s->udp, F_SETFL, fcntl(s->udp, F_GETFL, 0) | O_NONBLOCK);
+    setsockopt(s->udp, IPPROTO_IP, IP_MULTICAST_TTL, (const void *)&ttl, sizeof ttl); /* never leaves the segment */
+    setsockopt(s->udp, IPPROTO_IP, IP_MULTICAST_LOOP, (const void *)&loop, sizeof loop);
+    rupx_sock_nonblock(s->udp, 1);
     beacon(s);
     return 0;
 }
@@ -161,7 +162,7 @@ static void lan_close(rupx_transport *t) {
     lan_state *s = t->impl;
     if (!s) return;
     if (s->inner.impl) s->inner.ops->close(&s->inner);
-    if (s->udp >= 0) close(s->udp);
+    if (s->udp >= 0) rupx_sock_close(s->udp);
     free(s);
     t->impl = NULL;
 }

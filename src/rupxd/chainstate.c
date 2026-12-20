@@ -8,6 +8,7 @@
 #include <time.h>
 
 #include "genesis.h"
+#include "rupx/os.h"
 #include "rupx/consensus.h"
 #include "rupx/error.h"
 #include "rupx/hash.h"

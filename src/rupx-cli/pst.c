@@ -6,6 +6,7 @@
 
 #include "rupx/error.h"
 #include "rupx/schnorr.h"
+#include "rupx/os.h"
 
 static const uint8_t MAGIC[4] = {'R', 'P', 'S', 'T'};
 
@@ -233,13 +234,9 @@ int rupx_pst_sign(rupx_pst *p, const uint8_t seckey[32], size_t *n_signed) {
     *n_signed = 0;
     for (i = 0; i < p->n_in; i++) {
         uint8_t sh[32], sig[64], pk[32], aux[32] = {0};
-        FILE *f;
         int err;
         if ((err = sighash_of(p, i, sh))) return err;
-        if ((f = fopen("/dev/urandom", "rb"))) {
-            if (fread(aux, 1, 32, f) != 32) memset(aux, 0, 32); /* BIP340 stays safe with zero aux */
-            fclose(f);
-        }
+        if (rupx_os_random(aux, 32)) memset(aux, 0, 32); /* BIP340 stays safe with zero aux */
         if ((err = rupx_schnorr_sign(sig, pk, sh, seckey, aux))) return err;
         if (!is_signer(&p->in[i], pk) || find_sig(&p->in[i], pk)) continue;
         if ((err = add_sig(p, i, pk, sig))) return err;

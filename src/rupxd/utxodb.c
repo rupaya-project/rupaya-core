@@ -7,11 +7,17 @@
 #include "rupx/encoding.h"
 #include "rupx/error.h"
 #include "rupx/tx.h"
+#include "rupx/os.h"
 
 int rupx_db_open(rupx_db *db, const char *dir) {
     MDB_txn *txn;
     /* Sparse map: 64 GiB on 64-bit; 1 GiB keeps 32-bit devices (e.g. old Raspberry Pi) working. */
     size_t map = sizeof(void *) == 8 ? (size_t)64 << 30 : (size_t)1 << 30;
+#ifdef _WIN32
+    /* shortcut: LMDB 0.9 on Windows makes the file as large as the map, so 2 GiB there (years of testnet);
+     * grow the map on MDB_MAP_FULL, or move to LMDB's sparse Windows maps, before mainnet. */
+    map = (size_t)2 << 30;
+#endif
     memset(db, 0, sizeof *db);
     mkdir(dir, 0700);
     if (mdb_env_create(&db->env) || mdb_env_set_maxdbs(db->env, 5) || mdb_env_set_mapsize(db->env, map) ||

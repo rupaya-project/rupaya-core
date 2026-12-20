@@ -26,6 +26,7 @@
 #include "rupx/error.h"
 #include "rupx/hash.h"
 #include "rupx/offline.h"
+#include "rupx/os.h"
 #include "scan.h"
 #include "templates.h"
 
@@ -590,10 +591,7 @@ static int cmd_swap(rupx_net net, rupx_wallet *w, int argc, char **argv) {
     if (strcmp(cmd, "secret") == 0) {
         uint8_t pre[32], h[32];
         char ph[65], hh[65];
-        FILE *f = fopen("/dev/urandom", "rb");
-        size_t n = f ? fread(pre, 1, 32, f) : 0;
-        if (f) fclose(f);
-        if (n != 32) return fail(RUPX_ERR_IO);
+        if (rupx_os_random(pre, 32)) return fail(RUPX_ERR_IO);
         rupx_sha256(pre, 32, h);
         rupx_tohex(pre, 32, ph);
         rupx_tohex(h, 32, hh);

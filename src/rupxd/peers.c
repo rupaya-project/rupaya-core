@@ -15,6 +15,7 @@
 #include "rupx/envelope.h"
 #include "rupx/error.h"
 #include "rupx/tcp.h"
+#include "rupx/os.h"
 
 #define BUF_SIZE (RUPX_MAX_PAYLOAD + RUPX_ENVELOPE_OVERHEAD)
 
@@ -340,7 +341,6 @@ int rupx_node_add_transport(rupx_node *n, rupx_transport *t) {
 }
 
 int rupx_node_open_bare(rupx_node *n, rupx_net net, const char *datadir) {
-    FILE *f;
     int err;
     memset(n, 0, sizeof *n);
     n->net = net;
@@ -354,10 +354,7 @@ int rupx_node_open_bare(rupx_node *n, rupx_net net, const char *datadir) {
     n->cs.on_disconnect = on_block_disconnected;
     n->cs.hook_ctx = &n->mp;
     /* Random nonce for self-connection detection. */
-    if ((f = fopen("/dev/urandom", "rb"))) {
-        if (fread(&n->nonce, sizeof n->nonce, 1, f) != 1) n->nonce = (uint64_t)time(NULL) ^ (uint64_t)getpid();
-        fclose(f);
-    }
+    if (rupx_os_random(&n->nonce, sizeof n->nonce)) n->nonce = (uint64_t)time(NULL) ^ (uint64_t)getpid();
     return RUPX_OK;
 }
 

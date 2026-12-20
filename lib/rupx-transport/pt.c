@@ -1,6 +1,27 @@
 #define _POSIX_C_SOURCE 200809L
 #include "rupx/pt.h"
 
+#ifdef _WIN32
+/* Windows has no fork/exec with inherited pipes; pluggable transports run on Linux and macOS only. */
+#include <stdio.h>
+
+#include "rupx/error.h"
+
+int rupx_pt_launch(rupx_pt *pt, const char *exe, const char *method, const char *state_dir, char *socks_out,
+                   size_t cap, int timeout_ms) {
+    (void)exe; (void)method; (void)state_dir; (void)cap; (void)timeout_ms;
+    pt->pid = -1;
+    pt->stdin_fd = pt->stdout_fd = -1;
+    if (cap) socks_out[0] = '\0';
+    fprintf(stderr, "pluggable transports (-pt) are not available on Windows\n");
+    return RUPX_ERR_IO;
+}
+void rupx_pt_drain(rupx_pt *pt) { (void)pt; }
+void rupx_pt_stop(rupx_pt *pt) {
+    pt->pid = -1;
+    pt->stdin_fd = pt->stdout_fd = -1;
+}
+#else
 #include <fcntl.h>
 #include <signal.h>
 #include <stdio.h>
@@ -74,3 +95,4 @@ void rupx_pt_stop(rupx_pt *pt) {
     pt->pid = -1;
     pt->stdin_fd = pt->stdout_fd = -1;
 }
+#endif

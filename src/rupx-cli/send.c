@@ -11,6 +11,7 @@
 #include "rupx/slhdsa.h"
 #include "rupx/tx.h"
 #include "rupx/tx_validate.h"
+#include "rupx/os.h"
 
 static int mature(const rupx_wcoin *c, uint32_t tip) {
     return !c->is_coinbase || (uint64_t)c->height + RUPX_COINBASE_MATURITY <= (uint64_t)tip + 1;
@@ -52,12 +53,7 @@ static int coin_secret(const rupx_wallet *w, const rupx_wcoin *c, uint8_t d[32])
     return rupx_sp_spend_key(w->keys.spend, c->tweak, d);
 }
 
-static int random32(uint8_t out[32]) {
-    FILE *f = fopen("/dev/urandom", "rb");
-    size_t n = f ? fread(out, 1, 32, f) : 0;
-    if (f) fclose(f);
-    return n == 32;
-}
+static int random32(uint8_t out[32]) { return rupx_os_random(out, 32) == 0; }
 
 int rupx_wallet_send(rupx_wallet *w, const rupx_recipient *to, size_t n_to, uint64_t fee_rate, uint32_t tip,
                      const uint8_t **raw, size_t *raw_len, uint8_t txid[32], uint64_t *fee_out, int pocket) {

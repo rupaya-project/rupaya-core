@@ -15,11 +15,14 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#ifndef _WIN32
 #include <sys/socket.h>
 #include <sys/un.h>
 #include <unistd.h>
+#endif
 
 #include "mine.h"
+#include "rupx/os.h"
 
 static char rpc_path[600];
 FILE *rupx_out;
@@ -36,31 +39,43 @@ char *rupx_rpc_call(const char *rpc_path, int argc, const char *const *argv) {
                 strlen(rpc_path), sizeof a.sun_path - 1);
         return NULL;
     }
+    rupx_os_net_init();
     if ((fd = socket(AF_UNIX, SOCK_STREAM, 0)) < 0) return NULL;
     memset(&a, 0, sizeof a);
     a.sun_family = AF_UNIX;
     snprintf(a.sun_path, sizeof a.sun_path, "%s", rpc_path);
+    rupx_unix_path(a.sun_path);
     if (connect(fd, (struct sockaddr *)&a, sizeof a) != 0) {
-        close(fd);
+        rupx_sock_close(fd);
         return NULL;
     }
-    {
-        FILE *f = fdopen(dup(fd), "w");
-        if (!f) { close(fd); return NULL; }
-        fputc('[', f);
+    { /* ["arg0","arg1",...]\n: each byte at most twice, plus quotes, commas and brackets */
+        size_t need = 3, n = 0, done = 0;
+        char *req;
+        const char *s;
+        for (i = 0; i < argc; i++) need += 2 * strlen(argv[i]) + 3;
+        if (!(req = malloc(need))) { rupx_sock_close(fd); return NULL; }
+        req[n++] = '[';
         for (i = 0; i < argc; i++) {
-            const char *s;
-            fprintf(f, "%s\"", i ? "," : "");
+            if (i) req[n++] = ',';
+            req[n++] = '"';
             for (s = argv[i]; *s; s++) {
-                if (*s == '"' || *s == '\\') fputc('\\', f);
-                fputc(*s, f);
+                if (*s == '"' || *s == '\\') req[n++] = '\\';
+                req[n++] = *s;
             }
-            fputc('"', f);
+            req[n++] = '"';
         }
-        fputs("]\n", f);
-        fclose(f);
+        req[n++] = ']';
+        req[n++] = '\n';
+        while (done < n) {
+            ssize_t w = rupx_sock_write(fd, req + done, n - done);
+            if (w <= 0) break;
+            done += (size_t)w;
+        }
+        free(req);
+        if (done < n) { rupx_sock_close(fd); return NULL; }
     }
-    if (!(reply = malloc(cap))) { close(fd); return NULL; }
+    if (!(reply = malloc(cap))) { rupx_sock_close(fd); return NULL; }
     for (;;) {
         ssize_t r;
         if (len + 1 >= cap) {
@@ -68,11 +83,11 @@ char *rupx_rpc_call(const char *rpc_path, int argc, const char *const *argv) {
             if (!nr) break;
             reply = nr;
         }
-        if ((r = read(fd, reply + len, cap - len - 1)) <= 0) break;
+        if ((r = rupx_sock_read(fd, reply + len, cap - len - 1)) <= 0) break;
         len += (size_t)r;
     }
     reply[len] = '\0';
-    close(fd);
+    rupx_sock_close(fd);
     return reply;
 }
 
@@ -102,7 +117,7 @@ int rupx_cli_main(int argc, char **argv) {
     }
     if (!rpc_path[0]) {
         if (!datadir[0]) {
-            const char *home = getenv("HOME");
+            const char *home = getenv(RUPX_HOME_ENV);
             snprintf(datadir, sizeof datadir, "%s/.rupaya/%s", home ? home : ".", net);
         }
         snprintf(rpc_path, sizeof rpc_path, "%s/rpc.sock", datadir);
@@ -112,7 +127,7 @@ int rupx_cli_main(int argc, char **argv) {
         char wpath[700];
         rupx_net n = strcmp(net, "testnet") == 0 ? RUPX_NET_TESTNET : RUPX_NET_REGTEST;
         if (!datadir[0]) {
-            const char *home = getenv("HOME");
+            const char *home = getenv(RUPX_HOME_ENV);
             snprintf(datadir, sizeof datadir, "%s/.rupaya/%s", home ? home : ".", net);
         }
         snprintf(wpath, sizeof wpath, "%s/wallet.dat", datadir);

@@ -15,6 +15,14 @@ endif()
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
   add_compile_definitions(_DEFAULT_SOURCE)
 endif()
+# Windows (MinGW-w64, for the desktop wallet's librupx): Windows 10 APIs (AF_UNIX, WSAPoll), 64-bit
+# file offsets, C99 printf, and no MinGW runtime DLLs to ship. The OS differences live in
+# lib/rupx-transport/include/rupx/os.h.
+if(WIN32)
+  add_compile_definitions(_WIN32_WINNT=0x0A00 WIN32_LEAN_AND_MEAN NOMINMAX _FILE_OFFSET_BITS=64 __USE_MINGW_ANSI_STDIO=1)
+  string(APPEND CMAKE_SHARED_LINKER_FLAGS " -static -static-libgcc -static-libstdc++")
+  string(APPEND CMAKE_EXE_LINKER_FLAGS " -static -static-libgcc -static-libstdc++")
+endif()
 
 # Reproducible builds (FR-031): no build machine's paths in the binaries (assert messages, debug
 # info), so the same source gives the same bytes wherever it is built.
@@ -22,7 +30,12 @@ add_compile_options(-ffile-prefix-map=${CMAKE_SOURCE_DIR}=. -ffile-prefix-map=${
 
 # Warnings apply to our code only, never to vendored sources.
 add_library(rupx_warnings INTERFACE)
-target_compile_options(rupx_warnings INTERFACE -Wall -Wextra -Werror -pedantic)
+if(WIN32)
+  # Windows is built by the release workflow only; the POSIX builds and their tests are the gate.
+  target_compile_options(rupx_warnings INTERFACE -Wall -Wextra)
+else()
+  target_compile_options(rupx_warnings INTERFACE -Wall -Wextra -Werror -pedantic)
+endif()
 
 set(RUPX_LIBS rupx-crypto rupx-vm rupx-core)
 if(NOT RUPX_MCU)
@@ -42,10 +55,12 @@ if(NOT RUPX_MCU)
       add_subdirectory(src/${exe})
     endif()
   endforeach()
-  add_subdirectory(contrib/genesis)
-  add_subdirectory(contrib/release)
-  enable_testing()
-  add_subdirectory(tests)
+  if(NOT WIN32) # Windows builds the desktop wallet's library only (and rupxd, rupx-cli)
+    add_subdirectory(contrib/genesis)
+    add_subdirectory(contrib/release)
+    enable_testing()
+    add_subdirectory(tests)
+  endif()
 else()
   add_subdirectory(tests/mcu) # the bare-metal vector harness (T106)
 endif()

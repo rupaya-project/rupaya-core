@@ -14,8 +14,30 @@
 #include "rupx/block.h"
 #include "rupx/consensus.h"
 #include "rupx/pow.h"
+#include "rupx/os.h"
 
 static pthread_mutex_t call_lock = PTHREAD_MUTEX_INITIALIZER;
+
+#ifdef _WIN32
+/* No open_memstream on Windows: the output goes to a temporary file, deleted when closed ("D"). */
+static FILE *out_open(void) {
+    char dir[MAX_PATH], path[MAX_PATH];
+    if (!GetTempPathA(sizeof dir, dir) || !GetTempFileNameA(dir, "rpx", 0, path)) return NULL;
+    return fopen(path, "w+bD");
+}
+
+static char *out_close(FILE *f, size_t *len) {
+    char *s = NULL;
+    long n;
+    *len = 0;
+    if (fflush(f) == 0 && (n = ftell(f)) >= 0 && fseek(f, 0, SEEK_SET) == 0 && (s = malloc((size_t)n + 1))) {
+        *len = fread(s, 1, (size_t)n, f);
+        s[*len] = '\0';
+    }
+    fclose(f);
+    return s;
+}
+#endif
 
 char *rupx_call(int argc, const char *const *argv, const char *passphrase) {
     char *out = NULL, **args;
@@ -26,7 +48,11 @@ char *rupx_call(int argc, const char *const *argv, const char *passphrase) {
     args[0] = (char *)"rupx-cli";
     for (i = 0; i < argc; i++) args[i + 1] = (char *)argv[i]; /* rupx_cli_main does not write to argv */
     pthread_mutex_lock(&call_lock);
+#ifdef _WIN32
+    if (!(f = out_open())) {
+#else
     if (!(f = open_memstream(&out, &len))) {
+#endif
         pthread_mutex_unlock(&call_lock);
         free(args);
         return NULL;
@@ -36,7 +62,11 @@ char *rupx_call(int argc, const char *const *argv, const char *passphrase) {
     code = rupx_cli_main(argc + 1, args);
     rupx_cli_passphrase = NULL;
     rupx_out = NULL;
+#ifdef _WIN32
+    out = out_close(f, &len);
+#else
     fclose(f);
+#endif
     pthread_mutex_unlock(&call_lock);
     free(args);
     if (out && len == 0 && code != 0) {

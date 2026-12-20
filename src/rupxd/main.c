@@ -33,6 +33,7 @@
 #include "rupx/tcp.h"
 #include "rupx/file.h"
 #include "rupx/qr.h"
+#include "rupx/os.h"
 #include "smsgw.h"
 #include "rupx/error.h"
 
@@ -55,7 +56,9 @@ int rupxd_main(int argc, char **argv) {
     const char *connects[16], *peerfiles[8], *listen = listen_buf;
     int n_connect = 0, n_peerfile = 0, i, nolisten = 0, err, light = 0, par = 0, nosignals = 0, natpmp = -1;
     char natgw[64] = "";
+#ifndef _WIN32
     struct sigaction sa;
+#endif
 
     for (i = 1; i < argc; i++) {
         const char *a = argv[i];
@@ -93,7 +96,7 @@ int rupxd_main(int argc, char **argv) {
         return 2;
     }
     if (!datadir[0]) {
-        const char *home = getenv("HOME");
+        const char *home = getenv(RUPX_HOME_ENV);
         char base[480];
         snprintf(base, sizeof base, "%s/.rupaya", home ? home : ".");
         mkdir(base, 0700); /* rupx_cs_open creates the per-network directory inside it */
@@ -156,6 +159,12 @@ int rupxd_main(int argc, char **argv) {
             fprintf(stderr, "warning: cannot reach %s%s\n", connects[i], t < 0 ? " (no transport for that address)" : "");
     }
 
+#ifdef _WIN32
+    if (!nosignals) { /* no sigaction on Windows; no SIGPIPE either (a closed socket only fails the send) */
+        signal(SIGINT, on_signal);
+        signal(SIGTERM, on_signal);
+    }
+#else
     memset(&sa, 0, sizeof sa);
     sa.sa_handler = on_signal;
     if (!nosignals) {
@@ -163,6 +172,7 @@ int rupxd_main(int argc, char **argv) {
         sigaction(SIGTERM, &sa, NULL);
     }
     signal(SIGPIPE, SIG_IGN);
+#endif
 
     while (!interrupted && !node.stop) {
         if (rupx_node_step(&node) == 0) {
