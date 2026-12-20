@@ -96,6 +96,8 @@ class DesktopModel(
     /** The txid whose outputs this computer read and found paying the open request. */
     var paidTx: String? by mutableStateOf(null)
     private val notPaying = mutableSetOf<String>()
+    /** A payment left savings while a request was open, and it does not pay that request. */
+    var sawOtherPayment by mutableStateOf(false)
     val threads = (Runtime.getRuntime().availableProcessors() / 2).coerceAtLeast(1)
     val network get() = vault.network
     val trust get() = trustOf(info)
@@ -114,7 +116,7 @@ class DesktopModel(
                     val c = if (paidTx != null) null else approvedFor(r.copy(seen = r.seen + notPaying), history)
                     if (c != null) {
                         val rows = withContext(io) { runCatching { vault.explore(c.txid) }.getOrNull() }
-                        if (rows != null) { if (paysRequest(rows, c.txid, r)) paidTx = c.txid else notPaying += c.txid }
+                        if (rows != null) { if (paysRequest(rows, c.txid, r)) paidTx = c.txid else { notPaying += c.txid; sawOtherPayment = true } }
                     }
                 }
                 if (page == Page.Node) peers = withContext(io) { runCatching { vault.peers() }.getOrDefault(emptyList()) }
@@ -173,7 +175,7 @@ class DesktopModel(
             paisa > (savings?.spendable ?: 0) -> "INSUFFICIENT_FUNDS"
             else -> null
         }
-        if (error == null) { paidTx = null; notPaying.clear(); page = Page.Request(a, paisa!!, history.map { it.txid }.toSet()) }
+        if (error == null) { paidTx = null; notPaying.clear(); sawOtherPayment = false; page = Page.Request(a, paisa!!, history.map { it.txid }.toSet()) }
     }
 
     /** Test networks only: mainnet has no genesis block until launch day, and the node refuses it before. */

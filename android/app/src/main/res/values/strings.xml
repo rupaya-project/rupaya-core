@@ -144,9 +144,8 @@
     <string name="pair_computer_body">A desktop strong box watches your savings and can mine for this phone. Copy this code and paste it into the desktop wallet.</string>
     <string name="pair_computer_safe">The code holds public keys only. The computer can see your savings and hand out savings addresses, but it can never spend: every payment out of savings is signed here.</string>
     <string name="copy_code">Copy code</string>
-    <string name="from_savings">From savings · a request from your computer</string>
+    <string name="from_savings">From savings · your computer asked</string>
     <string name="savings_ready">%1$s RUPX in savings</string>
-    <string name="pay_from_spending">Pay from spending instead</string>
     <string name="confirm_from_savings">From savings (post-quantum)</string>
     <string name="look">Look</string>
     <string name="look_indigo">Rupaya</string>

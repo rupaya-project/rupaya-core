@@ -790,16 +790,14 @@ fun SendScreen(m: AppModel) {
             LaunchedEffect(Unit) { m.loadSavings() }
             Text(stringResource(R.string.from_savings).uppercase(), style = Type.label, color = p.accent, modifier = Modifier.padding(top = 10.dp))
             m.savings?.let { Text(stringResource(R.string.savings_ready, Amount.format(it)), style = Type.small, color = p.mute, modifier = Modifier.padding(top = 4.dp)) }
-            TextButton(onClick = { m.sendFromSavings = false }, contentPadding = PaddingValues(0.dp)) {
-                Text(stringResource(R.string.pay_from_spending), style = Type.small, color = p.accent)
-            }
+            if (m.savingsShort) Text(stringResource(R.string.SAVINGS_INSUFFICIENT_FUNDS), style = Type.small, color = p.danger, modifier = Modifier.padding(top = 4.dp))
         } else m.balance?.let {
             Text(stringResource(R.string.send_available, Amount.format(it.spendable)), style = Type.small, color = p.mute,
                 modifier = Modifier.padding(top = 6.dp))
         }
         ErrorLine(m.error, reserve = true)
         Spacer(Modifier.height(20.dp))
-        Primary(stringResource(R.string.send_review), enabled = m.sendTo.isNotBlank() && m.sendAmount.isNotBlank(), busy = m.busy, onClick = submit)
+        Primary(stringResource(R.string.send_review), enabled = m.sendTo.isNotBlank() && m.sendAmount.isNotBlank() && !m.savingsShort, busy = m.busy, onClick = submit)
     }
 }
 

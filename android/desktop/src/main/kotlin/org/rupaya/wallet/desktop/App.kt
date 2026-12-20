@@ -147,7 +147,7 @@ private fun trustWords(t: Trust, m: DesktopModel) = when (t) {
     Trust.STARTING -> "Starting the node"
     Trust.CONNECTING -> "Looking for peers"
     Trust.CATCHING_UP -> "Checking blocks ${fmtInt(m.info?.height ?: 0)} of ${fmtInt(m.info?.headers ?: 0)}"
-    Trust.VERIFIED -> "Verified by this computer"
+    Trust.VERIFIED -> "Checked by this computer"
 }
 
 @Composable
@@ -158,10 +158,10 @@ private fun TrustBadge(m: DesktopModel) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(9.dp).clip(RoundedCornerShape(5.dp)).background(if (t == Trust.VERIFIED) p.good else p.metal))
             Spacer(Modifier.width(10.dp))
-            Text(trustWords(t, m), style = Type.small, color = p.ink, maxLines = 2)
+            Text(trustWords(t, m), style = Type.small, color = p.ink, maxLines = 1, softWrap = false)
         }
         Text(
-            "Full node · #${fmtInt(m.info?.height ?: 0)}",
+            "Full node · block ${fmtInt(m.info?.height ?: 0)}",
             style = Type.small, color = p.mute, maxLines = 1, modifier = Modifier.padding(start = 19.dp, top = 2.dp),
         )
     }
@@ -238,8 +238,6 @@ private fun PairPage(m: DesktopModel) {
             )
             Spacer(Modifier.height(28.dp))
             Step(1, "On your phone: Settings, then Pair a computer, then Copy code.")
-            Text("No phone? On the computer that holds your 24 words: rupx\u2011cli wallet savingskeys", style = Type.small, color = p.mute,
-                modifier = Modifier.padding(start = 44.dp, bottom = 8.dp))
             Step(2, "Paste it here. It holds only public keys: whoever reads it can see your savings, never spend them.")
             Spacer(Modifier.height(16.dp))
             Field(code, { code = it }, "Pairing code (rupxwatch1:…)", mono = true, lines = 3)
@@ -263,6 +261,8 @@ private fun UnlockPage(m: DesktopModel) {
         Dial(m, 280.dp, paired = false)
         Spacer(Modifier.height(28.dp))
         Text("Open the strong box", style = display(), color = p.ink)
+        Spacer(Modifier.height(8.dp))
+        Text("It watches your savings and checks every block. It never spends.", style = Type.body, color = p.mute)
         Spacer(Modifier.height(18.dp))
         Box(Modifier.width(420.dp)) { Field(pass, { pass = it }, "Passphrase", secret = true, onEnter = { m.unlock(pass) }) }
         Spacer(Modifier.height(16.dp))
@@ -291,7 +291,7 @@ private fun VaultPage(m: DesktopModel) {
             }
             Text(
                 when (m.trust) {
-                    Trust.VERIFIED -> "Checked from block 0 to ${fmtInt(m.info!!.height)} by this computer."
+                    Trust.VERIFIED -> "Checked by this computer, every block from 0 to ${fmtInt(m.info!!.height)}."
                     else -> "${trustWords(m.trust, m)}. The figure may change until this computer has checked every block."
                 },
                 style = Type.body, color = if (m.trust == Trust.VERIFIED) p.good else p.mute,
@@ -401,11 +401,19 @@ private fun SpendPage(m: DesktopModel) {
             style = Type.body, color = p.mute,
         )
         Spacer(Modifier.height(24.dp))
-        Field(to, { to = it }, "Pay to (address)", mono = true)
-        Spacer(Modifier.height(12.dp))
+        Field(to, { to = it.trim() }, "Pay to (address)", mono = true)
+        val clip = androidx.compose.ui.platform.LocalClipboardManager.current
+        val hrp = when (m.network) { org.rupaya.wallet.Network.MAINNET -> "rupx1"; org.rupaya.wallet.Network.TESTNET -> "trupx1"; else -> "rrupx1" }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Paste", style = Type.small, color = p.accent,
+                modifier = Modifier.clickable { clip.getText()?.text?.trim()?.let { to = it } }.padding(vertical = 6.dp).padding(end = 14.dp))
+            if (to.isNotEmpty() && !requestAddressOk(to, m.network))
+                Text("Not an address for this network yet. It starts with $hrp", style = Type.small, color = p.mute)
+        }
+        Spacer(Modifier.height(8.dp))
         Field(amount, { amount = it }, "Amount in RUPX")
         m.savings?.let { sv ->
-            if (sv.spendable > 0) Text("Use all savings (the phone takes the fee from it)", style = Type.small, color = p.accent,
+            if (sv.spendable > 0) Text("Send everything. The phone takes the fee from it.", style = Type.small, color = p.accent,
                 modifier = Modifier.padding(top = 6.dp).clickable { amount = Amount.format(sv.spendable) }.padding(vertical = 4.dp))
         }
         Spacer(Modifier.height(20.dp))
@@ -429,7 +437,12 @@ private fun RequestPage(m: DesktopModel, r: Page.Request) {
     val done = m.paidTx?.let { t -> approvedFor(r, m.history.filter { it.txid == t }) } // its outputs, read here, pay this address
     if (done != null) { ApprovedPage(m, r, done); return }
     Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
-        Qr(m.qr(text), if (LocalCompact.current) 220.dp else 270.dp)
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Qr(m.qr(text), if (LocalCompact.current) 180.dp else 220.dp)
+            Spacer(Modifier.height(10.dp))
+            Text("The same request as a QR code.\nThe Rupaya app cannot scan yet.", style = Type.small, color = p.mute,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+        }
         Spacer(Modifier.width(if (LocalCompact.current) 36.dp else 56.dp))
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
             Text("THIS COMPUTER CANNOT SPEND", style = Type.label, color = p.metal)
@@ -447,24 +460,48 @@ private fun RequestPage(m: DesktopModel, r: Page.Request) {
                 Text("from savings · the phone adds the fee", style = Type.small, color = p.mute)
             }
             Spacer(Modifier.height(20.dp))
-            Step(1, "On your phone, open Send and paste this request (Copy text, below).")
+            Step(1, "Copy the request, carry it to your phone, and paste it into Send.")
             Step(2, "Check the amount and address there. If they differ from this screen, believe the phone.")
             Step(3, "Approve. It shows here once a block holds it.")
             Spacer(Modifier.height(20.dp))
             var showText by remember { mutableStateOf(false) }
             val clip = androidx.compose.ui.platform.LocalClipboardManager.current
             Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                Primary(if (showText) "Copied" else "Copy request") { clip.setText(androidx.compose.ui.text.AnnotatedString(text)); showText = true }
                 Secondary("Done") { m.go(Page.Vault) }
-                Text(if (showText) "Copied" else "Copy text", style = Type.small, color = p.accent,
-                    modifier = Modifier.clickable { clip.setText(androidx.compose.ui.text.AnnotatedString(text)); showText = true }.padding(8.dp))
             }
             if (showText) {
                 Spacer(Modifier.height(12.dp))
                 SelectionContainer { Text(text, style = Type.mono, color = p.mute) }
             }
+            Spacer(Modifier.height(20.dp))
+            WaitingLine(m, r)
             Spacer(Modifier.height(32.dp))
         }
     }
+}
+
+/** What the request page is doing while the phone has not paid yet, so "not yet" never looks like "never". */
+@Composable
+private fun WaitingLine(m: DesktopModel, r: Page.Request) {
+    val p = LocalPalette.current
+    val since = remember(r) { System.currentTimeMillis() }
+    var now by remember { mutableStateOf(since) }
+    LaunchedEffect(r) { while (true) { kotlinx.coroutines.delay(15_000); now = System.currentTimeMillis() } }
+    val min = ((now - since) / 60_000).toInt()
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(8.dp).clip(RoundedCornerShape(4.dp)).background(p.metal))
+        Spacer(Modifier.width(10.dp))
+        Text(
+            "Waiting for your phone. This computer checks each new block (now ${fmtInt(m.info?.height ?: 0)})" +
+                if (min > 0) " · shown $min min ago." else ".",
+            style = Type.small, color = p.mute,
+        )
+    }
+    if (m.sawOtherPayment) Text("A payment left savings that does not match this request. If you meant this one, check the amount and address on the phone.",
+        style = Type.small, color = p.danger, modifier = Modifier.padding(top = 6.dp))
+    else if (min >= 10) Text("Nothing yet. Is the phone on the same network (${m.network.dirName}) and connected?",
+        style = Type.small, color = p.mute, modifier = Modifier.padding(top = 6.dp))
 }
 
 /** The loop closes on this computer: it sees, in a block it checked itself, the payment the phone signed. */
@@ -710,12 +747,8 @@ private fun MineCard(m: DesktopModel) {
             m.network == org.rupaya.wallet.Network.MAINNET ->
                 Text("Mining opens with the main network on launch day.", style = Type.body, color = p.mute)
             m.canMine == false -> {
-                Text("This pairing has no mining key yet. On the device with your 24 words, make a new pairing code and pair this computer again.",
+                Text("This pairing has no mining key. On your phone: Settings, then Pair a computer, then Copy code, and pair this computer again.",
                     style = Type.body, color = p.mute)
-                var cmd by remember { mutableStateOf(false) }
-                Text(if (cmd) "Hide the command" else "Show the command", style = Type.small, color = p.accent,
-                    modifier = Modifier.padding(top = 8.dp).clickable { cmd = !cmd }.padding(vertical = 4.dp))
-                if (cmd) Code("rupx-cli wallet savingskeys")
             }
             else -> {
                 Text(
@@ -789,7 +822,8 @@ private fun NetworkLine(m: DesktopModel) {
     val p = LocalPalette.current
     var open by remember { mutableStateOf(false) }
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Text("Network: ${m.network.dirName}  ${if (open) "▴" else "▾"}", style = Type.small, color = p.accent,
+        val name = mapOf("regtest" to "practice chain on this computer", "testnet" to "public test network", "mainnet" to "main network")
+        Text("Network: ${name[m.network.dirName] ?: m.network.dirName}  ${if (open) "▴" else "▾"}", style = Type.small, color = p.accent,
             modifier = Modifier.clickable { open = !open }.padding(8.dp))
         if (open) NetworkPicker(m)
     }

@@ -354,11 +354,14 @@ class AppModel(
     /** Typed or pasted into "To": a desktop spend request (rupx:…&from=savings) fills the whole form. */
     fun enterSendTo(text: String) {
         val r = SpendRequest.decode(text)
-        if (r == null) { sendTo = text; return }
+        if (r == null) { sendTo = text; sendFromSavings = false; return } // an edited request is a plain payment again
         sendTo = r.first
         sendAmount = Amount.cli(r.second).trimEnd('0').trimEnd('.')
         sendFromSavings = true
     }
+
+    /** The request asks for more than savings hold: said under the amount, before Review (the fee comes on top). */
+    val savingsShort get() = sendFromSavings && savings != null && (Amount.parseInput(sendAmount) ?: 0) > savings!!
 
     suspend fun loadSavings() {
         val p = pass ?: return
