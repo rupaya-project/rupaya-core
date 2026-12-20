@@ -1,6 +1,8 @@
 package org.rupaya.wallet.desktop
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Assert.assertNull
 import org.junit.Test
 import org.rupaya.wallet.SpendRequest
@@ -8,6 +10,13 @@ import org.rupaya.wallet.NodeInfo
 
 class DesktopTest {
     /** Honest status: "verified" only when every known header has its block checked and a peer is there. */
+    @Test fun aPublicNetworkWithNoPeersSaysThereIsNothingToJoin() {
+        assertTrue(nothingToJoin(org.rupaya.wallet.Network.TESTNET, org.rupaya.wallet.NodeInfo(0, 0, 0)))
+        assertFalse(nothingToJoin(org.rupaya.wallet.Network.TESTNET, org.rupaya.wallet.NodeInfo(0, 0, 1)))
+        assertFalse(nothingToJoin(org.rupaya.wallet.Network.REGTEST, org.rupaya.wallet.NodeInfo(0, 0, 0))) // the practice chain needs no one
+        assertFalse(nothingToJoin(org.rupaya.wallet.Network.TESTNET, null)) // not before the node answers
+    }
+
     @Test fun trustNeverClaimsVerifiedEarly() {
         assertEquals(Trust.STARTING, trustOf(null))
         assertEquals(Trust.CONNECTING, trustOf(NodeInfo(0, 0, 0)))

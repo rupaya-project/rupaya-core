@@ -236,6 +236,16 @@ private fun PairPage(m: DesktopModel) {
                     "so it can never spend. Your phone does that.",
                 style = Type.body, color = p.mute,
             )
+            if (nothingToJoin(m.network, m.info)) {
+                Spacer(Modifier.height(20.dp))
+                Card {
+                    Text("Nothing to join yet", style = Type.title.copy(fontSize = 21.sp, lineHeight = 26.sp), color = p.ink)
+                    Spacer(Modifier.height(6.dp))
+                    Text("No public ${m.network.dirName} is open yet, so this computer has no one to talk to. " +
+                        "To try the strong box today, switch to the practice chain on this computer (Network, below). " +
+                        "After pairing, the Node page takes a peer if you know one.", style = Type.small, color = p.mute)
+                }
+            }
             Spacer(Modifier.height(28.dp))
             Step(1, "On your phone: Settings, then Pair a computer, then Copy code.")
             Step(2, "Paste it here. It holds only public keys: whoever reads it can see your savings, never spend them.")
