@@ -7,6 +7,7 @@
 
 #include <arpa/inet.h>
 #include <netinet/in.h>
+#include <pthread.h>
 #include <sys/socket.h>
 #include <time.h>
 #include <unistd.h>
@@ -22,6 +23,14 @@ static int recv_wait(rupx_transport *t, char *peer, size_t peer_cap, uint8_t *bu
         nanosleep(&ts, NULL);
     }
     return 0;
+}
+
+/* A send larger than the socket buffers waits for the reader, so it runs beside recv_wait. */
+typedef struct { rupx_transport *t; const char *peer; size_t len; int rc; } send_job;
+static void *send_bg(void *p) {
+    send_job *j = p;
+    j->rc = j->t->ops->send(j->t, j->peer, env, j->len);
+    return NULL;
 }
 
 static size_t make_env(uint8_t type, size_t payload_len, uint8_t fill) {
@@ -58,8 +67,14 @@ RUPX_TEST(test_loopback) {
 
     /* A 1 MiB envelope, then two small ones written back-to-back, arrive intact and in order. */
     len = make_env(RUPX_MSG_BLOCK, 1024 * 1024, 0x33);
-    RUPX_CHECK_EQ_INT(a.ops->send(&a, target, env, len), 0);
-    n = recv_wait(&b, peer, sizeof peer, got, sizeof got);
+    {
+        send_job j = {&a, target, len, -1};
+        pthread_t th;
+        RUPX_CHECK_EQ_INT(pthread_create(&th, NULL, send_bg, &j), 0);
+        n = recv_wait(&b, peer, sizeof peer, got, sizeof got);
+        pthread_join(th, NULL);
+        RUPX_CHECK_EQ_INT(j.rc, 0);
+    }
     RUPX_CHECK(n == (int)len && got[len - 5] == 0x33);
     len = make_env(RUPX_MSG_TX, 3, 0x44);
     a.ops->send(&a, target, env, len);

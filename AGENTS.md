@@ -159,6 +159,15 @@ the Cloudflare Tunnel `rupx-testnet-feed`. The VPS is shared with other services
 node's CPU capped. The website is Cloudflare Pages project `rupaya`, deployed by hand with
 `npx wrangler pages deploy website/dist --project-name rupaya --branch main`.
 
+**Release 0.2.0** (2026-12-20): the Android app runs its node and miner in a foreground service
+(`NodeService.kt`) with notifications for coins arriving, confirmed, sent and blocks found
+(`Notes.kt`); nodes open their port with PCP/NAT-PMP (`src/rupxd/natpmp.c`, no UPnP) and advertise
+their address only after a public peer has connected in; the desktop wallet builds for macOS,
+Windows (MinGW, `lib/rupx-transport/include/rupx/os.h`) and Linux in `.github/workflows/release.yml`
+(tag `v*` makes a draft release with SHA256SUMS and build-provenance attestations; the APK is signed
+locally with the key above and uploaded by hand). Windows: LMDB map fixed at 2 GiB (shortcut in
+`utxodb.c`, fix before mainnet); macOS/Windows builds are not Apple/Microsoft code-signed.
+
 **Next piece of product work:** the savings pocket, QR scanning and payment
 dates in the app.
 
