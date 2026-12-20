@@ -1058,6 +1058,7 @@ PATH_SCAN = [352, COIN_TYPE, 0, 1, 0]
 PATH_MINING = [352, COIN_TYPE, 0, 2, 0]
 PATH_ARRANGE = [352, COIN_TYPE, 0, 3, 0]  # §7.4: the key a wallet contributes to arrangements
 PATH_SWAP = [352, COIN_TYPE, 0, 4]  # §7.2: swap key i is PATH_SWAP + [i]
+PATH_DEPOSIT = [352, COIN_TYPE, 0, 5]  # §7.5: deposit key i is PATH_DEPOSIT + [i]
 
 
 def bip39_wordlist(vendor_c):

@@ -35,6 +35,8 @@ int rupx_keys_mnemonic(const uint8_t entropy[32], char *out, size_t cap);
 void rupx_keys_wipe(rupx_wallet_keys *k);
 /* §7.2: swap key i (i < 2^31): secret key and x-only public key. */
 int rupx_keys_swap(const rupx_wallet_keys *k, uint32_t i, uint8_t sk[32], uint8_t x[32]);
+/* §7.5: deposit key i (i < 2^31): secret key and x-only public key. */
+int rupx_keys_deposit(const rupx_wallet_keys *k, uint32_t i, uint8_t sk[32], uint8_t x[32]);
 /* §9.5: post-quantum key i (SLH-DSA public key and secret key). */
 int rupx_keys_pq(const rupx_wallet_keys *k, uint32_t i, uint8_t pk[32], uint8_t sk[64]);
 

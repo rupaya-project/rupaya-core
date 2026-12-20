@@ -529,7 +529,7 @@ def wallet_addr_vectors(directory):
     """§7.4: the arrangement key (m/352'/7865'/0'/3'/0) and version 1 / 2 addresses."""
     words = R.bip39_wordlist(os.path.join(directory, "..", "..", "vendor", "trezor-crypto", "bip39_english.c"))
     lines = ["# wallet addresses: name | entropy[32] | arrange_sk[32] arrange_x[32] || key address utf-8 || 00 || "
-             "script address utf-8 for the joint 1-of-1 script of arrange_x; swap_i: entropy[32] u32le(i) | swap_sk[32] swap_x[32]; pq_key: SLH-DSA key[32] | key[32] || version 3 address utf-8"]
+             "script address utf-8 for the joint 1-of-1 script of arrange_x; swap_i: entropy[32] u32le(i) | swap_sk[32] swap_x[32]; deposit_i: entropy[32] u32le(i) | deposit_sk[32] deposit_x[32] || version 1 address utf-8; pq_key: SLH-DSA key[32] | key[32] || version 3 address utf-8"]
     for i, ent in enumerate([bytes(32), h(6000)]):
         seed = R.bip39_seed(R.bip39_mnemonic(ent, words))
         sk = R.derive(seed, R.PATH_ARRANGE)
@@ -542,6 +542,12 @@ def wallet_addr_vectors(directory):
         seed = R.bip39_seed(R.bip39_mnemonic(ent, words))
         sk = R.derive(seed, R.PATH_SWAP + [idx])
         lines.append(f"swap_{idx} | {ent.hex()}{idx.to_bytes(4, 'little').hex()} | {(sk + R.xonly_pubkey(sk)).hex()}")
+    for idx in (0, 1, 999, 1000, 0x7fffffff):  # §7.5 deposit keys: input = entropy[32] || u32 LE index
+        ent = h(6000)
+        sk = R.derive(R.bip39_seed(R.bip39_mnemonic(ent, words)), R.PATH_DEPOSIT + [idx])
+        x = R.xonly_pubkey(sk)
+        lines.append(f"deposit_{idx} | {ent.hex()}{idx.to_bytes(4, 'little').hex()} | "
+                     f"{(sk + x).hex()}{R.key_address('regtest', x).encode().hex()}")
     pq_pk, _ = R.slh_keygen(R.sha256(b"rupx pq coin")[:32] + R.sha256(b"rupx pq seed")[:16])
     lines.append(f"pq_key | {pq_pk.hex()} | {pq_pk.hex()}{R.pq_address('regtest', pq_pk).encode().hex()}")
     return lines
