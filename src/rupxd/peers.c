@@ -128,7 +128,7 @@ static int public_ipv4(const char *addr) {
 
 int rupx_node_advertised(rupx_node *n, char *out, size_t cap) {
     rupx_natpmp_external(&n->map, out, (unsigned)cap);
-    return n->reached && n->map.state == RUPX_MAP_MAPPED && out[0] && public_ipv4(out);
+    return n->reached && n->reached_gen == n->map.gen && n->map.state == RUPX_MAP_MAPPED && out[0] && public_ipv4(out);
 }
 
 static void send_peers(rupx_node *n, rupx_peer *p) {
@@ -178,11 +178,15 @@ static void on_version(rupx_node *n, rupx_peer *p, const uint8_t *pl, size_t len
      * link dropped): answer with ours so both sides are ready again. */
     if (!p->sent_version || p->ready) rupx_node_send_version(n, p);
     p->ready = 1;
-    /* Someone outside came in while the router held our port: the mapping works, say so. */
+    /* Someone outside came in while the router held our port: the mapping works, say so. Not
+     * checked: that the connection arrived on the mapped port (a node with a public interface or a
+     * VPN could be reached another way). That only makes us advertise an address that may not
+     * work; peers that cannot reach it drop it like any dead address. */
     if (!n->reached && p->inbound && n->map.state == RUPX_MAP_MAPPED && public_ipv4(p->addr) &&
         strcmp(n->transports[p->transport]->ops->caps(n->transports[p->transport]).name, "tcp") == 0) {
         size_t i;
         n->reached = 1;
+        n->reached_gen = n->map.gen;
         /* PEERS goes out at handshake only: tell the peers we already have (seeds above all), so
          * they pass us on to the nodes that come to them. */
         for (i = 0; i < n->n_peers; i++)
@@ -392,7 +396,8 @@ int rupx_node_step(rupx_node *n) {
         }
     }
     rupx_discovery_step(n);
-    if (n->map.state != RUPX_MAP_MAPPED) n->reached = 0; /* lost: not advertised until reached again */
+    /* Lost, or the address changed or the router restarted: not advertised until reached again. */
+    if (n->map.state != RUPX_MAP_MAPPED || n->reached_gen != n->map.gen) n->reached = 0;
     if (n->map.fd >= 0 && n->map.state != RUPX_MAP_OFF) {
         char ext[RUPX_ADDR_MAX];
         rupx_natpmp_step(&n->map, rupx_natpmp_now_ms());
@@ -445,7 +450,7 @@ int rupx_node_step(rupx_node *n) {
 }
 
 void rupx_node_close(rupx_node *n) {
-    rupx_natpmp_close(&n->map); /* the router forgets the port now, not in two hours */
+    rupx_natpmp_close(&n->map); /* asks the router once to forget the port; not waited for */
     rupx_rpc_close(n);
     rupx_aux_free(n);
     if (n->tcp.ops && n->tcp.impl) n->tcp.ops->close(&n->tcp); /* other transports belong to the caller */

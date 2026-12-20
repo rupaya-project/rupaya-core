@@ -158,6 +158,7 @@ class Wallet(private val bridge: Bridge, filesDir: File, val network: Network = 
  * the route table from apps) only when shouldListen said so; otherwise nothing is opened.
  */
 fun nodeArgs(peer: String, light: Boolean, listen: Boolean, gateway: String?): List<String> =
-    (if (listen) listOf(gateway?.let { "-natgw=$it" } ?: "-natpmp=0") else listOf("-nolisten", "-natpmp=0")) +
+    // 1200 s mappings: a phone is killed without warning, and its port should not stay open for hours.
+    (if (listen) (gateway?.let { listOf("-natgw=$it", "-natlifetime=1200") } ?: listOf("-natpmp=0")) else listOf("-nolisten", "-natpmp=0")) +
         (if (peer.isNotBlank()) listOf("-connect=$peer") else emptyList()) +
         (if (light) listOf("-light") else emptyList())

@@ -27,8 +27,10 @@ class PaymentNotes(saved: String) {
     /** The notes to post for this history, newest state in; the new saved form is in [saved]. */
     fun update(history: List<Payment>): List<Pair<Note, Payment>> {
         val out = mutableListOf<Pair<Note, Payment>>()
+        // A payment to yourself shows twice, out and in, under one txid: it is a send, never "received".
+        val ours = history.filter { !it.incoming }.map { it.txid }.toSet()
         for (p in history) {
-            if (p.state == "FAILED") continue
+            if (p.state == "FAILED" || (p.incoming && !p.mined && p.txid in ours)) continue
             val known = stage[p.txid]
             if (known == null && p.confirmations > OLD) continue // found by a rescan or restore: old news
             val target = when {
@@ -74,9 +76,12 @@ fun shouldListen(net: Network, wifi: Boolean, unmetered: Boolean, charging: Bool
 class ListenSwitch(private val stableMs: Long = 120_000) {
     private var since: Long? = null
 
-    /** true when the node should restart now with listening = [want]. */
-    fun due(want: Boolean, listening: Boolean, nowMs: Long): Boolean {
-        if (want == listening) { since = null; return false }
+    /**
+     * true when the node should restart now with listening = [want]: listening changes, or it
+     * listens behind another gateway (another Wi-Fi, another router to ask) than [gateway].
+     */
+    fun due(want: Boolean, listening: Boolean, nowMs: Long, gateway: String? = null, startedWith: String? = null): Boolean {
+        if (want == listening && (!want || gateway == startedWith)) { since = null; return false }
         val s = since ?: nowMs.also { since = it }
         if (nowMs - s < stableMs) return false
         since = null
