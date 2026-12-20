@@ -24,7 +24,7 @@ fun main(args: Array<String>) {
 private suspend fun shots(args: Array<String>) {
     val opt = args.mapNotNull { a -> a.removePrefix("--").split("=", limit = 2).takeIf { it.size == 2 }?.let { it[0] to it[1] } }.toMap()
     val out = File(opt.getValue("out")).apply { mkdirs() }
-    val vault = Vault(NativeBridge, File(opt.getValue("datadir")), Network.REGTEST)
+    val vault = Vault(NativeBridge, File(opt.getValue("datadir")), Network.ALL.first { it.dirName == (opt["network"] ?: "regtest") })
     val m = DesktopModel(vault, opt.getValue("connect"))
     m.theme = opt["look"] ?: "indigo"
     val pass = "desktop-demo-pass"
@@ -46,6 +46,7 @@ private suspend fun shots(args: Array<String>) {
     }
     until("the node") { m.info != null }
     if (m.page == Page.Pair) {
+        if (opt["paironly"] == "1") { delay(3000); shot("1-pair-${vault.network.dirName}"); return } // the first screen a stranger sees
         shot("1-pair")
         run { m.pair(File(opt.getValue("pairing")).readText().trim(), pass) }
     } else {

@@ -226,7 +226,7 @@ private fun PairPage(m: DesktopModel) {
             Text("Not paired yet", style = Type.small, color = p.mute)
         }
         Spacer(Modifier.width(if (LocalCompact.current) 36.dp else 56.dp))
-        Column(Modifier.weight(1.1f).widthIn(max = 560.dp)) {
+        Column(Modifier.weight(1.1f).widthIn(max = 560.dp).verticalScroll(rememberScrollState()).padding(vertical = 24.dp)) {
             Text("STRONG BOX", style = Type.label, color = p.metal)
             Spacer(Modifier.height(10.dp))
             Text("Keep your savings where you can see them, and the keys where no one can reach them.", style = display(), color = p.ink)
@@ -242,8 +242,9 @@ private fun PairPage(m: DesktopModel) {
                     Text("Nothing to join yet", style = Type.title.copy(fontSize = 21.sp, lineHeight = 26.sp), color = p.ink)
                     Spacer(Modifier.height(6.dp))
                     Text("No public ${m.network.dirName} is open yet, so this computer has no one to talk to. " +
-                        "To try the strong box today, switch to the practice chain on this computer (Network, below). " +
-                        "After pairing, the Node page takes a peer if you know one.", style = Type.small, color = p.mute)
+                        "To try it today, use the practice chain on this computer.", style = Type.small, color = p.mute)
+                    Spacer(Modifier.height(10.dp))
+                    Secondary("Use the practice chain") { m.switchTo(org.rupaya.wallet.Network.REGTEST) }
                 }
             }
             Spacer(Modifier.height(28.dp))
