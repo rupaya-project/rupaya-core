@@ -7,7 +7,7 @@
  *   pst create <id> <address>:<amount|rest> ... [--path=P] [--preimage=HEX] [--fee=N] [--out=FILE]
  *   pst sign <pst> [--out=FILE]    pst combine <out file> <pst>...    pst show <pst>
  *   pst finalize <pst> [--offline]
- *   swap secret    swap lock <hash> <their key> <blocks> <amount>
+ *   swap secret    swap key    swap lock <hash> <their key> <blocks or @height> <amount>
  *   swap claim <id> <preimage>    swap refund <id>    swap status <id>
  * A key is 64 hex characters (x-only) or a key address (`wallet keyaddress`). An id is the
  * arrangement's script hash, a unique prefix of it (8+ hex), or its address. A <pst> is a file or
@@ -554,9 +554,15 @@ static int cmd_swap(rupx_net net, rupx_wallet *w, int argc, char **argv) {
         t.kind = RUPX_TPL_HTLC;
         if (argc < 5 || rupx_unhex(argv[1], t.hash, 32) != 32 || !parse_key(net, argv[2], t.recipient))
             return fail(RUPX_ERR_INVALID_KEY);
-        blocks = strtoul(argv[3], NULL, 10);
-        if (blocks == 0 || blocks > 100000 || !rupx_cli_amount(argv[4], &amount)) return fail(RUPX_ERR_RANGE);
+        /* <blocks> from the tip, or @<height>: the exact refund height a swap app agreed on */
+        blocks = strtoul(argv[3] + (argv[3][0] == '@'), NULL, 10);
+        if (blocks == 0 || (argv[3][0] != '@' && blocks > 100000) || !rupx_cli_amount(argv[4], &amount))
+            return fail(RUPX_ERR_RANGE);
         if ((err = sync_wallet(w, &tip))) return fail(err);
+        if (argv[3][0] == '@') { /* in the future, and no further than the relative form allows */
+            if (blocks <= tip || blocks - tip > 100000) return fail(RUPX_ERR_RANGE);
+            blocks -= tip;
+        }
         { /* §7.2: a fresh refund key for every lock */
             uint32_t idx;
             if ((err = rupx_wallet_swap_issue(w, &idx, t.refund))) return fail(err);
