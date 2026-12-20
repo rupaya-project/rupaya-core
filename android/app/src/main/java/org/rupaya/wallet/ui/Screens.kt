@@ -938,7 +938,7 @@ fun SettingsScreen(m: AppModel) {
             },
             style = Type.body, color = if (r?.reachable == true) p.good else p.mute,
         )
-        Text("Rupaya 0.1.0 · no analytics, no crash reports", style = Type.small, color = p.mute)
+        Text("Rupaya 0.2.0 · no analytics, no crash reports", style = Type.small, color = p.mute)
     }
 }
 

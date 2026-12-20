@@ -95,7 +95,7 @@ void rupx_node_relay_inv(rupx_node *n, const rupx_peer *except, uint8_t kind, co
 }
 
 void rupx_node_send_version(rupx_node *n, rupx_peer *p) {
-    static const char agent[] = "rupxd:0.1.0";
+    static const char agent[] = "rupxd:0.2.0";
     uint8_t buf[128];
     rupx_writer w;
     rupx_writer_init(&w, buf, sizeof buf);

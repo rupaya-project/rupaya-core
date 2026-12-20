@@ -1,0 +1,1 @@
+Keeps running in the background with a notification and a Stop button, so mining goes on with the screen off. Notifications for coins arriving, coins confirmed, a payment sent and a block found. Finds more peers: the node opens its port on the home router (PCP or NAT-PMP) and passes addresses on. Pair a computer running the new desktop wallet and pay its requests from savings.
