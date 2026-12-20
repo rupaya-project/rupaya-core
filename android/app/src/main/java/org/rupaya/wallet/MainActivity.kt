@@ -62,10 +62,10 @@ class MainActivity : ComponentActivity() {
         super.onStart()
         val m = shared ?: return
         m.opened() // the user sees the app: the block count starts again
-        m.background?.launch {
-            m.resumeNode()
-            NodeService.start(this@MainActivity)
-        }
+        // Started now, while in front: after the suspend below the user may have left, and
+        // Android 12+ refuses a foreground service started from the background.
+        runCatching { NodeService.start(this) }
+        m.background?.launch { m.resumeNode() }
     }
 
     companion object {

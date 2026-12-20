@@ -66,7 +66,9 @@ class AppModelTest {
                 else -> """{"error":"BAD_CONFIG"}"""
             }
         }
-        override fun startNode(args: List<String>) = true
+        var startOk = true
+        var starts = 0
+        override fun startNode(args: List<String>): Boolean { starts++; return startOk }
         override fun qr(text: String): QrMatrix? = null
         var mine: Triple<String, String, Int>? = null
         var hashes = 0L
@@ -380,6 +382,51 @@ class AppModelTest {
         assertFalse(m.nodeUp)
         m.resumeNode()
         assertTrue(m.nodeUp)
+    }
+
+    @Test fun aFailedNodeStartIsRetriedUnlessTheUserStopped() = runBlocking {
+        val dir = Files.createTempDirectory("rupx").toFile()
+        val b = FakeBridge(dir)
+        b.startOk = false
+        val m = AppModel(Wallet(b, dir), MemPrefs(), Dispatchers.Unconfined)
+        m.start()
+        assertFalse(m.nodeUp)
+        m.serviceTick(0) // tried again at once, fails, waits 15 s
+        m.serviceTick(10_000)
+        assertEquals(2, b.starts)
+        m.serviceTick(15_000) // fails again: now waits 30 s
+        assertEquals(3, b.starts)
+        m.serviceTick(40_000)
+        assertEquals(3, b.starts)
+        b.startOk = true
+        m.serviceTick(45_000)
+        assertTrue(m.nodeUp)
+        m.stopAll()
+        m.serviceTick(1_000_000) // Stop wins: no restart behind the user's back
+        assertFalse(m.nodeUp)
+        assertEquals(4, b.starts)
+        m.resumeNode()
+        assertTrue(m.nodeUp)
+    }
+
+    /** In the background (a 15 s tick) a payment waiting for a block is read within ~20 s, not 2 minutes. */
+    @Test fun historyIsReadAgainByTimeNotPollCount() = runBlocking {
+        val dir = Files.createTempDirectory("rupx").toFile()
+        val b = FakeBridge(dir)
+        var now = 0L
+        val m = AppModel(Wallet(b, dir), MemPrefs(), Dispatchers.Unconfined, clock = { now })
+        m.start()
+        m.restoreWords(words.joinToString(" "))
+        m.restore((m.screen as Screen.RestorePass).words, "long enough", "long enough")
+        m.refresh()
+        fun reads() = b.calls.count { it.drop(2) == listOf("wallet", "history") }
+        val first = reads()
+        now += 15_000
+        m.serviceTick()
+        assertEquals(first, reads()) // same height, 15 s: not yet
+        now += 15_000
+        m.serviceTick()
+        assertEquals(first + 1, reads()) // 30 s: read again
     }
 
     @Test fun anUnfinishedBackupIsDiscardedOnRestart() = runBlocking {

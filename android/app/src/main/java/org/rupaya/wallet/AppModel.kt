@@ -112,6 +112,7 @@ class AppModel(
     private val onNotes: (List<Post>) -> Unit = {},
     /** Should the node listen now (shouldListen), and the Wi-Fi gateway for the router mapping. */
     private val conditions: () -> Pair<Boolean, String?> = { false to null },
+    private val clock: () -> Long = { System.currentTimeMillis() },
 ) {
     var screen by mutableStateOf<Screen>(Screen.Welcome)
         private set
@@ -132,6 +133,14 @@ class AppModel(
     /** The node was started listening (and mapping), see shouldListen. */
     var listening = false
         private set
+    /** The Wi-Fi gateway the node was started with (null when not listening). */
+    private var listenGateway: String? = null
+    /** The user pressed Stop: nothing restarts the node until the app is opened again. */
+    var userStopped = false
+        private set
+    private var starting = false
+    private var nextStartMs = 0L
+    private var startBackoffMs = START_RETRY_MS
     private val listenSwitch = ListenSwitch()
     private var notes: PaymentNotes? = null
     private val grouper = Grouper()
@@ -188,17 +197,41 @@ class AppModel(
     private fun startNode() {
         val (want, gateway) = conditions()
         listening = want
+        listenGateway = gateway.takeIf { want }
         nodeUp = wallet.startNode(prefs.peer, listen = want, gateway = gateway)
+    }
+
+    /** Start (or restart) the node off the main thread; Compose state is written back on the caller's (Main). */
+    private suspend fun startNodeAsync(restart: Boolean): Boolean {
+        if (starting) return nodeUp
+        starting = true
+        try {
+            val (want, gateway) = conditions()
+            val wasMining = restart && mining?.on == true
+            val ok = withContext(io) {
+                if (wasMining) wallet.stopMining() // the guard starts it again on the new node
+                if (restart) wallet.stopNode()
+                wallet.startNode(prefs.peer, listen = want, gateway = gateway)
+            }
+            listening = want
+            listenGateway = gateway.takeIf { want }
+            nodeUp = ok
+            return ok
+        } finally {
+            starting = false
+        }
     }
 
     /** The app was opened again after Stop: the node comes back. */
     suspend fun resumeNode() {
-        if (started && !nodeUp) withContext(io) { startNode() }
+        userStopped = false
+        if (started && !nodeUp) startNodeAsync(restart = false)
     }
 
     /** The notification's Stop: miner, then node. The app starts them again when it is opened. */
     suspend fun stopAll() {
         if (mineWanted || mining?.on == true) stopMining()
+        userStopped = true
         withContext(io) { wallet.stopNode() }
         nodeUp = false
         info = null
@@ -210,22 +243,28 @@ class AppModel(
      * the wallet (and so notifications) when unlocked, and switching listening on or off when the
      * phone's Wi-Fi and charging have changed for good (ListenSwitch).
      */
-    suspend fun serviceTick(nowMs: Long = System.currentTimeMillis()) {
-        if (!nodeUp) return
+    suspend fun serviceTick(nowMs: Long = clock()) {
+        if (!nodeUp) {
+            // A start that failed (port still busy after a restart, say) is tried again, waiting
+            // longer each time, unless the user pressed Stop.
+            if (userStopped || !started || nowMs < nextStartMs) return
+            if (startNodeAsync(restart = false)) startBackoffMs = START_RETRY_MS
+            else {
+                nextStartMs = nowMs + startBackoffMs
+                startBackoffMs = minOf(startBackoffMs * 2, START_RETRY_MAX_MS)
+            }
+            return
+        }
         if (pass != null) refresh()
         else {
             info = runCatching { withContext(io) { wallet.info() } }.getOrNull()
             reach = runCatching { withContext(io) { wallet.reach() } }.getOrNull()
         }
         val (want, gateway) = conditions()
-        if (listenSwitch.due(want, listening, nowMs)) {
-            val wasMining = mining?.on == true
-            withContext(io) {
-                if (wasMining) wallet.stopMining() // the guard starts it again on the new node
-                wallet.stopNode()
-                listening = want
-                nodeUp = wallet.startNode(prefs.peer, listen = want, gateway = gateway)
-            }
+        // Restart when listening should switch on or off, or the phone moved to another Wi-Fi
+        // (another router to ask), once the change has held for two minutes.
+        if (listenSwitch.due(want, listening, nowMs, gateway, listenGateway)) {
+            if (!startNodeAsync(restart = true)) nextStartMs = nowMs + startBackoffMs
         }
     }
 
@@ -350,13 +389,15 @@ class AppModel(
     private suspend fun refreshNow(p: String) {
         reach = runCatching { withContext(io) { wallet.reach() } }.getOrNull()
         // Each wallet call decrypts the file (PBKDF2), so only read it again when a block arrived,
-        // or every 8th poll (about 30 s) to catch payments still waiting for a block.
+        // or 20 s after the last read to catch payments still waiting for a block. Time, not a
+        // poll count: the screen polls every 4 s, the service every 15 s.
         val now = runCatching { withContext(io) { wallet.info() } }.getOrNull()
-        if (balance != null && now != null && now.height == walletHeight && ++quietPolls < 8) {
+        val t = clock()
+        if (balance != null && now != null && now.height == walletHeight && t - lastReadMs < READ_EVERY_MS) {
             info = now
             return
         }
-        quietPolls = 0
+        lastReadMs = t
         try {
             val (i, b, h, a) = withContext(io) {
                 // History first: blocks can land between the two reads (mining), and a balance read
@@ -532,7 +573,13 @@ class AppModel(
     fun qr(text: String) = wallet.qr(text)
 
     private var walletHeight = -1
-    private var quietPolls = 0
+    private var lastReadMs = 0L
+
+    companion object {
+        const val READ_EVERY_MS = 20_000L
+        const val START_RETRY_MS = 15_000L
+        const val START_RETRY_MAX_MS = 300_000L
+    }
 
     private data class Quad<A, B, C, D>(val a: A, val b: B, val c: C, val d: D)
 }

@@ -95,10 +95,27 @@ class NotesTest {
         assertTrue(s.due(want = false, listening = true, nowMs = 380_000))
     }
 
+    @Test fun anotherWifiRestartsTheNodeToo() {
+        val s = ListenSwitch()
+        assertFalse(s.due(true, true, 0, "192.168.1.1", "192.168.1.1")) // same router: nothing to do
+        assertFalse(s.due(true, true, 1_000, "10.0.0.1", "192.168.1.1")) // moved to the office Wi-Fi
+        assertTrue(s.due(true, true, 121_000, "10.0.0.1", "192.168.1.1"))
+        assertFalse(s.due(false, false, 200_000, null, null))
+    }
+
+    @Test fun aPaymentToYourselfIsNotReceived() {
+        val n = PaymentNotes("")
+        n.update(emptyList())
+        // Either order: the in side of a self-transfer is never "coins arriving".
+        assertEquals(emptyList<Any>(), n.update(listOf(inc("self", 0), out("self", 0))))
+        assertEquals(emptyList<Any>(), n.update(listOf(out("self2", 0), inc("self2", 0))))
+        assertEquals(listOf(Note.SENT_CONFIRMED to "self"), kinds(n.update(listOf(inc("self", 6), out("self", 6)))))
+    }
+
     @Test fun nodeArguments() {
         // Testnet with no peer set: the compiled-in seeds, nothing opened.
         assertEquals(listOf("-nolisten", "-natpmp=0"), nodeArgs("", light = false, listen = false, gateway = "192.168.1.1"))
-        assertEquals(listOf("-natgw=192.168.1.1"), nodeArgs("", light = false, listen = true, gateway = "192.168.1.1"))
+        assertEquals(listOf("-natgw=192.168.1.1", "-natlifetime=1200"), nodeArgs("", light = false, listen = true, gateway = "192.168.1.1"))
         assertEquals(listOf("-natpmp=0", "-connect=10.0.2.2:27865"), nodeArgs("10.0.2.2:27865", light = false, listen = true, gateway = null))
         assertEquals(Network.TESTNET.defaultPeer, "")
     }
