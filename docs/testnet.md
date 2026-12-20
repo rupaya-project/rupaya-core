@@ -32,9 +32,9 @@ signed release), then:
 rupxd -testnet
 ```
 
-The node listens on port 17865. Open that TCP port in your firewall or router if you can: nodes
-that accept connections are what keep the network together. A node behind a firewall still works.
-It just only makes outgoing connections.
+The node listens on port 17865. Nodes that accept connections are what keep the network
+together; see [Becoming reachable](#becoming-reachable). A node that cannot be reached still
+works. It just only makes outgoing connections.
 
 Check on it:
 
@@ -56,6 +56,36 @@ its first peer in one of these ways, then learns the rest from its peers:
 - **A list on paper, a QR code or a USB stick**: `rupxd -testnet -peerfile=peers.txt`, one
   address per line.
 - **The same network**: `rupxd -testnet -lan` finds nodes on your local network by multicast.
+
+### Becoming reachable
+
+Other nodes can connect to yours only if your router lets them in. Rupaya does this without UPnP:
+
+- **Desktops and servers, automatically.** On the testnet `rupxd` asks the router to open its
+  port with PCP (RFC 6887) and, if the router does not speak that, NAT-PMP (RFC 6886). The router
+  is found by itself on Linux and macOS; elsewhere, or to pick another, name it:
+  `-natgw=192.168.1.1`. Turn it off with `-natpmp=0`. Nothing is asked when listening only on
+  `127.0.0.1`, and on regtest only with `-natpmp=1`. The mapping is renewed at half its lifetime and removed when
+  the node stops.
+- **By hand.** Forward TCP 17865 on your router to this computer, then tell peers where you are:
+  `-externaladdr=203.0.113.7:17865` (your public address). That address is always shared.
+- **Phones.** The Android app listens and asks the router only while the phone is on Wi-Fi that is
+  not metered and charging, with "Let other nodes connect to this phone" on (Settings, on by
+  default). Otherwise it only connects out.
+
+The router saying yes is not proof. Your node shares its own address with others only after a peer
+with a public address has connected in while the mapping holds, and stops when the mapping ends.
+Check with:
+
+```bash
+rupx-cli -testnet getreachability   # mapping, external address, "reachable": true once proved
+```
+
+What cannot work: on **mobile data**, and on any connection behind **carrier NAT** (an outside
+address in 100.64.0.0/10 or a private range), no one can connect in, whatever the phone does. Nor
+behind a router with **NAT-PMP and PCP turned off** (many have them off by default; look for
+"NAT-PMP", "PCP" or "port mapping" in its settings), or behind two routers. **IPv6**, which often
+needs no port opening, is not supported yet (`docs/spec-patches/peers-ipv6.md`).
 
 ## Get test coins
 

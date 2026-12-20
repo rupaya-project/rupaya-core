@@ -326,6 +326,7 @@ Design: docs/superpowers/specs/2026-12-05-post-quantum-savings-design.md
 - [ ] T132 Launch public testnet ≥ 3 months with seeds in `contrib/seeds/testnet.txt` and operator guide `docs/testnet.md` (SC-010)
   - Ready: operator guide `docs/testnet.md`; live two-node testnet check (real difficulty, mined and synced). Waiting on: Phase 11 complete; volunteer seed operators in `contrib/seeds/testnet.txt`, then the 3-month run.
 - [ ] T133 Commission independent security audit and resolve all critical findings, tracked in `docs/audit.md` (SC-010); scope includes `lib/rupx-crypto/slhdsa.c`
+- [ ] T134a Before mainnet: at least 3 seeds in `contrib/seeds/mainnet.txt`, run by different people (different operators, ideally different countries and hosting providers), each answering on mainnet's port. The testnet's first seed (158.220.94.41:17865) is one operator; T132 needs two more.
 - [ ] T134 Publish code, reproducible binaries and genesis time ≥ 30 days before mainnet; mine genesis with `contrib/genesis/make_genesis.c` on launch day (human-run step)
 
 ---
