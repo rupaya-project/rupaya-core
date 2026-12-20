@@ -40,6 +40,12 @@ class Vault(private val bridge: Bridge, home: File, val network: Network) {
             Amount.parse(it.getString("pending_out")) ?: 0, it.getInt("height"))
     }
 
+    /** The node's peers, as getpeerinfo lists them: address, the height it claims, whether the handshake finished. */
+    fun peers(): List<Peer> = one(listOf("getpeerinfo"), null).getJSONArray("result").let { a ->
+        (0 until a.length()).map { a.getJSONObject(it) }.filter { it.optInt("banned") == 0 }
+            .map { Peer(it.getString("addr"), it.getInt("height"), it.getInt("ready") != 0) }
+    }
+
     /** A savings address for someone to pay into (from the keys the phone shared). */
     fun receiveAddress(pass: String): String = one(listOf("wallet", "savingsaddress"), pass).getString("address")
 
@@ -65,3 +71,5 @@ class Vault(private val bridge: Bridge, home: File, val network: Network) {
     fun stopNode() { bridge.call(base + "stop") }
 }
 
+
+data class Peer(val addr: String, val height: Int, val ready: Boolean)

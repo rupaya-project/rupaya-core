@@ -81,6 +81,7 @@ class DesktopModel(
     /** What the explorer shows: rupx-cli explore's JSON lines, with the query they answer (a late refresh never mixes in). */
     var explored: Pair<String?, List<org.json.JSONObject>> by mutableStateOf(null to emptyList())
     var mining: org.rupaya.wallet.Mining? by mutableStateOf(null)
+    var peers: List<Peer> by mutableStateOf(emptyList())
     val threads = (Runtime.getRuntime().availableProcessors() / 2).coerceAtLeast(1)
     val network get() = vault.network
     val trust get() = trustOf(info)
@@ -95,6 +96,7 @@ class DesktopModel(
                 if (i != null && (heights.lastOrNull() ?: -1) != i.height) heights = (heights + i.height).takeLast(120)
                 mining = withContext(io) { runCatching { vault.node.mining() }.getOrNull() }
                 pass?.let { p -> refresh(p) }
+                if (page == Page.Node) peers = withContext(io) { runCatching { vault.peers() }.getOrDefault(emptyList()) }
                 if (page == Page.Explorer(null)) withContext(io) { runCatching { vault.explore(null) }.getOrNull() }?.let { if (page == Page.Explorer(null)) explored = null to it }
                 delay(2000)
             }

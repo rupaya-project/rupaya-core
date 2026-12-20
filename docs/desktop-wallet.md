@@ -101,7 +101,8 @@ Screenshots of every page, made without a window:
 
 - Installers (`.dmg`, `.deb`, `.msi`). Compose's packaging refuses Homebrew's JDK, and `librupx`
   still has to be bundled into the app.
-- A "Pair a computer" and "Approve request" screen with QR scanning in the phone app.
+- QR scanning in the phone app. Today the phone pairs and approves by copy and paste:
+  Settings, Pair a computer, Copy code; and a spend request pasted into Send pays from savings.
 - LAN pairing and animated QR codes for long requests.
 - Linux and Windows runs on real machines, and a Guix check that the JVM bundle builds the same
   every time.

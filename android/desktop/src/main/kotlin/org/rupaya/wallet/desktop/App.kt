@@ -237,8 +237,9 @@ private fun PairPage(m: DesktopModel) {
                 style = Type.body, color = p.mute,
             )
             Spacer(Modifier.height(28.dp))
-            Step(1, "On the device that holds your 24 words, make a pairing code:")
-            Code("rupx\u2011cli wallet savingskeys")
+            Step(1, "On your phone: Settings, then Pair a computer, then Copy code.")
+            Text("No phone? On the computer that holds your 24 words: rupx\u2011cli wallet savingskeys", style = Type.small, color = p.mute,
+                modifier = Modifier.padding(start = 44.dp, bottom = 8.dp))
             Step(2, "Paste it here. It holds only public keys: whoever reads it can see your savings, never spend them.")
             Spacer(Modifier.height(16.dp))
             Field(code, { code = it }, "Pairing code (rupxwatch1:…)", mono = true, lines = 3)
@@ -446,15 +447,16 @@ private fun RequestPage(m: DesktopModel, r: Page.Request) {
                 Text("from savings · the phone adds the fee", style = Type.small, color = p.mute)
             }
             Spacer(Modifier.height(20.dp))
-            Step(1, "Scan this with the device that has your 24 words.")
+            Step(1, "On your phone, open Send and paste this request (Copy text, below), or scan it.")
             Step(2, "Check the amount and address there. Trust the phone.")
             Step(3, "Approve. It shows here once a block holds it.")
             Spacer(Modifier.height(20.dp))
             var showText by remember { mutableStateOf(false) }
+            val clip = androidx.compose.ui.platform.LocalClipboardManager.current
             Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
                 Secondary("Done") { m.go(Page.Vault) }
-                Text(if (showText) "Hide text" else "Copy text instead", style = Type.small, color = p.accent,
-                    modifier = Modifier.clickable { showText = !showText }.padding(8.dp))
+                Text(if (showText) "Copied" else "Copy text", style = Type.small, color = p.accent,
+                    modifier = Modifier.clickable { clip.setText(androidx.compose.ui.text.AnnotatedString(text)); showText = true }.padding(8.dp))
             }
             if (showText) {
                 Spacer(Modifier.height(12.dp))
@@ -512,6 +514,22 @@ private fun NodePage(m: DesktopModel) {
             Stat("Network", m.network.dirName)
         }
         Spacer(Modifier.height(24.dp))
+        if (m.peers.isNotEmpty()) {
+            Spacer(Modifier.height(20.dp))
+            Box(Modifier.widthIn(max = 808.dp)) { Card {
+                Text("PEERS", style = Type.label, color = p.metal)
+                Spacer(Modifier.height(6.dp))
+                m.peers.take(8).forEach { peer ->
+                    Row(Modifier.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(peer.addr, style = Type.mono, color = p.ink, modifier = Modifier.width(260.dp))
+                        Text(if (peer.ready) "connected" else "connecting", style = Type.small, color = p.mute)
+                    }
+                }
+                if (m.peers.size > 8) Text("and ${m.peers.size - 8} more", style = Type.small, color = p.mute)
+                Text("Peers only pass blocks along. Each block is checked here before it counts.", style = Type.small, color = p.mute, modifier = Modifier.padding(top = 8.dp))
+            } }
+        }
+        Spacer(Modifier.height(20.dp))
         MineCard(m)
         Spacer(Modifier.height(20.dp))
         Box(Modifier.widthIn(max = 808.dp)) { Card {
