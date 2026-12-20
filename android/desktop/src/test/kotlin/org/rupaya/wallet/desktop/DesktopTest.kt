@@ -83,6 +83,7 @@ class DesktopTest {
     @Test fun aPairingCodeThatChangedOnTheWayIsRefused() {
         val code = "rupxwatch1:regtest:0:0:" + "ab".repeat(64)
         val copied = org.rupaya.wallet.PairingCode.withCheck(code)
+        assertEquals("ba7816bf", org.rupaya.wallet.PairingCode.check("abc")) // 8 hex of SHA-256, as the phone and any other tool compute it
         assertEquals(code, org.rupaya.wallet.PairingCode.verified(copied))
         assertNull(org.rupaya.wallet.PairingCode.verified(copied.replaceFirst("ab", "ac")))
         assertNull(org.rupaya.wallet.PairingCode.verified(copied.dropLast(1) + "0".takeIf { !copied.endsWith("0") }.orEmpty().ifEmpty { "1" }))
