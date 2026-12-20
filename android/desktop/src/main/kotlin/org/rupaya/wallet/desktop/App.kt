@@ -848,7 +848,7 @@ private fun ErrorLine(text: String?) {
             "SHORT_PASSPHRASE" -> "Use at least 8 characters."
             "BAD_CONFIG" -> "That is not a pairing code for this network."
             "ALREADY_KNOWN" -> "This computer is already paired."
-            else -> text
+            else -> if (Regex("^[A-Z_]+$").matches(text)) "That did not work (${text.lowercase().replace('_', ' ')}). Nothing was sent." else text
         },
         style = Type.small, color = p.danger, modifier = Modifier.padding(top = 12.dp),
     )

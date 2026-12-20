@@ -10,6 +10,7 @@ class DesktopTest {
     @Test fun trustNeverClaimsVerifiedEarly() {
         assertEquals(Trust.STARTING, trustOf(null))
         assertEquals(Trust.CONNECTING, trustOf(NodeInfo(0, 0, 0)))
+        assertEquals(Trust.CATCHING_UP, trustOf(NodeInfo(0, 0, 1))) // a peer that has sent no headers yet
         assertEquals(Trust.CATCHING_UP, trustOf(NodeInfo(185, 186, 1)))
         assertEquals(Trust.CATCHING_UP, trustOf(NodeInfo(185, 186, 0)))
         assertEquals(Trust.CONNECTING, trustOf(NodeInfo(186, 186, 0))) // alone, it cannot know of newer blocks

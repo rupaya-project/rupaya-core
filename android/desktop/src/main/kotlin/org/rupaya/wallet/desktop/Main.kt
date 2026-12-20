@@ -29,7 +29,7 @@ fun main(args: Array<String>) {
     val opt = args.mapNotNull { a -> a.removePrefix("--").split("=", limit = 2).takeIf { it.size == 2 }?.let { it[0] to it[1] } }.toMap()
     val home = File(opt["datadir"] ?: File(System.getProperty("user.home"), ".rupaya-desktop").path)
     val chosen = File(home, "network")
-    val network = Network.named(opt["network"] ?: chosen.takeIf { it.exists() }?.readText()?.trim() ?: "regtest")
+    val network = Network.named(opt["network"] ?: chosen.takeIf { it.exists() }?.readText()?.trim() ?: "testnet") // the phone's default
     // A peer given once is kept per network, so switching away and back finds it again.
     val peerFile = File(home, "peer.${network.dirName}")
     opt["connect"]?.let { home.mkdirs(); peerFile.writeText(it) }
@@ -42,9 +42,10 @@ fun main(args: Array<String>) {
         val cmd = me.command().orElse(null)
         if (cmd != null) {
             val keep = relaunchArgs(me.arguments().orElse(emptyArray()).toList())
-            model.close()
-            ProcessBuilder(listOf(cmd) + keep).redirectErrorStream(true).redirectOutput(File(home, "app.log")).start() // not our stdout: it closes when we exit
-            exitProcess(0)
+            // Start the new run before closing this one: if it cannot start, this window stays and says so.
+            runCatching { ProcessBuilder(listOf(cmd) + keep).redirectErrorStream(true).redirectOutput(File(home, "app.log")).start() } // not our stdout: it closes when we exit
+                .onSuccess { model.close(); exitProcess(0) }
+                .onFailure { model.notice = "Could not reopen on ${net.dirName} (${it.message}). Saved: it opens on ${net.dirName} next time." }
         } else model.notice = "Saved. Open the app again to use ${net.dirName}."
     }
     model.start()

@@ -35,6 +35,7 @@ enum class Trust { STARTING, CONNECTING, CATCHING_UP, VERIFIED }
 fun trustOf(info: NodeInfo?): Trust = when {
     info == null -> Trust.STARTING
     info.peers == 0 && info.headers == 0 -> Trust.CONNECTING
+    info.headers == 0 -> Trust.CATCHING_UP // a peer, but no headers from it yet: nothing is checked
     info.height < info.headers -> Trust.CATCHING_UP
     info.peers == 0 -> Trust.CONNECTING
     else -> Trust.VERIFIED
