@@ -11,6 +11,7 @@ class AmountTest {
         assertEquals(1L, Amount.parse("0.00000001"))
         assertEquals(100_000_000L * 100_000_000L, Amount.parse("100000000.00000000")) // the whole supply
         assertEquals(700_000_000L, Amount.parse("7"))
+        assertEquals(150_000_000L, Amount.parse("1.5")) // a short fraction is tenths, not paisa (typed amounts, requests)
         assertNull(Amount.parse("1.123456789")) // more than 8 decimals is not a RUPX amount
         assertNull(Amount.parse("-1"))
         assertNull(Amount.parse("1e3"))

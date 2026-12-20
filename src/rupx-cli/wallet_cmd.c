@@ -82,14 +82,22 @@ static void print_rupx(const char *key, uint64_t paisa, const char *sep) {
 }
 
 static int fail(int err) {
-    fprintf(RUPX_OUT, "{\"error\":\"%s\"}\n", rupx_err_name(err));
+    if (err == RUPX_CLI_WATCH_ONLY)
+        fprintf(RUPX_OUT, "{\"error\":\"WATCH_ONLY\",\"message\":\"this wallet is watch-only: it holds no keys and cannot sign; "
+                          "approve the payment on the device that has the 24 words\"}\n");
+    else
+        fprintf(RUPX_OUT, "{\"error\":\"%s\"}\n", rupx_err_name(err));
     return 1;
 }
 
+/* Every signing command loads through here, so a watch-only (desktop) wallet never reaches signing code. */
 static int load(rupx_wallet *w, const char *path, char *pass, size_t cap) {
     int err = get_passphrase(pass, cap, 0);
-    return err ? err : rupx_wallet_load(w, path, pass);
+    if (err) return err;
+    err = rupx_wallet_load(w, path, pass);
+    return err == RUPX_ERR_BAD_CONFIG ? RUPX_CLI_WATCH_ONLY : err;
 }
+
 
 static int fail_msg(int err, const char *msg) {
     fprintf(RUPX_OUT, "{\"error\":\"%s\",\"message\":\"%s\"}\n", rupx_err_name(err), msg);
@@ -155,6 +163,55 @@ static int create_or_restore(rupx_net net, const char *path, const char *phrase,
     return 0;
 }
 
+/* `wallet watch <code>`: the desktop's wallet from the phone's pairing code
+ * rupxwatch1:<network>:<birth height>:<next key>:<hex savings public keys 0..n-1>[:<hex mining public key>].
+ * No seed, no secret: the desktop can mine to the phone's mining key, never spend from it. */
+static int watch_create(rupx_net net, const char *path, const char *code) {
+    static const char *const names[] = {"mainnet", "testnet", "regtest"};
+    rupx_wallet w;
+    char pass[256], prefix[40];
+    const char *hex;
+    unsigned long birth, next;
+    size_t plen, n, hlen;
+    const char *mine;
+    uint8_t none[32] = {0}, mining_x[32] = {0};
+    int err, pos = 0;
+    if (access(path, F_OK) == 0) return fail(RUPX_ERR_ALREADY_KNOWN); /* never overwrite a wallet */
+    plen = (size_t)snprintf(prefix, sizeof prefix, "rupxwatch1:%s:", names[net]);
+    if (strncmp(code, prefix, plen) != 0) return fail_msg(RUPX_ERR_BAD_CONFIG, "not a pairing code for this network");
+    if (sscanf(code + plen, "%lu:%lu:%n", &birth, &next, &pos) != 2 || pos == 0) return fail(RUPX_ERR_BAD_CONFIG);
+    hex = code + plen + pos;
+    mine = strchr(hex, ':');
+    hlen = mine ? (size_t)(mine - hex) : strlen(hex);
+    n = hlen / 64;
+    if (n == 0 || n > 1024 || hlen != n * 64 || next > n || birth > 0xffffffffUL) return fail(RUPX_ERR_BAD_CONFIG);
+    if (mine && (strlen(mine + 1) != 64 || rupx_unhex(mine + 1, mining_x, 32) != 32)) return fail(RUPX_ERR_BAD_CONFIG);
+    make_parents(path);
+    if ((err = rupx_wallet_init(&w, net, none, (uint32_t)birth))) return fail(err);
+    rupx_keys_wipe(&w.keys);
+    w.watch_only = 1;
+    memcpy(w.keys.mining_x, mining_x, 32);
+    if (!(w.pq_pk = malloc(n * 32))) { rupx_wallet_free(&w); return fail(RUPX_ERR_IO); }
+    {
+        char *keys = malloc(hlen + 1); /* the savings keys, without the mining key after them */
+        long got = -1;
+        if (keys) { memcpy(keys, hex, hlen); keys[hlen] = 0; got = rupx_unhex(keys, w.pq_pk[0], n * 32); }
+        free(keys);
+        if (got != (long)(n * 32)) { rupx_wallet_free(&w); return fail(RUPX_ERR_BAD_CONFIG); }
+    }
+    w.n_pq = (uint32_t)n;
+    w.pq_next = (uint32_t)next;
+    if ((err = get_passphrase(pass, sizeof pass, 1)) || (err = rupx_wallet_save(&w, path, pass))) {
+        memzero(pass, sizeof pass);
+        rupx_wallet_free(&w);
+        return fail(err);
+    }
+    memzero(pass, sizeof pass);
+    fprintf(RUPX_OUT, "{\"watch_only\":true,\"keys\":%zu,\"birth_height\":%lu}\n", n, birth);
+    rupx_wallet_free(&w);
+    return 0;
+}
+
 int rupx_cli_wallet(rupx_net net, const char *path, int argc, char **argv) {
     rupx_wallet w;
     char pass[256];
@@ -168,8 +225,17 @@ int rupx_cli_wallet(rupx_net net, const char *path, int argc, char **argv) {
         if (argc < 2) return fail(RUPX_ERR_BAD_MNEMONIC);
         return create_or_restore(net, path, argv[1], argc > 2 ? (uint32_t)strtoul(argv[2], NULL, 10) : 0);
     }
-    if ((err = load(&w, path, pass, sizeof pass))) return fail(err);
+    if (strcmp(cmd, "watch") == 0) return argc < 2 ? fail(RUPX_ERR_BAD_CONFIG) : watch_create(net, path, argv[1]);
+    if ((err = get_passphrase(pass, sizeof pass, 0)) || (err = rupx_wallet_load_watch(&w, path, pass))) return fail(err);
     if (w.net != net) { rupx_wallet_free(&w); return fail(RUPX_ERR_BAD_CONFIG); }
+    static const uint8_t no_key[32];
+    int can_mine = w.watch_only && strcmp(cmd, "mineaddress") == 0 && memcmp(w.keys.mining_x, no_key, 32) != 0;
+    if (w.watch_only && !can_mine && strcmp(cmd, "sync") != 0 && strcmp(cmd, "balance") != 0 && strcmp(cmd, "savings") != 0 &&
+        strcmp(cmd, "savingsaddress") != 0 && strcmp(cmd, "history") != 0 && strcmp(cmd, "coins") != 0) {
+        memzero(pass, sizeof pass);
+        rupx_wallet_free(&w);
+        return fail(RUPX_CLI_WATCH_ONLY); /* everything else signs or shows a pocket key it does not have */
+    }
 
     if (strcmp(cmd, "address") == 0 || strcmp(cmd, "mineaddress") == 0 || strcmp(cmd, "keyaddress") == 0) {
         char addr[RUPX_ADDRESS_MAX], hex[65];
@@ -196,6 +262,11 @@ int rupx_cli_wallet(rupx_net net, const char *path, int argc, char **argv) {
     if (strcmp(cmd, "savingsaddress") == 0) { /* after the sync: the gap limit needs the highest paid key */
         char addr[RUPX_ADDRESS_MAX], hex[65];
         uint32_t i0 = w.pq_next;
+        if (w.watch_only && i0 >= w.n_pq) {
+            memzero(pass, sizeof pass);
+            rupx_wallet_free(&w);
+            return fail_msg(RUPX_ERR_RANGE, "every savings key from the phone is handed out; pair again to get more");
+        }
         if (i0 != rupx_wallet_pq_issue_index(&w)) {
             memzero(pass, sizeof pass);
             rupx_wallet_free(&w);
@@ -207,6 +278,23 @@ int rupx_cli_wallet(rupx_net net, const char *path, int argc, char **argv) {
         w.pq_next = i0 + 1;
         err = rupx_wallet_save(&w, path, pass);
         if (!err) fprintf(RUPX_OUT, "{\"key\":\"%s\",\"address\":\"%s\"}\n", hex, addr);
+        memzero(pass, sizeof pass);
+        rupx_wallet_free(&w);
+        return err ? fail(err) : 0;
+    }
+    if (strcmp(cmd, "savingskeys") == 0) { /* the pairing code for the desktop: public savings keys only */
+        static const char *const names[] = {"mainnet", "testnet", "regtest"};
+        uint32_t n = w.pq_used + 2 * RUPX_PQ_GAP, k;
+        char hex[65];
+        if (argc > 1) n = (uint32_t)strtoul(argv[1], NULL, 10);
+        if (n < w.pq_next) n = w.pq_next; /* every key already handed out, so the desktop sees its payments */
+        if (n == 0 || n > 1024) { rupx_wallet_free(&w); return fail(RUPX_ERR_RANGE); }
+        if ((err = rupx_wallet_pq_extend(&w, n))) { rupx_wallet_free(&w); return fail(err); }
+        fprintf(RUPX_OUT, "{\"pairing\":\"rupxwatch1:%s:%u:%u:", names[w.net], w.birth_height, w.pq_next);
+        for (k = 0; k < n; k++) { rupx_tohex(w.pq_pk[k], 32, hex); fputs(hex, RUPX_OUT); }
+        if (!w.watch_only) { rupx_tohex(w.keys.mining_x, 32, hex); fprintf(RUPX_OUT, ":%s", hex); } /* mine to the phone */
+        fprintf(RUPX_OUT, "\",\"keys\":%u,\"next\":%u}\n", n, w.pq_next);
+        err = rupx_wallet_save(&w, path, pass); /* the derived keys are cached */
         memzero(pass, sizeof pass);
         rupx_wallet_free(&w);
         return err ? fail(err) : 0;
@@ -289,12 +377,12 @@ int rupx_cli_wallet(rupx_net net, const char *path, int argc, char **argv) {
         for (i = 0; i < w.n_coins; i++) {
             char tx[65], x[65];
             const rupx_wcoin *c = &w.coins[i];
-            static const char *const kinds[] = {"silent", "mining", "arrangement", "key", "savings", "unknown"};
+            static const char *const kinds[] = {"silent", "mining", "arrangement", "key", "savings", "swap", "unknown"};
             if (c->state == RUPX_COIN_SPENT) continue;
             rupx_tohex(c->txid, 32, tx);
             rupx_tohex(c->x, 32, x);
             fprintf(RUPX_OUT, "{\"outpoint\":\"%s:%u\",\"key\":\"%s\",\"height\":%u,\"kind\":\"%s\",\"state\":\"%s\",", tx, c->index, x,
-                   c->height, kinds[c->kind < 5 ? c->kind : 5], c->state ? "pending" : "unspent");
+                   c->height, kinds[c->kind < 6 ? c->kind : 6], c->state ? "pending" : "unspent");
             print_rupx("amount", c->amount, "}\n");
         }
     } else {

@@ -98,6 +98,6 @@ expect_fail "an early refund" wallet a swap refund "$S2ID"
 mined 5
 wallet a swap refund "$S2ID" | grep -q SEEN_BY_NETWORK || fail "refund after the timeout refused"
 mined
-wallet a wallet coins | grep -q '"kind":"key"' || fail "the refund should pay a's key"
+wallet a wallet coins | grep -q '"kind":"swap"' || fail "the refund should pay a's swap key (SPEC §7.2)"
 
 echo "arrangements OK: joint 2-of-3, escrow, inheritance (early heirs refused, owner refresh, warning, heirs after), HTLC claim/refund"

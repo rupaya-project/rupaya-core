@@ -91,10 +91,79 @@ RUPX_TEST(test_walletdb_savings_roundtrip) {
     rupx_wallet_free(&r);
 }
 
+/* Desktop wallet: a watch-only wallet made from a real one keeps only public savings keys. The loader
+ * refuses a watch file whose seed field is not all zero, so loading it back proves none was saved;
+ * the normal loader (every signing command) refuses it outright. */
+RUPX_TEST(test_watch_holds_no_secret) {
+    rupx_wallet w, r;
+    uint8_t ent[32], zero[sizeof r.keys];
+    uint32_t i;
+    memset(ent, 0x3c, 32);
+    memset(zero, 0, sizeof zero);
+    RUPX_CHECK_EQ_INT(rupx_wallet_init(&w, RUPX_NET_REGTEST, ent, 0), RUPX_OK);
+    RUPX_CHECK_EQ_INT(rupx_wallet_pq_extend(&w, 3), RUPX_OK);
+    w.pq_next = 1;
+    w.watch_only = 1; /* keys still set in memory: the save must not write them */
+    RUPX_CHECK_EQ_INT(rupx_wallet_save(&w, path, "pw"), RUPX_OK);
+    RUPX_CHECK_EQ_INT(rupx_wallet_load(&r, path, "pw"), RUPX_ERR_BAD_CONFIG);
+    RUPX_CHECK_EQ_INT(rupx_wallet_load_watch(&r, path, "pw"), RUPX_OK);
+    RUPX_CHECK_EQ_INT(r.watch_only, 1);
+    /* Only the mining public key survives (so the desktop can mine for the phone); every secret is zero. */
+    RUPX_CHECK(memcmp(r.keys.mining_x, w.keys.mining_x, 32) == 0);
+    memset(r.keys.mining_x, 0, 32);
+    RUPX_CHECK(memcmp(&r.keys, zero, sizeof zero) == 0);
+    RUPX_CHECK_EQ_INT(r.n_pq, 3);
+    RUPX_CHECK(rupx_wallet_pq_find(&r, w.pq_pk[2], &i) && i == 2);
+    /* It cannot derive more keys: it has no seed. */
+    RUPX_CHECK(rupx_wallet_pq_extend(&r, 4) != RUPX_OK);
+    RUPX_CHECK_EQ_INT(r.n_pq, 3);
+    rupx_wallet_free(&r);
+    /* A normal wallet still loads with the normal loader and the watch loader alike. */
+    w.watch_only = 0;
+    RUPX_CHECK_EQ_INT(rupx_wallet_save(&w, path, "pw"), RUPX_OK);
+    RUPX_CHECK_EQ_INT(rupx_wallet_load_watch(&r, path, "pw"), RUPX_OK);
+    RUPX_CHECK_EQ_INT(r.watch_only, 0);
+    RUPX_CHECK(memcmp(r.keys.entropy, ent, 32) == 0);
+    rupx_wallet_free(&r);
+    rupx_wallet_free(&w);
+}
+
+/* §7.2: swap keys are fresh, survive a save, and a restored wallet (index lost) finds them again. */
+RUPX_TEST(test_swap_keys) {
+    rupx_wallet w, r;
+    uint8_t ent[32], x0[32], x1[32], x2[32], sk[32];
+    uint32_t i;
+    memset(ent, 0x33, 32);
+    RUPX_CHECK_EQ_INT(rupx_wallet_init(&w, RUPX_NET_REGTEST, ent, 0), RUPX_OK);
+    RUPX_CHECK_EQ_INT(rupx_wallet_swap_issue(&w, &i, x0), RUPX_OK);
+    RUPX_CHECK_EQ_INT(i, 0);
+    RUPX_CHECK_EQ_INT(rupx_wallet_swap_issue(&w, &i, x1), RUPX_OK);
+    RUPX_CHECK_EQ_INT(i, 1);
+    RUPX_CHECK(memcmp(x0, x1, 32) != 0 && memcmp(x0, w.keys.arrange_x, 32) != 0);
+    RUPX_CHECK(rupx_wallet_swap_find(&w, x1, &i) && i == 1);
+    RUPX_CHECK(!rupx_wallet_swap_find(&w, w.keys.arrange_x, &i));
+    RUPX_CHECK_EQ_INT(rupx_wallet_swap_secret(&w, 1, sk), RUPX_OK);
+    RUPX_CHECK_EQ_INT(rupx_wallet_save(&w, path, "pw"), RUPX_OK);
+    RUPX_CHECK_EQ_INT(rupx_wallet_load(&r, path, "pw"), RUPX_OK);
+    RUPX_CHECK_EQ_INT(r.swap_next, 2);
+    RUPX_CHECK_EQ_INT(rupx_wallet_swap_issue(&r, &i, x2), RUPX_OK);
+    RUPX_CHECK(i == 2 && memcmp(x2, x1, 32) != 0);
+    rupx_wallet_free(&r);
+    /* Restored from the words: the index is 0 again, the look-ahead finds key 1 and moves past it. */
+    RUPX_CHECK_EQ_INT(rupx_wallet_init(&r, RUPX_NET_REGTEST, ent, 0), RUPX_OK);
+    RUPX_CHECK(rupx_wallet_swap_find(&r, x1, &i) && i == 1 && r.swap_next == 2);
+    RUPX_CHECK_EQ_INT(rupx_wallet_swap_issue(&r, &i, x2), RUPX_OK);
+    RUPX_CHECK_EQ_INT(i, 2);
+    rupx_wallet_free(&r);
+    rupx_wallet_free(&w);
+}
+
 int main(void) {
     snprintf(path, sizeof path, "%s/rupx_wallet_%d.dat", getenv("TMPDIR") ? getenv("TMPDIR") : ".", (int)getpid());
     RUPX_RUN(test_round_trip_and_tamper);
     RUPX_RUN(test_walletdb_savings_roundtrip);
+    RUPX_RUN(test_watch_holds_no_secret);
+    RUPX_RUN(test_swap_keys);
     unlink(path);
     return RUPX_TEST_RESULT();
 }

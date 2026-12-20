@@ -5,6 +5,7 @@
  *             |savings|savingsaddress|tosavings <amount|all> [fee_rate]
  *   rupx-cli ... send <address> <amount RUPX> [fee_rate] [--from savings] [--offline] [--export=file[:path]|qr|sms]
  *   rupx-cli ... import <bundle.rupxb | "RUPX:..." text>   (submit an offline payment or chain bundle)
+ *   rupx-cli ... explore [height|block hash|txid]       (a block explorer over this node: explore.c)
  *   rupx-cli ... exportchain <file.rupxb> [from] [to]      (the node's blocks as a chain bundle)
  *   rupx-cli ... wallet keyaddress                 (the key for arrangements; payments out of them)
  *   rupx-cli ... arrange|pst|swap ...              (joint, escrow, inheritance, swaps: arrange_cmd.c)
@@ -119,6 +120,8 @@ int rupx_cli_main(int argc, char **argv) {
         if (strcmp(argv[i], "send") == 0) return rupx_cli_send(n, wpath, argc - i - 1, argv + i + 1);
         return rupx_cli_arrange(n, wpath, argv[i], argc - i - 1, argv + i + 1);
     }
+    if (strcmp(argv[i], "explore") == 0)
+        return rupx_cli_explore(strcmp(net, "testnet") == 0 ? RUPX_NET_TESTNET : strcmp(net, "regtest") == 0 ? RUPX_NET_REGTEST : RUPX_NET_MAINNET, argc - i - 1, argv + i + 1);
     if (strcmp(argv[i], "exportchain") == 0)
         return rupx_cli_exportchain(strcmp(net, "testnet") == 0 ? RUPX_NET_TESTNET : RUPX_NET_REGTEST, argc - i - 1, argv + i + 1);
     if (strcmp(argv[i], "import") == 0)

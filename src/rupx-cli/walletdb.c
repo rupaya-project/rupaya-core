@@ -28,6 +28,9 @@ static void aead_init(chacha20poly1305_ctx *aead, const uint8_t key[32], const u
     memzero(k32, sizeof k32);
 }
 static const char MAGIC[8] = {'R', 'P', 'X', 'W', 'L', 'T', '0', '1'};
+/* A different magic, so an older rupx-cli refuses a watch-only file instead of reading its empty
+ * seed field as a real (all-zero, publicly known) wallet. */
+static const char MAGIC_WATCH[8] = {'R', 'P', 'X', 'W', 'A', 'T', '0', '1'};
 
 int rupx_wallet_init(rupx_wallet *w, rupx_net net, const uint8_t entropy[32], uint32_t birth_height) {
     memset(w, 0, sizeof *w);
@@ -45,6 +48,7 @@ void rupx_wallet_free(rupx_wallet *w) {
     free(w->hist);
     free(w->coins);
     free(w->pq_pk);
+    free(w->swap_x);
     rupx_keys_wipe(&w->keys);
     memset(w, 0, sizeof *w);
 }
@@ -119,6 +123,7 @@ rupx_warr *rupx_wallet_add_arr(rupx_wallet *w, const uint8_t *script, size_t len
 
 int rupx_wallet_pq_extend(rupx_wallet *w, uint32_t n) {
     uint8_t sk[64];
+    if (w->watch_only) return n > w->n_pq ? RUPX_ERR_RANGE : RUPX_OK; /* no seed to derive from */
     if (n > w->n_pq) {
         uint8_t(*p)[32] = realloc(w->pq_pk, (size_t)n * 32);
         if (!p) return RUPX_ERR_IO;
@@ -143,6 +148,53 @@ int rupx_wallet_pq_find(const rupx_wallet *w, const uint8_t pk[32], uint32_t *i)
     return 0;
 }
 
+static int swap_extend(rupx_wallet *w, uint32_t n) {
+    uint8_t sk[32];
+    if (w->watch_only) return RUPX_ERR_RANGE; /* no seed */
+    if (n <= w->n_swap) return RUPX_OK;
+    {
+        uint8_t(*p)[32] = realloc(w->swap_x, (size_t)n * 32);
+        if (!p) return RUPX_ERR_IO;
+        w->swap_x = p;
+    }
+    while (w->n_swap < n) {
+        int err = rupx_keys_swap(&w->keys, w->n_swap, sk, w->swap_x[w->n_swap]);
+        memzero(sk, sizeof sk);
+        if (err) return err;
+        w->n_swap++;
+    }
+    return RUPX_OK;
+}
+
+int rupx_wallet_swap_issue(rupx_wallet *w, uint32_t *i, uint8_t x[32]) {
+    int err;
+    if (w->swap_next >= 0x7fffffffu - RUPX_SWAP_GAP) return RUPX_ERR_RANGE;
+    if ((err = swap_extend(w, w->swap_next + 1))) return err;
+    *i = w->swap_next++;
+    memcpy(x, w->swap_x[*i], 32);
+    return RUPX_OK;
+}
+
+int rupx_wallet_swap_find(rupx_wallet *w, const uint8_t x[32], uint32_t *i) {
+    uint32_t k;
+    if (w->watch_only || w->swap_next >= 0x7fffffffu - RUPX_SWAP_GAP ||
+        swap_extend(w, w->swap_next + RUPX_SWAP_GAP))
+        return 0;
+    for (k = 0; k < w->swap_next + RUPX_SWAP_GAP; k++)
+        if (memcmp(w->swap_x[k], x, 32) == 0) {
+            if (k >= w->swap_next) w->swap_next = k + 1;
+            *i = k;
+            return 1;
+        }
+    return 0;
+}
+
+int rupx_wallet_swap_secret(const rupx_wallet *w, uint32_t i, uint8_t sk[32]) {
+    uint8_t x[32];
+    if (w->watch_only) return RUPX_ERR_BAD_CONFIG;
+    return rupx_keys_swap(&w->keys, i, sk, x);
+}
+
 uint32_t rupx_wallet_pq_issue_index(const rupx_wallet *w) {
     /* Reusing an unpaid key is safe for funds (SLH-DSA is stateless) and costs only a little privacy. */
     return w->pq_next < w->pq_used + RUPX_PQ_GAP ? w->pq_next : w->pq_used;
@@ -159,7 +211,7 @@ static size_t plaintext_size(const rupx_wallet *w) {
     size_t n = 32 + 4 + 4 + 32 + 10 + w->n_coins * (32 + 4 + 8 + 1 + 32 + 32 + 4 + 1 + 1) + 10, i;
     for (i = 0; i < w->n_hist; i++) n += 32 + 1 + 1 + 4 + 8 + 8 + 10 + w->hist[i].raw_len;
     for (i = 0, n += 10; i < w->n_arr; i++) n += 10 + w->arr[i].script_len + 1 + 32;
-    n += 4 + 4 + 10 + 32 * (size_t)w->n_pq;
+    n += 4 + 4 + 10 + 32 * (size_t)w->n_pq + 32 + 4;
     return n;
 }
 
@@ -173,7 +225,10 @@ int rupx_wallet_save(const rupx_wallet *w, const char *path, const char *passphr
     if (!pt || !ct) goto done;
 
     rupx_writer_init(&pw, pt, cap);
-    rupx_write_raw(&pw, w->keys.entropy, 32);
+    {
+        static const uint8_t none[32];
+        rupx_write_raw(&pw, w->watch_only ? none : w->keys.entropy, 32); /* watch-only: no seed, ever */
+    }
     rupx_write_u32(&pw, w->birth_height);
     rupx_write_u32(&pw, w->scan_height);
     rupx_write_raw(&pw, w->scan_hash, 32);
@@ -209,16 +264,18 @@ int rupx_wallet_save(const rupx_wallet *w, const char *path, const char *passphr
         rupx_write_raw(&pw, w->arr[i].preimage, 32);
     }
     /* Savings keys (added with post-quantum savings; older files load with none). */
-    if (w->pq_next || w->n_pq) { /* without savings the file stays in the v0.2 format */
+    if (w->pq_next || w->n_pq || w->swap_next) { /* without savings or swaps the file stays in the v0.2 format */
         rupx_write_u32(&pw, w->pq_next);
         rupx_write_u32(&pw, w->pq_used);
         rupx_write_varint(&pw, w->n_pq);
         for (i = 0; i < w->n_pq; i++) rupx_write_raw(&pw, w->pq_pk[i], 32);
     }
+    if (w->watch_only) rupx_write_raw(&pw, w->keys.mining_x, 32); /* the phone's mining public key (zero: none) */
+    else if (w->swap_next) rupx_write_u32(&pw, w->swap_next); /* §7.2 (added with swap keys; older files: 0) */
     if (pw.err) goto done;
 
     rupx_writer_init(&hw, hdr, sizeof hdr);
-    rupx_write_raw(&hw, (const uint8_t *)MAGIC, 8);
+    rupx_write_raw(&hw, (const uint8_t *)(w->watch_only ? MAGIC_WATCH : MAGIC), 8);
     rupx_write_u8(&hw, (uint8_t)w->net);
     if (random_bytes(hdr + 9, 16)) goto done;
     hw.len += 16;
@@ -252,7 +309,7 @@ done:
     return err;
 }
 
-int rupx_wallet_load(rupx_wallet *w, const char *path, const char *passphrase) {
+static int load(rupx_wallet *w, const char *path, const char *passphrase, int allow_watch) {
     FILE *f = fopen(path, "rb");
     uint8_t hdr[HDR_LEN], key[64], tag[16], want[16], *ct = NULL, *pt = NULL;
     uint32_t iters, ct_len;
@@ -260,9 +317,13 @@ int rupx_wallet_load(rupx_wallet *w, const char *path, const char *passphrase) {
     chacha20poly1305_ctx aead;
     uint64_t n, i;
     uint8_t diff = 0, net, entropy[32];
-    int err = RUPX_ERR_IO;
+    int err = RUPX_ERR_IO, watch = 0;
     if (!f) return RUPX_ERR_IO;
-    if (fread(hdr, 1, HDR_LEN, f) != HDR_LEN || memcmp(hdr, MAGIC, 8) != 0) goto done;
+    if (fread(hdr, 1, HDR_LEN, f) != HDR_LEN || (memcmp(hdr, MAGIC, 8) != 0 && memcmp(hdr, MAGIC_WATCH, 8) != 0)) goto done;
+    if (memcmp(hdr, MAGIC_WATCH, 8) == 0) {
+        if (!allow_watch) { err = RUPX_ERR_BAD_CONFIG; goto done; }
+        watch = 1;
+    }
     rupx_reader_init(&r, hdr + 8, HDR_LEN - 8);
     rupx_read_u8(&r, &net);
     r.pos += 16;
@@ -285,7 +346,15 @@ int rupx_wallet_load(rupx_wallet *w, const char *path, const char *passphrase) {
 
     rupx_reader_init(&r, pt, ct_len);
     rupx_read_raw(&r, entropy, 32);
+    if (watch) {
+        static const uint8_t none[32];
+        if (memcmp(entropy, none, 32) != 0) { err = RUPX_ERR_IO; goto done; } /* a watch file never holds a seed */
+    }
     if ((err = rupx_wallet_init(w, (rupx_net)net, entropy, 0))) goto done;
+    if (watch) {
+        rupx_keys_wipe(&w->keys);
+        w->watch_only = 1;
+    }
     rupx_read_u32(&r, &w->birth_height);
     rupx_read_u32(&r, &w->scan_height);
     rupx_read_raw(&r, w->scan_hash, 32);
@@ -345,6 +414,11 @@ int rupx_wallet_load(rupx_wallet *w, const char *path, const char *passphrase) {
         }
         if (!r.err && (w->pq_used > w->pq_next || w->pq_next > w->n_pq)) { err = RUPX_ERR_IO; goto done; } /* corrupt */
     }
+    if (watch && !r.err && rupx_reader_remaining(&r)) rupx_read_raw(&r, w->keys.mining_x, 32);
+    if (!watch && !r.err && rupx_reader_remaining(&r)) {
+        rupx_read_u32(&r, &w->swap_next);
+        if (!r.err && w->swap_next >= 0x7fffffffu - RUPX_SWAP_GAP) { err = RUPX_ERR_IO; goto done; } /* corrupt */
+    }
     err = r.err ? RUPX_ERR_IO : RUPX_OK;
 done:
     if (f) fclose(f);
@@ -355,6 +429,10 @@ done:
     free(ct);
     return err;
 }
+
+int rupx_wallet_load(rupx_wallet *w, const char *path, const char *passphrase) { return load(w, path, passphrase, 0); }
+
+int rupx_wallet_load_watch(rupx_wallet *w, const char *path, const char *passphrase) { return load(w, path, passphrase, 1); }
 
 const char *rupx_pay_state_name(uint8_t state) {
     static const char *const names[] = {"SIGNED_OFFLINE", "SEEN_BY_NETWORK", "CONFIRMED", "FAILED"};

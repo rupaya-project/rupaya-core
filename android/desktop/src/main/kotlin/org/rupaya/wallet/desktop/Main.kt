@@ -1,0 +1,68 @@
+package org.rupaya.wallet.desktop
+
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.window.LocalWindowExceptionHandlerFactory
+import androidx.compose.ui.window.WindowExceptionHandler
+import androidx.compose.ui.window.WindowExceptionHandlerFactory
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Window
+import androidx.compose.ui.window.application
+import androidx.compose.ui.window.rememberWindowState
+import org.rupaya.wallet.NativeBridge
+import org.rupaya.wallet.Network
+import java.io.File
+import kotlin.system.exitProcess
+
+/**
+ * The desktop wallet: a full node on this computer and a watch-only savings vault. Arguments:
+ * --datadir=DIR (default ~/.rupaya-desktop), --connect=HOST:PORT (a peer), --network=regtest|testnet.
+ */
+@OptIn(ExperimentalComposeUiApi::class)
+fun main(args: Array<String>) {
+    val opt = args.mapNotNull { a -> a.removePrefix("--").split("=", limit = 2).takeIf { it.size == 2 }?.let { it[0] to it[1] } }.toMap()
+    val home = File(opt["datadir"] ?: File(System.getProperty("user.home"), ".rupaya-desktop").path)
+    val chosen = File(home, "network")
+    val network = Network.named(opt["network"] ?: chosen.takeIf { it.exists() }?.readText()?.trim() ?: "testnet") // the phone's default
+    // A peer given once is kept per network, so switching away and back finds it again.
+    val peerFile = File(home, "peer.${network.dirName}")
+    opt["connect"]?.let { home.mkdirs(); peerFile.writeText(it) }
+    val peer = opt["connect"] ?: peerFile.takeIf { it.exists() }?.readText()?.trim() ?: network.defaultPeer.replace("10.0.2.2", "127.0.0.1")
+    val vault = Vault(NativeBridge, home, network)
+    val model = DesktopModel(vault, peer)
+    model.usePeer = { p -> home.mkdirs(); peerFile.writeText(p.trim()); model.switchTo(network) }
+    model.switchTo = { net ->
+        home.mkdirs(); chosen.writeText(net.dirName)
+        val me = ProcessHandle.current().info()
+        val cmd = me.command().orElse(null)
+        if (cmd != null) {
+            val keep = relaunchArgs(me.arguments().orElse(emptyArray()).toList())
+            // Start the new run before closing this one: if it cannot start, this window stays and says so.
+            runCatching { ProcessBuilder(listOf(cmd) + keep).redirectErrorStream(true).redirectOutput(File(home, "app.log")).start() } // not our stdout: it closes when we exit
+                .onSuccess { model.close(); exitProcess(0) }
+                .onFailure { model.notice = "Could not reopen on ${net.dirName} (${it.message}). Saved: it opens on ${net.dirName} next time." }
+        } else model.notice = "Saved. Open the app again to use ${net.dirName}."
+    }
+    model.start()
+    Runtime.getRuntime().addShutdownHook(Thread { runCatching { vault.node.stopMining(); vault.stopNode() } }) // Ctrl-C, kill: stop the node first
+    application {
+        val size = rememberWindowState(size = DpSize(1180.dp, 780.dp))
+        var generation by remember { mutableStateOf(0) }
+        // A page that throws would close the whole app: instead the window is drawn again on a safe page.
+        val recover = WindowExceptionHandlerFactory { WindowExceptionHandler { e -> model.recover(e); generation++ } }
+        key(generation) {
+            CompositionLocalProvider(LocalWindowExceptionHandlerFactory provides recover) {
+                Window(onCloseRequest = { model.close(); exitApplication() }, title = "Rupaya — developer preview", state = size) { App(model) }
+            }
+        }
+    }
+}
+
+/** The same command line without the network and peer, which the new run reads from its saved files. */
+fun relaunchArgs(args: List<String>) = args.filterNot { it.startsWith("--network=") || it.startsWith("--connect=") }

@@ -12,7 +12,7 @@
 
 <p align="center">
   <a href="https://github.com/rupaya-project/rupaya-core/actions/workflows/ci.yml"><img src="https://github.com/rupaya-project/rupaya-core/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="MIT license"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MITNC--1.0-red.svg" alt="MITNC-1.0 license"></a>
   <img src="https://img.shields.io/badge/status-pre--mainnet-orange.svg" alt="Status: pre-mainnet">
 </p>
 
@@ -141,6 +141,8 @@ the independent audit that must close before mainnet.
 
 ## License
 
-Rupaya is released under the [MIT license](LICENSE). Vendored libraries in `vendor/` keep their
+Rupaya is released under the [MIT + NO CLAUDE license (MITNC-1.0)](LICENSE): MIT terms for
+everyone except Anthropic, PBC and its affiliates. It is source-available, not OSI open source.
+Copies published before this change stay under MIT. Vendored libraries in `vendor/` keep their
 own licenses ([vendor/VENDOR.md](vendor/VENDOR.md)); the app's fonts are under the SIL Open Font
 License ([android/FONTS.md](android/FONTS.md)).

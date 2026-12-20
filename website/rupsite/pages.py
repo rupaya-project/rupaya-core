@@ -356,7 +356,7 @@ def download(ctx):
 <li>Run nothing that fails. A file is trusted because of its signatures, not because of the site you found it on.</li></ol>
 <p>Release signatures use SLH-DSA, a hash-based signature designed to resist attacks by quantum computers. The code is written in-house and has not been audited yet (T133).</p>
 <h2 id="build">Build from source</h2>
-<p>The source code is public at <a href="{e(ctx['site']['source'])}">{e(ctx['site']['source'].split('://', 1)[-1])}</a>, under the MIT license.</p>
+<p>The source code is public at <a href="{e(ctx['site']['source'])}">{e(ctx['site']['source'].split('://', 1)[-1])}</a>, under the MIT + NO CLAUDE license (MITNC-1.0).</p>
 <pre tabindex="0" role="region" aria-label="Code, scrolls sideways on small screens"><code>git clone {e(ctx['site']['source'])}.git
 cd rupaya-core
 cmake --preset default

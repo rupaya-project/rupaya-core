@@ -73,7 +73,7 @@ plus `tests/vectors/py/validate_tx.py`, a spec-only transaction validator (T115)
 | `tx.hex` | 27 | §2.8 | `tests/unit/test_tx.c` |
 | `tx_validate.hex` | 40 | §2.8 | `tests/unit/test_tx_validate.c` |
 | `versionbits.hex` | 13 | §8 | `tests/unit/test_versionbits.c` |
-| `wallet_addrs.hex` | 3 | §7.4 | `tests/unit/test_templates.c` |
+| `wallet_addrs.hex` | 6 | §7.4 | `tests/unit/test_templates.c` |
 | `wallet_keys.hex` | 4 | §9.4 | `tests/unit/test_mnemonic.c` |
 
 ### Error names

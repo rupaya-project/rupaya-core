@@ -46,6 +46,9 @@ static int coin_secret(const rupx_wallet *w, const rupx_wcoin *c, uint8_t d[32])
         memcpy(d, c->kind == RUPX_COIN_KEY ? w->keys.arrange : w->keys.mining, 32);
         return RUPX_OK;
     }
+    if (c->kind == RUPX_COIN_SWAP)
+        return rupx_wallet_swap_secret(w, (uint32_t)c->tweak[0] | (uint32_t)c->tweak[1] << 8 | (uint32_t)c->tweak[2] << 16 |
+                                              (uint32_t)c->tweak[3] << 24, d);
     return rupx_sp_spend_key(w->keys.spend, c->tweak, d);
 }
 

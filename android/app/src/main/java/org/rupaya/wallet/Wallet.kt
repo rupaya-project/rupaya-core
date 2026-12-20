@@ -109,14 +109,23 @@ class Wallet(private val bridge: Bridge, filesDir: File, val network: Network = 
 
     fun mining(): Mining = bridge.mineStatus().let { Mining(it[0] != 0L, it[1], it[2].toInt(), it[3], it[4].toInt()) }
 
+    /** The savings pocket (post-quantum keys): what the desktop strong box watches. */
+    fun savings(pass: String): Long = Amount.parse(one(listOf("wallet", "savings"), pass).getString("savings")) ?: 0
+
+    /** The pairing code for a desktop strong box: public savings keys and the mining key, never a secret. */
+    fun pairingCode(pass: String): String = one(listOf("wallet", "savingskeys"), pass).getString("pairing")
+
+    private fun from(savings: Boolean) = if (savings) listOf("--from", "savings") else emptyList()
+
     /** Amount, fee and total of a payment, without sending it or setting coins aside. */
-    fun previewSend(to: String, paisa: Long, pass: String): SendPreview {
-        val o = one(listOf("send", to, Amount.cli(paisa), "--preview"), pass)
+    fun previewSend(to: String, paisa: Long, pass: String, fromSavings: Boolean = false): SendPreview {
+        val o = one(listOf("send", to, Amount.cli(paisa)) + from(fromSavings) + "--preview", pass)
         return SendPreview(Amount.parse(o.getString("amount"))!!, Amount.parse(o.getString("fee"))!!, Amount.parse(o.getString("total"))!!)
     }
 
     /** Sign and broadcast; returns the txid. The node must accept it, or nothing is recorded. */
-    fun send(to: String, paisa: Long, pass: String): String = one(listOf("send", to, Amount.cli(paisa)), pass).getString("txid")
+    fun send(to: String, paisa: Long, pass: String, fromSavings: Boolean = false): String =
+        one(listOf("send", to, Amount.cli(paisa)) + from(fromSavings), pass).getString("txid")
 
     /** Bech32m allows upper case, which QR codes store in their compact alphanumeric mode. */
     fun qr(text: String): QrMatrix? = bridge.qr(text.uppercase())

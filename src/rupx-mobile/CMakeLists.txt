@@ -20,3 +20,14 @@ if(ANDROID)
   endif()
   set_target_properties(rupx PROPERTIES LINKER_LANGUAGE CXX)
 endif()
+
+# The desktop wallet's native library (android/desktop loads it into a JVM): the same JNI as the
+# phone, built for this computer. Off by default so the normal build needs no JDK.
+option(RUPX_DESKTOP_JNI "Build librupx with JNI for the desktop wallet" OFF)
+if(RUPX_DESKTOP_JNI AND NOT ANDROID)
+  find_package(JNI REQUIRED)
+  add_library(rupx SHARED rupx_jni.c)
+  target_include_directories(rupx PRIVATE ${JNI_INCLUDE_DIRS} ${CMAKE_SOURCE_DIR}/vendor/qrencode ${CMAKE_SOURCE_DIR}/vendor/randomx/src)
+  target_link_libraries(rupx PRIVATE rupx-mobile qrencode rupx_warnings)
+  set_target_properties(rupx PROPERTIES LINKER_LANGUAGE CXX)
+endif()

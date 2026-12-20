@@ -401,6 +401,175 @@ static void m_getpeerinfo(rupx_node *n, sbuf *b) {
     sb_printf(b, "]}");
 }
 
+/* --- Calls for swap apps (BasicSwap) that follow coins they hold no wallet for. There is no
+ * transaction index: the caller names the height to start from, and one call reads at most
+ * RUPX_SCAN_MAX blocks (about 14 days at 2 minutes), which bounds the work it can ask for. */
+#define RUPX_SCAN_MAX 10000
+#define RUPX_FIND_MAX 100
+
+static int parse_u32(const char *s, uint32_t *v) {
+    char *end;
+    unsigned long x;
+    if (!*s || *s == '-') return 0;
+    x = strtoul(s, &end, 10);
+    if (*end || x > 0xffffffffUL) return 0;
+    *v = (uint32_t)x;
+    return 1;
+}
+
+/* gettxout <txid> <index>: an unspent output from the chain, or from a pooled transaction
+ * (confirmations 0); null when spent in the chain or never made. */
+static void m_gettxout(rupx_node *n, sbuf *b, const char *txhex, const char *idx) {
+    uint8_t txid[32];
+    uint32_t i;
+    rupx_coin c;
+    int chain;
+    if (n->light) { reply_error(b, RUPX_ERR_BAD_CONFIG); return; }
+    if (unhex(txhex, txid, 32) != 32 || !parse_u32(idx, &i)) { reply_error(b, RUPX_ERR_RANGE); return; }
+    if (!(chain = rupx_cs_get_coin(&n->cs, txid, i, &c)) && !rupx_mempool_get_coin(&n->mp, txid, i, &c)) {
+        sb_printf(b, "{\"result\":null}");
+        return;
+    }
+    sb_printf(b, "{\"result\":{\"amount\":%llu,\"type\":%u,\"payload\":\"", (unsigned long long)c.amount, c.type);
+    sb_hex(b, c.payload, c.payload_len);
+    if (chain) sb_printf(b, "\",\"height\":%u,\"confirmations\":%u", c.height, n->cs.tip_height - c.height + 1);
+    else sb_printf(b, "\",\"confirmations\":0");
+    sb_printf(b, ",\"coinbase\":%s}}", c.is_coinbase ? "true" : "false");
+}
+
+/* getrawtransaction <txid> <from height>: from the pool, or the first RUPX_SCAN_MAX blocks from there. */
+static void m_getrawtransaction(rupx_node *n, sbuf *b, const char *txhex, const char *from) {
+    uint8_t txid[32], id[32];
+    uint32_t h, last;
+    rupx_mp_entry *m;
+    size_t i;
+    if (n->light) { reply_error(b, RUPX_ERR_BAD_CONFIG); return; }
+    if (unhex(txhex, txid, 32) != 32 || !parse_u32(from, &h)) { reply_error(b, RUPX_ERR_RANGE); return; }
+    if ((m = rupx_mempool_find(&n->mp, txid))) {
+        sb_printf(b, "{\"result\":{\"hex\":\"");
+        sb_hex(b, m->raw, m->len);
+        sb_printf(b, "\",\"confirmations\":0}}");
+        return;
+    }
+    if (h > n->cs.tip_height) { reply_error(b, RUPX_ERR_RANGE); return; }
+    last = n->cs.tip_height - h >= RUPX_SCAN_MAX ? h + RUPX_SCAN_MAX - 1 : n->cs.tip_height;
+    for (; h <= last; h++) {
+        rupx_node_entry *e = rupx_cs_at(&n->cs, h);
+        rupx_block blk;
+        if (!e || rupx_cs_load_block(&n->cs, e, &blk) != RUPX_OK) continue;
+        for (i = 0; i < blk.n_tx; i++) {
+            rupx_txid(&blk.txs[i], id);
+            if (memcmp(id, txid, 32) != 0) continue;
+            sb_printf(b, "{\"result\":{\"hex\":\"");
+            sb_hex(b, blk.txs[i].raw, blk.txs[i].len);
+            sb_printf(b, "\",\"height\":%u,\"confirmations\":%u,\"block\":\"", h, n->cs.tip_height - h + 1);
+            sb_hex(b, e->ce.hash, 32);
+            sb_printf(b, "\"}}");
+            return;
+        }
+    }
+    reply_error(b, RUPX_ERR_MISSING_INPUT);
+}
+
+typedef struct {
+    uint8_t txid[32];
+    uint32_t index, height; /* height 0: in the pool (genesis outputs are never spendable) */
+    uint64_t amount;
+    sbuf spend;             /* JSON of the spending input, empty while unspent */
+} found_out;
+
+/* Record the outputs of tx paying (type, payload), and the inputs of tx spending one found earlier. */
+static int find_in_tx(rupx_node *n, const rupx_tx *tx, uint32_t height, uint8_t type, const uint8_t payload[32],
+                      found_out *f, size_t *nf) {
+    uint8_t id[32];
+    size_t i, k, j;
+    rupx_txid(tx, id);
+    for (i = 0; !tx->is_coinbase && i < tx->n_in; i++)
+        for (k = 0; k < *nf; k++) {
+            sbuf *s = &f[k].spend;
+            if (s->len || f[k].index != tx->in[i].prev_index || memcmp(f[k].txid, tx->in[i].prev_txid, 32) != 0) continue;
+            sb_printf(s, "{\"txid\":\"");
+            sb_hex(s, id, 32);
+            if (height) sb_printf(s, "\",\"input\":%zu,\"height\":%u,\"confirmations\":%u,\"witness\":[", i, height,
+                                  n->cs.tip_height - height + 1);
+            else sb_printf(s, "\",\"input\":%zu,\"confirmations\":0,\"witness\":[", i);
+            for (j = 0; j < tx->in[i].n_items; j++) { /* a claim's preimage is item 1 */
+                const uint8_t *item;
+                size_t len;
+                if (rupx_tx_witness_item(tx, i, (uint32_t)j, &item, &len) != RUPX_OK) break;
+                sb_printf(s, "%s\"", j ? "," : "");
+                sb_hex(s, item, len);
+                sb_printf(s, "\"");
+            }
+            sb_printf(s, "]}");
+            if (!s->buf) return RUPX_ERR_IO;
+        }
+    for (i = 0; i < tx->n_out; i++) {
+        if (tx->out[i].type != type || memcmp(tx->out[i].payload, payload, 32) != 0) continue;
+        if (*nf == RUPX_FIND_MAX) return RUPX_ERR_BUFFER_FULL; /* never a silently short list */
+        memset(&f[*nf], 0, sizeof f[*nf]);
+        memcpy(f[*nf].txid, id, 32);
+        f[*nf].index = (uint32_t)i;
+        f[*nf].height = height;
+        f[*nf].amount = tx->out[i].amount;
+        if (!(f[*nf].spend.buf = malloc(f[*nf].spend.cap = 256))) return RUPX_ERR_IO;
+        (*nf)++;
+    }
+    return RUPX_OK;
+}
+
+/* findoutputs <type> <payload hex> <from height>: every output paying that key or script hash
+ * from that height on, pool included, each with the input that spent it (and its witness, which
+ * holds a claim's preimage) or null. Refused when the chain is longer than one scan reads. */
+static void m_findoutputs(rupx_node *n, sbuf *b, const char *type_s, const char *payload_hex, const char *from) {
+    static rupx_txin in[RUPX_MAX_TX_IO];
+    static rupx_txout outs[RUPX_MAX_TX_IO];
+    found_out *f;
+    size_t nf = 0, i;
+    uint8_t payload[32];
+    uint32_t type, h;
+    rupx_mp_entry *m;
+    int err = RUPX_OK;
+    if (n->light) { reply_error(b, RUPX_ERR_BAD_CONFIG); return; }
+    if (!parse_u32(type_s, &type) || (type != RUPX_PAY_KEY && type != RUPX_PAY_SCRIPT && type != RUPX_PAY_PQ) ||
+        unhex(payload_hex, payload, 32) != 32 || !parse_u32(from, &h) || h > n->cs.tip_height ||
+        n->cs.tip_height - h >= RUPX_SCAN_MAX) {
+        reply_error(b, RUPX_ERR_RANGE);
+        return;
+    }
+    if (h == 0) h = 1; /* height 0 marks pooled outputs; genesis pays nothing spendable */
+    if (!(f = malloc(RUPX_FIND_MAX * sizeof *f))) { reply_error(b, RUPX_ERR_IO); return; }
+    for (; h <= n->cs.tip_height && !err; h++) {
+        rupx_node_entry *e = rupx_cs_at(&n->cs, h);
+        rupx_block blk;
+        if (!e || rupx_cs_load_block(&n->cs, e, &blk) != RUPX_OK) { err = RUPX_ERR_IO; break; }
+        for (i = 0; i < blk.n_tx && !err; i++) err = find_in_tx(n, &blk.txs[i], h, (uint8_t)type, payload, f, &nf);
+    }
+    for (m = n->mp.head; m && !err; m = m->next) { /* arrival order: a parent before the child spending it */
+        rupx_tx tx;
+        if (rupx_tx_parse(&tx, m->raw, m->len, in, RUPX_MAX_TX_IO, outs, RUPX_MAX_TX_IO) == RUPX_OK)
+            err = find_in_tx(n, &tx, 0, (uint8_t)type, payload, f, &nf);
+    }
+    if (err) reply_error(b, err);
+    else {
+        sb_printf(b, "{\"result\":[");
+        for (i = 0; i < nf; i++) {
+            sb_printf(b, "%s{\"txid\":\"", i ? "," : "");
+            sb_hex(b, f[i].txid, 32);
+            sb_printf(b, "\",\"index\":%u,\"amount\":%llu,", f[i].index, (unsigned long long)f[i].amount);
+            if (f[i].height) sb_printf(b, "\"height\":%u,\"confirmations\":%u,", f[i].height, n->cs.tip_height - f[i].height + 1);
+            else sb_printf(b, "\"confirmations\":0,");
+            sb_printf(b, "\"spent_by\":%s}", f[i].spend.len ? f[i].spend.buf : "null");
+        }
+        sb_printf(b, "]}");
+    }
+    for (i = 0; i < nf; i++) free(f[i].spend.buf);
+    free(f);
+}
+
+/* estimatefee: paisa per byte. Blocks are not full yet, so the relay floor confirms in the next block. */
+static void m_estimatefee(sbuf *b) { sb_printf(b, "{\"result\":{\"feerate\":%u}}", RUPX_MIN_RELAY_FEERATE); }
+
 static void dispatch(rupx_node *n, int argc, char **argv, sbuf *b) {
     const char *m = argc > 0 ? argv[0] : "";
 #define NEED(k) if (argc != (k) + 1) { reply_error(b, RUPX_ERR_BAD_CONFIG); return; }
@@ -424,6 +593,10 @@ static void dispatch(rupx_node *n, int argc, char **argv, sbuf *b) {
     else if (strcmp(m, "getpeerinfo") == 0) { NEED(0); m_getpeerinfo(n, b); }
     else if (strcmp(m, "gettweaks") == 0) { NEED(1); m_gettweaks(n, b, argv[1]); }
     else if (strcmp(m, "getmempooltweaks") == 0) { NEED(0); m_getmempooltweaks(n, b); }
+    else if (strcmp(m, "gettxout") == 0) { NEED(2); m_gettxout(n, b, argv[1], argv[2]); }
+    else if (strcmp(m, "getrawtransaction") == 0) { NEED(2); m_getrawtransaction(n, b, argv[1], argv[2]); }
+    else if (strcmp(m, "findoutputs") == 0) { NEED(3); m_findoutputs(n, b, argv[1], argv[2], argv[3]); }
+    else if (strcmp(m, "estimatefee") == 0) { NEED(0); m_estimatefee(b); }
     else if (strcmp(m, "addnode") == 0) {
         NEED(1);
         if (rupx_node_connect(n, argv[1]) == RUPX_OK) sb_printf(b, "{\"result\":\"connecting\"}");

@@ -9,6 +9,8 @@
 #include "wallet.h"
 
 int rupx_cli_fail(int err);                                            /* prints {"error":...}, returns 1 */
+/* Not a library error: the wallet is watch-only (desktop), so it cannot sign. rupx_cli_fail prints WATCH_ONLY. */
+#define RUPX_CLI_WATCH_ONLY (-1000)
 int rupx_cli_load(rupx_wallet *w, const char *path, char *pass, size_t cap);
 int rupx_cli_amount(const char *s, uint64_t *out);                      /* "12.5" RUPX -> paisa */
 void rupx_cli_print_rupx(const char *key, uint64_t paisa, const char *sep);

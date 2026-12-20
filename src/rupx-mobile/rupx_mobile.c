@@ -79,9 +79,10 @@ int rupx_node_start(int argc, const char *const *argv) {
     if (node_state == 1) { pthread_mutex_unlock(&node_lock); return -1; }
     if (node_state == 2) { pthread_join(node_thread, NULL); node_state = 0; }
     free_args();
-    if (argc < 0 || !(node_args = calloc((size_t)argc + 2, sizeof *node_args))) ok = 0;
+    if (argc < 0 || !(node_args = calloc((size_t)argc + 3, sizeof *node_args))) ok = 0;
     for (i = 0; ok && i <= argc; i++) ok = (node_args[i] = strdup(i ? argv[i - 1] : "rupxd")) != NULL;
-    node_argc = ok ? argc + 1 : i; /* free_args frees exactly what was copied */
+    if (ok) ok = (node_args[i++] = strdup("-nosignals")) != NULL; /* the app (JVM, Android) keeps its own signal handlers */
+    node_argc = ok ? argc + 2 : i; /* free_args frees exactly what was copied */
     if (!ok || pthread_create(&node_thread, NULL, node_main, NULL) != 0) {
         free_args();
         pthread_mutex_unlock(&node_lock);

@@ -50,9 +50,11 @@ class AppModelTest {
                         !cmd[1].startsWith("rupr1") -> """{"error":"BAD_ADDRESS"}"""
                         Amount.parse(cmd[2])!! > payments.size * 1_200_000_000L -> """{"error":"INSUFFICIENT_FUNDS"}"""
                         preview -> """{"amount":"${cmd[2]}","fee":"0.00002000","total":"${Amount.format(Amount.parse(cmd[2])!! + 2000, java.util.Locale.ROOT, full = true).replace(",", "")}"}"""
-                        else -> { sent += cmd[1] to cmd[2]; """{"txid":"${"cd".repeat(32)}","state":"SEEN_BY_NETWORK","size":200,"fee":"0.00002000"}""" }
+                        else -> { sent += cmd[1] to (cmd[2] + if ("savings" in cmd) " from savings" else ""); """{"txid":"${"cd".repeat(32)}","state":"SEEN_BY_NETWORK","size":200,"fee":"0.00002000"}""" }
                     }
                 }
+                cmd == listOf("wallet", "savings") -> """{"height":5,"savings":"30.00000000","spendable":"30.00000000","pending_out":"0.00000000"}"""
+                cmd == listOf("wallet", "savingskeys") -> """{"pairing":"rupxwatch1:regtest:0:0:${"ef".repeat(64)}","keys":2,"next":0}"""
                 cmd == listOf("wallet", "mineaddress") -> """{"mining_key":"${"ab".repeat(32)}"}"""
                 cmd == listOf("wallet", "address") -> """{"address":"rupr1qexample"}"""
                 cmd == listOf("wallet", "balance") ->
@@ -176,6 +178,37 @@ class AppModelTest {
         assertEquals(Screen.Home, m.screen)
         assertEquals("sent", m.notice)
         assertEquals("", m.sendAmount)
+    }
+
+    /** The desktop strong box's request (pasted or scanned text) pays from savings, after the same check screen. */
+    @Test fun aDesktopSpendRequestPaysFromSavingsOnlyAfterTheCheckScreen() = runBlocking {
+        val (m, b, _) = setup()
+        m.start()
+        b.payments += "aa"
+        m.restoreWords(words.joinToString(" "))
+        m.restore(words, "long enough", "long enough")
+        m.go(Screen.PairComputer)
+        m.loadPairing()
+        assertTrue(m.pairing!!.startsWith("rupxwatch1:regtest:"))
+        m.go(Screen.Send)
+        m.enterSendTo("rupx:rupr1qshop?amount=2.50000000&from=savings")
+        assertEquals("rupr1qshop", m.sendTo)
+        assertEquals("2.5", m.sendAmount)
+        assertTrue(m.sendFromSavings)
+        m.reviewSend()
+        val c = m.screen as Screen.ConfirmSend
+        assertTrue(c.fromSavings)
+        assertTrue(b.sent.isEmpty()) // nothing moves before "Send now"
+        m.confirmSend(c)
+        assertEquals(listOf("rupr1qshop" to "2.50000000 from savings"), b.sent)
+        assertFalse(m.sendFromSavings)
+        m.enterSendTo("rupr1qfriend") // a plain address is a plain payment from spending
+        assertFalse(m.sendFromSavings)
+        m.enterSendTo("rupx:rupr1qshop?amount=9999.00000000&from=savings")
+        m.loadSavings()
+        assertTrue(m.savingsShort) // said under the amount, Review off, before anything is asked of the wallet
+        m.reviewSend()
+        assertEquals("SAVINGS_INSUFFICIENT_FUNDS", m.error) // says savings, not "ready to spend"
     }
 
     @Test fun sendRefusesBadAddressesAndTooMuch() = runBlocking {
