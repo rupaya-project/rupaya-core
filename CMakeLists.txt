@@ -11,6 +11,10 @@ option(RUPX_FUZZ "Build libFuzzer harnesses (clang only)" OFF)
 if(NOT RUPX_MCU)
   enable_language(CXX) # RandomX (vendored, node-only) is C++; our own code stays C99
 endif()
+# The desktop wallet's librupx.so links the static libraries: Linux needs them built with -fPIC.
+if(RUPX_DESKTOP_JNI)
+  set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+endif()
 # glibc hides POSIX and BSD calls (fdopen, strdup, nanosleep, explicit_bzero ...) under -std=c99.
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
   add_compile_definitions(_DEFAULT_SOURCE)
