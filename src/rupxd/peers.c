@@ -119,12 +119,28 @@ int rupx_node_connect_via(rupx_node *n, size_t transport, const char *addr) {
     return p->sent_version ? RUPX_OK : RUPX_ERR_IO;
 }
 
+/* A dotted IPv4 that is not private: the only kind of address that proves we can be reached. */
+static int public_ipv4(const char *addr) {
+    size_t hl = strspn(addr, "0123456789.");
+    return hl > 0 && (addr[hl] == ':' || addr[hl] == '\0') && !rupx_addr_is_private(addr);
+}
+
+int rupx_node_advertised(rupx_node *n, char *out, size_t cap) {
+    rupx_natpmp_external(&n->map, out, (unsigned)cap);
+    return n->reached && n->map.state == RUPX_MAP_MAPPED && out[0] && public_ipv4(out);
+}
+
 static void send_peers(rupx_node *n, rupx_peer *p) {
     rupx_writer w;
-    size_t i;
+    size_t i, count = n->n_addrs;
+    char self[RUPX_ADDR_MAX];
+    int own = rupx_node_advertised(n, self, sizeof self);
+    for (i = 0; own && i < n->n_addrs; i++) own = strcmp(n->addrs[i], self) != 0; /* already listed */
+    if (own && count == RUPX_MAX_ADDRS) count--; /* §6.4: at most 1,000; ours takes the last place */
     rupx_writer_init(&w, n->tx + BUF_SIZE / 2, BUF_SIZE / 2);
-    rupx_write_varint(&w, n->n_addrs);
-    for (i = 0; i < n->n_addrs; i++) rupx_write_bytes(&w, (const uint8_t *)n->addrs[i], strlen(n->addrs[i]));
+    rupx_write_varint(&w, count + (own ? 1 : 0));
+    for (i = 0; i < count; i++) rupx_write_bytes(&w, (const uint8_t *)n->addrs[i], strlen(n->addrs[i]));
+    if (own) rupx_write_bytes(&w, (const uint8_t *)self, strlen(self));
     if (!w.err) {
         /* Copy out of the send buffer's upper half before rupx_node_send reuses the buffer. */
         uint8_t *copy = malloc(w.len);
@@ -161,6 +177,10 @@ static void on_version(rupx_node *n, rupx_peer *p, const uint8_t *pl, size_t len
      * link dropped): answer with ours so both sides are ready again. */
     if (!p->sent_version || p->ready) rupx_node_send_version(n, p);
     p->ready = 1;
+    /* Someone outside came in while the router held our port: the mapping works, say so. */
+    if (p->inbound && n->map.state == RUPX_MAP_MAPPED && public_ipv4(p->addr) &&
+        strcmp(n->transports[p->transport]->ops->caps(n->transports[p->transport]).name, "tcp") == 0)
+        n->reached = 1;
     p->height = (uint32_t)height;
     p->services = services;
     send_peers(n, p);
@@ -255,6 +275,12 @@ static void on_peers(rupx_node *n, rupx_peer *p, const uint8_t *pl, size_t len) 
         }
         for (j = 0; j < n->n_addrs; j++)
             if (strlen(n->addrs[j]) == alen && memcmp(n->addrs[j], a, alen) == 0) known = 1;
+        if (!known && n->net != RUPX_NET_REGTEST) { /* policy, not §6.4: a home address is no use to anyone */
+            char s[RUPX_ADDR_MAX];
+            memcpy(s, a, alen);
+            s[alen] = '\0';
+            known = rupx_addr_is_private(s);
+        }
         if (!known && n->n_addrs < RUPX_MAX_ADDRS) {
             memcpy(n->addrs[n->n_addrs], a, alen);
             n->addrs[n->n_addrs++][alen] = '\0';
@@ -312,6 +338,7 @@ int rupx_node_open_bare(rupx_node *n, rupx_net net, const char *datadir) {
     n->net = net;
     n->now = wall;
     n->rpc_fd = -1;
+    n->map.fd = -1;
     if (!(n->rx = malloc(BUF_SIZE)) || !(n->tx = malloc(BUF_SIZE))) return RUPX_ERR_IO;
     if ((err = rupx_cs_open(&n->cs, net, datadir))) return err;
     rupx_mempool_init(&n->mp, &n->cs);
@@ -360,6 +387,20 @@ int rupx_node_step(rupx_node *n) {
         }
     }
     rupx_discovery_step(n);
+    if (n->map.state != RUPX_MAP_MAPPED) n->reached = 0; /* lost: not advertised until reached again */
+    if (n->map.fd >= 0 && n->map.state != RUPX_MAP_OFF) {
+        char ext[RUPX_ADDR_MAX];
+        rupx_natpmp_step(&n->map, rupx_natpmp_now_ms());
+        if (n->map.state != n->map_seen && n->map.state != RUPX_MAP_TRYING) {
+            rupx_natpmp_external(&n->map, ext, sizeof ext);
+            if (n->map.state == RUPX_MAP_MAPPED)
+                printf("rupxd: router mapped %s (%s); waiting for a peer to connect in\n", ext, n->map.pcp ? "PCP" : "NAT-PMP");
+            else
+                printf("rupxd: no port mapping from the router (result %d); others cannot connect in\n", n->map.last_result);
+            fflush(stdout);
+        }
+        n->map_seen = n->map.state;
+    }
     /* Periodic re-sync with every handshaken duplex peer. */
     if (n->now() >= n->last_resync + RUPX_RESYNC_SECONDS) {
         size_t i;
@@ -377,7 +418,10 @@ int rupx_node_step(rupx_node *n) {
         size_t plen, used;
         rupx_peer *p;
         if (len <= 0) break;
-        if (!(p = rupx_node_peer(n, ti, addr, 1))) continue;
+        if (!(p = rupx_node_peer(n, ti, addr, 0))) {
+            if (!(p = rupx_node_peer(n, ti, addr, 1))) continue;
+            p->inbound = 1; /* first heard from, never dialed */
+        }
         if (rupx_envelope_decode(n->net, n->rx, (size_t)len, &type, &payload, &plen, &used) != RUPX_OK) continue;
         p->last_recv = n->now();
         p->rehandshake_at = 0;
@@ -396,6 +440,7 @@ int rupx_node_step(rupx_node *n) {
 }
 
 void rupx_node_close(rupx_node *n) {
+    rupx_natpmp_close(&n->map); /* the router forgets the port now, not in two hours */
     rupx_rpc_close(n);
     rupx_aux_free(n);
     if (n->tcp.ops && n->tcp.impl) n->tcp.ops->close(&n->tcp); /* other transports belong to the caller */

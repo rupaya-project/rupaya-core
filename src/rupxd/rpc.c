@@ -12,6 +12,7 @@
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/un.h>
+#include <arpa/inet.h>
 #include <unistd.h>
 
 #include "miner.h"
@@ -118,6 +119,24 @@ static void m_getinfo(rupx_node *n, sbuf *b) {
     sb_hex(b, n->light && best ? best->ce.hash : rupx_cs_tip(&n->cs)->ce.hash, 32);
     sb_printf(b, "\",\"peers\":%zu,\"mempool\":%zu,\"utxos\":%llu}}", ready, n->mp.count,
               (unsigned long long)rupx_cs_coin_count(&n->cs));
+}
+
+/* getreachability: the router mapping and whether others can connect to this node. "reachable" is
+ * true only after a peer with a public address connected in while the mapping held (peers.c). */
+static void m_getreachability(rupx_node *n, sbuf *b) {
+    static const char *const states[4] = {"off", "trying", "mapped", "failed"};
+    char ext[RUPX_ADDR_MAX], gw[16] = "";
+    struct in_addr g;
+    int adv = rupx_node_advertised(n, ext, sizeof ext);
+    size_t in = 0, i;
+    for (i = 0; i < n->n_peers; i++) in += n->peers[i].inbound && n->peers[i].ready;
+    g.s_addr = n->map.gateway;
+    if (n->map.gateway) inet_ntop(AF_INET, &g, gw, sizeof gw);
+    rupx_natpmp_external(&n->map, ext, sizeof ext);
+    sb_printf(b, "{\"result\":{\"mapping\":\"%s\",\"protocol\":\"%s\",\"gateway\":\"%s\",\"external\":\"%s\","
+                 "\"result_code\":%d,\"inbound\":%zu,\"reachable\":%s}}",
+              states[n->map.state], n->map.state == RUPX_MAP_MAPPED ? (n->map.pcp ? "pcp" : "natpmp") : "", gw, ext,
+              n->map.last_result, in, adv ? "true" : "false");
 }
 
 static void m_getblockhash(rupx_node *n, sbuf *b, const char *arg) {
@@ -591,6 +610,7 @@ static void dispatch(rupx_node *n, int argc, char **argv, sbuf *b) {
     else if (strcmp(m, "getblocktemplate") == 0) { NEED(1); m_getblocktemplate(n, b, argv[1]); }
     else if (strcmp(m, "submitblock") == 0) { NEED(1); m_submitblock(n, b, argv[1]); }
     else if (strcmp(m, "getpeerinfo") == 0) { NEED(0); m_getpeerinfo(n, b); }
+    else if (strcmp(m, "getreachability") == 0) { NEED(0); m_getreachability(n, b); }
     else if (strcmp(m, "gettweaks") == 0) { NEED(1); m_gettweaks(n, b, argv[1]); }
     else if (strcmp(m, "getmempooltweaks") == 0) { NEED(0); m_getmempooltweaks(n, b); }
     else if (strcmp(m, "gettxout") == 0) { NEED(2); m_gettxout(n, b, argv[1], argv[2]); }

@@ -7,6 +7,7 @@
 
 #include "chainstate.h"
 #include "mempool.h"
+#include "natpmp.h"
 #include "rupx/transport.h"
 
 #define RUPX_MAX_PEERS 128
@@ -28,6 +29,7 @@ typedef struct {
     uint64_t last_recv;   /* liveness (discovery.c): last message from it */
     uint64_t last_ping;
     uint64_t rehandshake_at; /* when a silent peer was re-handshaken, 0 if not */
+    int inbound;          /* it connected to us (we did not dial it) */
 } rupx_peer;
 
 /* light.c: a payment this light node has asked FULL peers to prove. */
@@ -81,6 +83,13 @@ typedef struct rupx_node {
     char rpc_path[512];
     int stop;
     uint64_t (*now)(void);
+    /* Reachability (local policy, not protocol): the router mapping, and whether a peer with a
+     * public address has connected in while it held. Only then is the mapped address put in our
+     * PEERS messages; it stops when the mapping ends. An -externaladdr is the operator's word and
+     * is shared as before. */
+    rupx_natpmp map;
+    int reached;
+    rupx_map_state map_seen; /* last state logged */
 } rupx_node;
 
 /* listen: "ip:port" or NULL. rpc_path: Unix socket path or NULL. Opens TCP as transport 0. */
@@ -105,6 +114,8 @@ void rupx_node_misbehave(rupx_node *n, rupx_peer *p, int score);
 int rupx_node_is_live(rupx_node *n, const rupx_peer *p);
 void rupx_node_relay_inv(rupx_node *n, const rupx_peer *except, uint8_t kind, const uint8_t hash[32]);
 void rupx_node_handle(rupx_node *n, rupx_peer *p, uint8_t type, const uint8_t *payload, size_t len);
+/* peers.c: our own mapped address ("ip:port") when it may be advertised (see `reached`); 0 if not. */
+int rupx_node_advertised(rupx_node *n, char *out, size_t cap);
 /* sched.c: capability-aware sending (priority, max_payload, direction). */
 int rupx_sched_send(rupx_node *n, rupx_peer *p, uint8_t type, const uint8_t *payload, size_t len);
 /* sync.c */
